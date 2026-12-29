@@ -121,6 +121,19 @@ impl AsciiWm {
             .cloned()
     }
 
+    pub(crate) fn request_minimize(&mut self, window: &Window) {
+        let Some(id) = self.stage.id_of(window) else {
+            return;
+        };
+        if self.stage.pin_of(window).is_some() {
+            let window = window.clone();
+            self.unpin_window(&window, false);
+        }
+        let awm = super::awm_tool_path();
+        let cmd = format!("{} minimize --id {}", awm.display(), id.0);
+        super::spawn_command(&cmd, &self.config.child_env);
+    }
+
     pub(crate) fn live_rule_for(&self, window: &Window) -> Option<AppliedWindowRule> {
         let app_id = window.app_id_or_class().unwrap_or_default();
         let title = window.window_title().unwrap_or_default();

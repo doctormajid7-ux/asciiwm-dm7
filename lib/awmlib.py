@@ -14,6 +14,7 @@ import re
 import socket as pysocket
 import struct
 import subprocess as sp
+import sys
 import tempfile
 import time
 import tomllib
@@ -124,6 +125,17 @@ def _peer_pid(path: Path) -> int:
                                                 pysocket.SO_PEERCRED, 12))[0]
 
 
+def _exe(pid: int) -> Path | None:
+    """Executable of a live process; an upgraded binary reads as '... (deleted)'."""
+    try:
+        exe = os.readlink(f'/proc/{pid}/exe')
+    except OSError:
+        return None
+    if exe.endswith(' (deleted)'):
+        exe = exe[:-10]
+    return Path(exe).resolve()
+
+
 _socket_cache = None
 
 
@@ -142,7 +154,7 @@ def ipc_socket(refresh: bool = False) -> str | None:
             try:
                 pid = _peer_pid(candidate)
                 if (candidate.stat().st_uid == os.getuid()
-                        and Path(f'/proc/{pid}/exe').resolve() == root()/'asciiwm'):
+                        and _exe(pid) == (root()/'asciiwm').resolve()):
                     matches.append(candidate)
             except OSError:
                 continue
@@ -235,6 +247,21 @@ def canvas_json(*args, timeout=5):
 
 
 def state() -> dict | None:
+    """Ask the canvas for its state on the socket, without starting a program."""
+    sock = ipc_socket()
+    if sock:
+        try:
+            with pysocket.socket(pysocket.AF_UNIX, pysocket.SOCK_STREAM) as s:
+                s.settimeout(2)
+                s.connect(sock)
+                s.sendall(b'"State"\n')
+                with s.makefile('rb') as lines:
+                    reply = json.loads(lines.readline())
+            if isinstance(reply, dict) and 'Ok' in reply:
+                return reply['Ok'].get('State')
+            return None
+        except (OSError, ValueError, TypeError):
+            pass
     reply = canvas_json('state')
     if not reply or 'Ok' not in reply:
         return None
@@ -430,6 +457,89 @@ def map_to_world(mx: float, my: float, t: tuple[float, float, float]) -> tuple[f
     return (mx - ox) / s, (oy - my) / s
 
 
+TERMINALS = ('foot', 'kitty', 'konsole', 'alacritty', 'wezterm', 'ghostty',
+             'gnome-terminal', 'xfce4-terminal', 'xterm')
+
+
+def installed_terminals() -> list[str]:
+    import shutil
+    return [name for name in TERMINALS if shutil.which(name)]
+
+
+def terminal_choice() -> str:
+    """The terminal for Super+Enter: the chosen one when installed, else foot, else any."""
+    avail = installed_terminals()
+    pick = prefs().get('terminal')
+    if isinstance(pick, str) and pick in avail:
+        return pick
+    if 'foot' in avail:
+        return 'foot'
+    return avail[0] if avail else 'foot'
+
+
+def terminal_font_size() -> int:
+    """Text size for foot, the original terminal (points)."""
+    try:
+        n = int(prefs().get('terminal_font_size', 12))
+    except (TypeError, ValueError):
+        n = 12
+    return min(32, max(6, n))
+
+
+def terminal_command(argv: list[str]) -> list[str]:
+    """Run argv in the chosen terminal, with the text size for foot."""
+    term = terminal_choice()
+    if term == 'foot':
+        return [term, f'--font=monospace:size={terminal_font_size()}', '-e', *argv]
+    if term in ('gnome-terminal',):
+        return [term, '--', *argv]
+    if term in ('xfce4-terminal',):
+        return [term, '-x', *argv]
+    if term in ('wezterm',):
+        return [term, 'start', '--', *argv]
+    return [term, '-e', *argv]
+
+
+FAVORITE_SHORTCUTS = {
+    'alt+return': ('Terminal', ('utilities-terminal', 'org.kde.konsole', 'foot')),
+    'alt+e': ('Files', ('system-file-manager', 'org.gnome.Nautilus', 'org.kde.dolphin')),
+    'alt+b': ('Browser', ('web-browser', 'firefox')),
+    'alt+m': ('Editor', ('accessories-text-editor', 'org.kde.kate')),
+    'alt+v': ('Code', ('text-editor', 'visual-studio-code')),
+}
+BAR_FAVORITES_MAX = 8
+DEFAULT_FAVORITES = ('alt+return', 'alt+e', 'alt+b', 'alt+m')
+
+
+def favorite_key_valid(key) -> bool:
+    return key in FAVORITE_SHORTCUTS or (isinstance(key, str) and key.startswith('app:') and len(key) > 4)
+
+
+def bar_favorites() -> list[str]:
+    """Favourite apps on the bar: quick launch keys or desktop app ids."""
+    got = prefs().get('favorites')
+    if not isinstance(got, list):
+        got = list(DEFAULT_FAVORITES)
+    out = []
+    for key in got:
+        if isinstance(key, str) and favorite_key_valid(key) and key not in out:
+            out.append(key)
+        if len(out) >= BAR_FAVORITES_MAX:
+            break
+    return out
+
+
+def toggle_bar_favorite(key: str) -> list[str]:
+    """Add or remove one favourite app; keep the chosen order."""
+    current = bar_favorites()
+    if key in current:
+        current.remove(key)
+    elif favorite_key_valid(key) and len(current) < BAR_FAVORITES_MAX:
+        current.append(key)
+    set_pref('favorites', current)
+    return current
+
+
 SCRATCHPADS = {
     'terminal': {'apps': ('foot',), 'cmd': ('foot',)},
     'calc': {'apps': ('gnome-calculator', 'org.gnome.calculator'), 'cmd': ('gnome-calculator',)},
@@ -486,6 +596,229 @@ def tuck_spot(w: dict, st: dict, home=None) -> tuple[float, float]:
     return x0 + w['size'][0] / 2, y0 - 80 - w['size'][1] / 2
 
 
+def minimized_path() -> Path:
+    return awm_state() / 'minimized.json'
+
+
+def bar_icons_path() -> Path:
+    return awm_state() / 'bar-icons.json'
+
+
+def animation_speed() -> float:
+    """The compositor's window animation speed: 0 is slowest, 1 turns animations off."""
+    try:
+        data = tomllib.loads((root() / 'config.toml').read_text())
+        value = float(data.get('effects', {}).get('animation_speed', 0.5))
+    except (OSError, ValueError, TypeError):
+        value = 0.5
+    return min(1.0, max(0.0, value))
+
+
+def dot_brightness() -> float:
+    """Dot-matrix text and icon brightness as a factor (0.4 to 1.4)."""
+    try:
+        value = float(prefs().get('dot_brightness', 100)) / 100.0
+    except (TypeError, ValueError, ZeroDivisionError):
+        value = 1.0
+    return min(1.4, max(0.4, value))
+
+
+def screen_rect(win: dict, st: dict) -> tuple[float, float, float, float] | None:
+    """A window frame's bounds as screen pixels (X, Y, W, H), top-left origin."""
+    if not win.get('position') or not win.get('size'):
+        return None
+    vw, vh = viewport(st)
+    cx, cy = camera(st)
+    z = zoom(st)
+    x = (win['position'][0] - cx) * z + vw / 2
+    y = (cy - win['position'][1]) * z + vh / 2
+    w, h = win['size'][0] * z, win['size'][1] * z
+    return x - w / 2, y - h / 2, w, h
+
+
+def bar_icon_target(win: dict, st: dict | None = None) -> tuple[float, float] | None:
+    """Where the bar icon of a window is on screen, if the bar wrote its layout."""
+    got = read_json(bar_icons_path(), {}) or {}
+    if not isinstance(got, dict):
+        return None
+    by_win = got.get('by_win') if isinstance(got.get('by_win'), dict) else {}
+    by_app = got.get('by_app') if isinstance(got.get('by_app'), dict) else {}
+    at = by_win.get(str(win.get('id')))
+    if not (isinstance(at, list) and len(at) == 2):
+        at = by_app.get(win.get('app_id') or '')
+    if isinstance(at, list) and len(at) == 2 and all(isinstance(v, (int, float)) for v in at):
+        return float(at[0]), float(at[1])
+    # A bar without that app icon: aim at the middle of its edge.
+    vw, vh = viewport(st)
+    side = got.get('side') if isinstance(got.get('side'), str) else bar_side()
+    edge = got.get('margin') if isinstance(got.get('margin'), (int, float)) else 8
+    size = got.get('height') if isinstance(got.get('height'), (int, float)) else 40
+    if side == 'bottom':
+        return vw / 2, vh - edge - size / 2
+    if side == 'left':
+        return edge + size / 2, vh / 2
+    if side == 'right':
+        return vw - edge - size / 2, vh / 2
+    return vw / 2, edge + size / 2
+
+
+def _spawn_minimize_anim(win: dict, st: dict, dest: tuple[float, float]) -> None:
+    """Take a picture of the window and let a short overlay shrink it into its taskbar icon."""
+    speed = animation_speed()
+    if speed >= 0.999 or os.environ.get('AWM_MINIMIZE_ANIM', '1') == '0':
+        return
+    script = root() / 'widgets' / 'minimize_anim.py'
+    if not script.is_file():
+        return
+    rect = screen_rect(win, st)
+    if not rect or rect[2] < 8 or rect[3] < 8:
+        return
+    shot = awm_state() / f'minimize-{win.get("id")}.png'
+    try:
+        if shot.exists():
+            shot.unlink()
+    except OSError:
+        pass
+    reply = canvas_json('screenshot', 'window', '--id', str(win.get('id')), '-o', str(shot), timeout=4)
+    if not (isinstance(reply, dict) and reply.get('Ok')) or not shot.is_file():
+        return
+    ready = awm_state() / f'minimize-{win.get("id")}.ready'
+    try:
+        ready.unlink(missing_ok=True)
+    except OSError:
+        pass
+    spec = {'png': str(shot), 'rect': list(rect), 'target': list(dest), 'speed': speed,
+            'screen': list(viewport(st)), 'ready': str(ready)}
+    try:
+        proc = sp.Popen([sys.executable, str(script), json.dumps(spec)], stdin=sp.DEVNULL,
+                        stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True,
+                        env=dict(os.environ))
+        # Wait until the overlay is on screen, so the window never blinks away uncovered.
+        until = time.monotonic() + 0.40
+        while time.monotonic() < until and proc.poll() is None and not ready.exists():
+            time.sleep(.01)
+    except OSError:
+        try:
+            shot.unlink()
+        except OSError:
+            pass
+    finally:
+        try:
+            ready.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def minimized_map() -> dict:
+    got = read_json(minimized_path(), {})
+    return got if isinstance(got, dict) else {}
+
+
+def prune_minimized(st: dict | None = None) -> dict:
+    """Drop closed or already-visible windows from minimized.json."""
+    st = st or state() or {}
+    by_id = {str(w['id']): w for w in st.get('windows', []) if w.get('id') is not None}
+    cur = minimized_map()
+    clean = {}
+    for k, v in cur.items():
+        w = by_id.get(k)
+        if not w:
+            continue
+        # Support both legacy [x, y] and dict {'pos': [x, y], 'maximized': bool}
+        pos = v['pos'] if isinstance(v, dict) and isinstance(v.get('pos'), list) else v
+        if not (isinstance(pos, list) and len(pos) == 2):
+            continue
+        if w.get('position') and w.get('size') and in_view(w['position'], w['size'], st):
+            continue
+        clean[k] = v if isinstance(v, dict) else {'pos': pos, 'maximized': False}
+    if clean != cur:
+        write_json(minimized_path(), clean)
+    return clean
+
+
+def is_minimized(win: dict, st: dict, saved: dict | None = None) -> bool:
+    """True only if win is recorded as minimized AND actually off-screen."""
+    saved = minimized_map() if saved is None else saved
+    wid_s = str(win.get('id'))
+    if wid_s not in saved:
+        return False
+    if win.get('position') and win.get('size') and in_view(win['position'], win['size'], st):
+        return False
+    return True
+
+
+def minimize_window(wid, st: dict | None = None) -> bool:
+    """Hide a window off-screen (even if maximized/fullscreen) and remember its position for restore."""
+    st = st or state() or {}
+    wid_s = str(wid)
+    win = next((w for w in st.get('windows', []) if str(w.get('id')) == wid_s and w.get('position') and w.get('size')), None)
+    if not win:
+        return False
+    saved = prune_minimized(st)
+    was_max = str(win.get('mode') or '').lower() in ('fit', 'fill', 'maximized')
+    was_fs = bool(win.get('is_fullscreen'))
+    saved[wid_s] = {'pos': [round(win['position'][0]), round(win['position'][1])],
+                    'maximized': was_max, 'fullscreen': was_fs}
+    write_json(minimized_path(), saved)
+    _spawn_minimize_anim(win, st, bar_icon_target(win, st) or (viewport(st)[0] / 2, 24))
+    # Fullscreen or maximized windows refuse `move` until restored to floating mode.
+    # Only focus this window when it is not already focused, so minimizing never moves the view.
+    if was_fs or was_max:
+        if not win.get('is_focused'):
+            focus_window(wid_s)
+        msg_ok('action', 'toggle-fullscreen' if was_fs else 'maximize-window')
+        time.sleep(0.08)
+    tx, ty = tuck_spot(win, st)
+    ty = min(ty, view_box(st)[1] - win['size'][1] - 6000)
+    # Stay on the current view and on the current window: never jump to another window.
+    return msg_ok('move', '--id', wid_s, str(round(tx)), str(round(ty)))
+
+
+def _window_moved(wid_s: str, pos) -> bool:
+    """Check the compositor's state: is the window back at its saved spot? None is unknown."""
+    now = state()
+    if not isinstance(now, dict):
+        return True
+    win = next((w for w in now.get('windows', []) if str(w.get('id')) == wid_s), None)
+    if not win or not win.get('position'):
+        return False
+    return abs(win['position'][0] - pos[0]) <= 3 and abs(win['position'][1] - pos[1]) <= 3
+
+
+def restore_window(wid=None, st: dict | None = None) -> bool:
+    """Bring a minimized window (or the most recently minimized one) back to its saved spot."""
+    st = st or state() or {}
+    saved = prune_minimized(st)
+    if not saved:
+        return False
+    wid_s = str(wid) if wid is not None else list(saved)[-1]
+    entry = saved.get(wid_s)
+    if not entry:
+        return False
+    pos = entry['pos'] if isinstance(entry, dict) else entry
+    was_max = bool(entry.get('maximized')) if isinstance(entry, dict) else False
+    was_fs = bool(entry.get('fullscreen')) if isinstance(entry, dict) else False
+    # Move it back first, while it is still floating; only forget it once the move took.
+    moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
+    if not moved:
+        return False
+    if not _window_moved(wid_s, pos):
+        time.sleep(0.05)
+        moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
+        if not moved:
+            return False
+    saved.pop(wid_s, None)
+    write_json(minimized_path(), saved)
+    ok = focus_window(wid_s)
+    if was_fs:
+        time.sleep(0.06)
+        msg_ok('action', 'toggle-fullscreen')
+    elif was_max:
+        time.sleep(0.06)
+        msg_ok('action', 'maximize-window')
+    return ok
+
+
 
 BACKDROPS = {
     'eye': ('awm-vermilion', '#ff8a7a'), 'skull': ('awm-skull', '#ffa45c'), 'ink': ('awm-ink', '#ff7d8f'),
@@ -536,8 +869,165 @@ BACKDROPS = {
     'eagle': ('awm-eagle', '#ffcf87'),
     'manta': ('awm-manta', '#5fe0e8'),
     'tiger': ('awm-tiger', '#ff8a3a'),
+    'terminator': ('awm-terminator', '#ff3b2f'),
+    'gengar': ('awm-gengar', '#b388ff'),
+    'psyduck': ('awm-psyduck', '#f7c948'),
 }
 STILL_ACCENT = '#86e0d1'
+
+# WebGL backgrounds (lib/backgrounds-web). Their posters live in config/web-backgrounds
+# and install as backgrounds/<name>.jpg so the normal wallpaper config drives them.
+WEB_PRESETS = {
+    'midnight': {'name': 'Midnight Drive', 'accent': '#ff7a85'},
+    'sahara': {'name': 'Sahara', 'accent': '#f2b84b'},
+    'diamond': {'name': 'Greedy Diamond', 'accent': '#8fd3ff'},
+}
+
+
+def _web_slider(key, label, default, low, high, step, digits=2, unit='', scale=1, tip=''):
+    return {'key': key, 'label': label, 'kind': 'slider', 'default': default, 'min': low,
+            'max': high, 'step': step, 'digits': digits, 'unit': unit, 'scale': scale, 'tip': tip}
+
+
+def _web_select(key, label, default, choices, tip=''):
+    return {'key': key, 'label': label, 'kind': 'select', 'default': default,
+            'choices': choices, 'tip': tip}
+
+
+WEB_COMMON_OPTIONS = [
+    _web_slider('speed', 'Speed', 1, 0, 2, 0.05, tip='Animation speed'),
+    _web_slider('mouseStrength', 'Mouse follow', 1, 0, 1.5, 0.05, tip='How much the scene turns with the pointer'),
+    _web_slider('mouseSmoothing', 'Mouse smoothing', 0.14, 0, 0.6, 0.01, 0, 'ms',
+                tip='Pointer latency: 0 is instant'),
+    _web_slider('resolutionScale', 'Render scale', 0.7, 0.35, 1, 0.05, 0, '%', 100,
+                tip='Internal resolution: lower is faster'),
+    _web_slider('brightness', 'Brightness', 1, 0.4, 2, 0.05, tip='Post-processing brightness'),
+    _web_slider('saturation', 'Saturation', 1, 0, 2, 0.05, tip='Post-processing colour saturation'),
+    _web_slider('hue', 'Hue', 0, -180, 180, 5, 0, '°', tip='Rotate colours'),
+    _web_slider('vignette', 'Vignette', 0.25, 0, 1, 0.05, tip='Darken the edges'),
+]
+WEB_BACKGROUND_OPTIONS = {
+    'midnight': [
+        _web_select('sceneQuality', 'Scene detail', 2,
+                    [[1, 'Performance'], [2, 'Balanced'], [3, 'Cinematic']],
+                    tip='Rebuilds the scene shader when changed'),
+        _web_slider('rain', 'Rain', 1, 0, 1, 0.05, tip='Rain and wet road reflections'),
+    ],
+    'sahara': [
+        _web_slider('walk', 'Camel walk', 0.55, 0, 1, 0.05, tip='Dromedary gait'),
+        _web_slider('mist', 'Sand mist', 1, 0, 2, 0.05, tip='Haze over the dunes'),
+        _web_slider('galaxy', 'Milky Way', 1, 0, 2.5, 0.05, tip='Night sky brightness'),
+        _web_slider('parallax', 'Mouse parallax', 120, 0, 300, 10, 0, tip='Depth shift with the pointer'),
+    ],
+    'diamond': [
+        _web_select('gemBounces', 'Inner bounces', 6, [[2, 'Fast (2)'], [4, 'Medium (4)'], [6, 'Maximum (6)']],
+                    tip='Rebuilds the gem shader when changed'),
+        _web_select('gemBundles', 'Spectral quality', 2, [[1, 'Standard'], [2, 'High']],
+                    tip='Rebuilds the gem shader when changed'),
+        _web_slider('gemFire', 'Dispersion fire', 3.5, 1, 6, 0.1, 1, tip='Colour fire inside the gems'),
+        _web_slider('gemCaustics', 'Caustics', 1.35, 0, 3, 0.05, tip='Light patterns on the marble'),
+        _web_slider('gemGlow', 'Afterglow', 0.1, 0, 0.4, 0.01, tip='Residual glow of the gems'),
+    ],
+}
+WEB_OPTION_SPECS = {opt['key']: opt for opts in WEB_BACKGROUND_OPTIONS.values() for opt in opts}
+WEB_OPTION_SPECS.update({opt['key']: opt for opt in WEB_COMMON_OPTIONS})
+
+
+def web_bg_config_path() -> Path:
+    return awm_state() / 'web-background.json'
+
+
+def web_bg_config() -> dict:
+    got = read_json(web_bg_config_path(), {})
+    return got if isinstance(got, dict) else {}
+
+
+def web_bg_validate(spec: dict, raw):
+    default = spec['default']
+    if not isinstance(raw, (int, float)) or isinstance(raw, bool):
+        return default
+    if spec['kind'] == 'select':
+        return raw if any(choice == raw for choice, _ in spec['choices']) else default
+    value = float(raw)
+    if value != value:
+        return default
+    return min(spec['max'], max(spec['min'], value))
+
+
+def web_bg_value(key: str):
+    """Effective value of one WebGL background option (stored value or shipped default)."""
+    spec = WEB_OPTION_SPECS.get(key)
+    if not spec:
+        return None
+    options = web_bg_config().get('options')
+    raw = options.get(key) if isinstance(options, dict) else None
+    return web_bg_validate(spec, raw)
+
+
+def web_bg_defaults(preset: str | None = None) -> dict:
+    keys = list(WEB_COMMON_OPTIONS) + (list(WEB_BACKGROUND_OPTIONS.get(preset, [])) if preset in WEB_BACKGROUND_OPTIONS
+                                       else [o for opts in WEB_BACKGROUND_OPTIONS.values() for o in opts])
+    return {opt['key']: opt['default'] for opt in keys}
+
+
+def web_bg_format(spec: dict, value) -> str:
+    if spec['kind'] == 'select':
+        return next((label for choice, label in spec['choices'] if choice == value), str(value))
+    if spec.get('unit') == 'ms':
+        return 'instant' if value <= 0 else f'{round(value * 1000)} ms'
+    v = value * spec.get('scale', 1)
+    digits = spec.get('digits', 2)
+    text = f'{v:.{digits}f}' if digits else f'{round(v)}'
+    return text + spec.get('unit', '')
+
+
+def web_bg_set(key: str, value, preset: str | None = None) -> None:
+    spec = WEB_OPTION_SPECS.get(key)
+    if not spec:
+        return
+    cfg = web_bg_config()
+    options = cfg.get('options') if isinstance(cfg.get('options'), dict) else {}
+    options = dict(options)
+    options[key] = web_bg_validate(spec, value)
+    cfg['options'] = options
+    if preset in WEB_PRESETS:
+        cfg['background'] = preset
+    write_json(web_bg_config_path(), cfg)
+
+
+def web_bg_paused() -> bool:
+    return bool(web_bg_config().get('paused', False))
+
+
+def web_bg_set_paused(paused: bool, preset: str | None = None) -> None:
+    cfg = web_bg_config()
+    cfg['paused'] = bool(paused)
+    if preset in WEB_PRESETS:
+        cfg['background'] = preset
+    write_json(web_bg_config_path(), cfg)
+
+
+def web_bg_reset(preset: str) -> None:
+    cfg = web_bg_config()
+    options = cfg.get('options') if isinstance(cfg.get('options'), dict) else {}
+    options = dict(options)
+    options.update(web_bg_defaults(preset))
+    cfg['options'] = options
+    cfg['paused'] = False
+    if preset in WEB_PRESETS:
+        cfg['background'] = preset
+    write_json(web_bg_config_path(), cfg)
+
+
+def web_bg_host_ready() -> bool:
+    web = root() / 'backgrounds-web'
+    return (web / 'host.py').is_file() and (web / 'clickthrough.so').is_file()
+
+
+def background_accent(name: str) -> str:
+    if name in WEB_PRESETS:
+        return WEB_PRESETS[name]['accent']
+    return BACKDROPS.get(name, (None, STILL_ACCENT))[1]
 
 
 def scene_accent(text: str) -> str:
@@ -546,7 +1036,7 @@ def scene_accent(text: str) -> str:
         path = tomllib.loads(text)['background']['path']
     except (KeyError, TypeError, ValueError):
         return STILL_ACCENT
-    return BACKDROPS.get(Path(path).stem, (None, STILL_ACCENT))[1]
+    return background_accent(Path(path).stem)
 
 
 def tint_titles(text: str) -> str:
@@ -593,23 +1083,372 @@ def shell_colors() -> Path:
     return state_home() / 'quickshell/user/generated/colors.json'
 
 
+ANIMATION_STYLES = (('pop', 'Pop'), ('fade', 'Fade'), ('fold', 'Paper fold'), ('burn', 'Fire'),
+                    ('genie', 'Genie'), ('drop', 'Water drop'), ('shatter', 'Shattered glass'))
+DEFAULT_WINDOWS = {'bg_color': '#202638', 'fg_color': '#e5e9f7', 'corner_radius': 16,
+                   'title_bar_style': 'ascii', 'border_width': 0, 'border_color': '#33415a',
+                   'border_color_focused': '#86e0d1', 'shadow': True}
+
+
+THEME_STYLES = ('dotmatrix', 'paper', 'slate', 'phosphor', 'brutal')
+
+
+def themes_file() -> Path:
+    return root() / 'themes.json'
+
+
+def themes() -> dict:
+    """The named looks for the bar, the widgets and the windows."""
+    got = read_json(themes_file(), {})
+    return got if isinstance(got, dict) else {}
+
+
+def theme_names() -> list:
+    return [name for name, spec in themes().items() if isinstance(spec, dict)]
+
+
+def theme_mode(spec) -> str:
+    """'light' or 'dark' for a theme: its own mode, else the brightness of its panel colour."""
+    if not isinstance(spec, dict):
+        return 'dark'
+    mode = str(spec.get('mode') or '').lower()
+    if mode in ('light', 'dark'):
+        return mode
+    bar = spec.get('bar') if isinstance(spec.get('bar'), dict) else {}
+    windows = spec.get('windows') if isinstance(spec.get('windows'), dict) else {}
+    colour = _color(bar.get('bg'), '') or _color(windows.get('bg_color'), '#0f1522')
+    r, g, b = _hex(colour)
+    return 'light' if (r * 299 + g * 587 + b * 114) / 1000 >= 128 else 'dark'
+
+
+def current_theme_name() -> str:
+    name = prefs().get('theme')
+    if name == 'custom':
+        return 'custom' if custom_theme() else ''
+    return name if isinstance(name, str) and name in theme_names() else ''
+
+
+def current_theme() -> dict | None:
+    name = current_theme_name()
+    if name == 'custom':
+        return custom_theme_spec()
+    return themes().get(name) if name else None
+
+
+def theme_style(name=None) -> str:
+    """The drawing family of a theme, the chosen one by default. Unknown styles fall back to dotmatrix."""
+    if name is None:
+        spec = current_theme()
+    elif name == 'custom':
+        return 'dotmatrix'
+    else:
+        spec = themes().get(name) if name else None
+    style = spec.get('style') if isinstance(spec, dict) else None
+    return style if style in THEME_STYLES else 'dotmatrix'
+
+
+def theme_accent() -> str | None:
+    """The chosen theme's accent, else the wallpaper's accent (the default look)."""
+    theme = current_theme()
+    accent = theme.get('accent') if isinstance(theme, dict) else None
+    if isinstance(accent, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
+        return accent
+    if current_theme_name() == '':
+        return auto_theme()['accent']
+    return None
+
+
+def _color(value, default):
+    return value if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value) else default
+
+
+def _hex(colour: str) -> tuple[int, int, int]:
+    h = colour.lstrip('#')
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _mix(a: str, b: str, t: float) -> str:
+    ar, ag, ab = _hex(a)
+    br, bg_, bb = _hex(b)
+    return '#%02x%02x%02x' % (round(ar + (br - ar) * t), round(ag + (bg_ - ag) * t), round(ab + (bb - ab) * t))
+
+
+def _luma(colour: str) -> float:
+    r, g, b = (v / 255 for v in _hex(colour))
+    return .2126 * r + .7152 * g + .0722 * b
+
+
+def _background_path() -> str:
+    try:
+        data = tomllib.loads((root() / 'config.toml').read_text())
+        back = data.get('background', {})
+        if isinstance(back, dict) and isinstance(back.get('path'), str):
+            return back['path']
+    except (OSError, ValueError):
+        pass
+    return ''
+
+
+def _wallpaper_colours(path: str) -> tuple[str, str] | None:
+    """Pick a bright accent from the wallpaper and its average tone."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert('RGB')
+            im.thumbnail((64, 64))
+            pixels = list(im.getdata())
+    except Exception:
+        return None
+    if not pixels:
+        return None
+    import colorsys
+    total = [0, 0, 0]
+    best, best_score = None, -1.0
+    for r, g, b in pixels:
+        total[0] += r; total[1] += g; total[2] += b
+        h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        score = s * v * (1 - abs(v - .72))
+        if score > best_score:
+            best, best_score = (r, g, b), score
+    n = len(pixels)
+    avg = '#%02x%02x%02x' % tuple(round(c / n) for c in total)
+    if best is None or best_score < .06:
+        accent = None
+    else:
+        accent = '#%02x%02x%02x' % best
+    return accent or '', avg
+
+
+_auto_cache: tuple[tuple, dict] | None = None
+
+
+def auto_theme() -> dict:
+    """The default look: a dark shell tinted by the wallpaper and its brightest accent."""
+    global _auto_cache
+    path = _background_path()
+    try:
+        mtime = Path(path).stat().st_mtime_ns if path else 0
+    except OSError:
+        mtime = 0
+    key = (path, mtime, prefs().get('theme', ''))
+    if _auto_cache and _auto_cache[0] == key:
+        return dict(_auto_cache[1])
+    if not path:
+        pal = {'bg': '#0f1522', 'raised': '#212c40', 'text': '#edf2ff', 'dim': '#9aa8c1', 'line': '#33415a'}
+        accent = STILL_ACCENT
+        if shell_colors().is_file():
+            got = read_json(shell_colors(), {}) or {}
+            def pick(k, d):
+                v = got.get(k)
+                return v if isinstance(v, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', v) else d
+            pal = {'bg': pick('surface_container_low', pal['bg']), 'raised': pick('surface_container_high', pal['raised']),
+                   'text': pick('on_surface', pal['text']), 'dim': pick('on_surface_variant', pal['dim']),
+                   'line': pick('outline_variant', pal['line'])}
+            accent = pick('primary', accent)
+        spec = {'accent': accent, 'bar': pal}
+        _auto_cache = (key, spec)
+        return dict(spec)
+    stem = Path(path).stem if path else ''
+    fallback_accent = (WEB_PRESETS.get(stem) or {}).get('accent') or (BACKDROPS.get(stem) or (None, None))[1] or STILL_ACCENT
+    if path and Path(path).is_file():
+        got = _wallpaper_colours(path)
+    else:
+        got = None
+    known_scene = stem in BACKDROPS or stem in WEB_PRESETS
+    if got:
+        found, avg = got
+        accent = fallback_accent if known_scene else (found or fallback_accent)
+    else:
+        avg, accent = '#2a3550', fallback_accent
+    # Make the accent bright enough to read on a dark panel.
+    if _luma(accent) < .50:
+        accent = _mix(accent, '#ffffff', .30)
+    dark = '#080b12'
+    bg = _mix(_mix(dark, avg, .34), '#0f1522', .22)
+    if _luma(bg) > .22:
+        bg = _mix(bg, dark, .45)
+    raised = _mix(bg, _mix(avg, accent, .45), .20)
+    if _luma(raised) - _luma(bg) < .035:
+        raised = _mix(bg, '#ffffff', .09)
+    line = _mix(bg, accent, .30)
+    text = _mix('#f5f4ef', accent, .06)
+    dim = _mix(text, bg, .48)
+    spec = {'accent': accent, 'bar': {'bg': bg, 'raised': raised, 'text': text, 'dim': dim, 'line': line}}
+    _auto_cache = (key, spec)
+    return dict(spec)
+
+
+CUSTOM_DEFAULT = {'accent': '#86e0d1', 'bg': '#0f1522', 'raised': '#212c40', 'text': '#edf2ff',
+                  'dim': '#9aa8c1', 'line': '#33415a'}
+
+
+def custom_theme() -> dict | None:
+    """The user's own colours, or None while they are absent or invalid."""
+    got = prefs().get('custom_theme')
+    if not isinstance(got, dict):
+        return None
+    out = {}
+    for key, default in CUSTOM_DEFAULT.items():
+        value = got.get(key, default)
+        if not (isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value)):
+            value = default
+        out[key] = value.lower()
+    return out
+
+
+def custom_theme_spec() -> dict | None:
+    colors = custom_theme()
+    if not colors:
+        return None
+    windows = {'bg_color': _mix(colors['bg'], colors['raised'], .45), 'fg_color': colors['text'],
+               'border_color': colors['line'], 'border_color_focused': colors['accent']}
+    return {'name': 'Custom', 'accent': colors['accent'], 'bar': {k: colors[k] for k in ('bg', 'raised', 'text', 'dim', 'line')},
+            'windows': windows}
+
+
+def save_custom_theme(colors: dict, apply_windows: bool = True) -> bool:
+    """Store the custom colours and choose the Custom theme."""
+    merged = {**(custom_theme() or CUSTOM_DEFAULT)}
+    for key in CUSTOM_DEFAULT:
+        value = colors.get(key)
+        if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            merged[key] = value.lower()
+    if apply_windows:
+        changes = {('decorations', 'bg_color'): _mix(merged['bg'], merged['raised'], .45),
+                   ('decorations', 'fg_color'): merged['text'],
+                   ('decorations', 'border_color'): merged['line'],
+                   ('decorations', 'border_color_focused'): merged['accent']}
+        if not tune(changes):
+            return False
+    write_json(prefs_path(), {**prefs(), 'theme': 'custom', 'custom_theme': merged})
+    return True
+
+
+def apply_theme(name: str) -> bool:
+    """Apply a named theme to the bar, the widgets and the windows. '' follows the wallpaper."""
+    if name == 'custom':
+        return save_custom_theme(custom_theme() or CUSTOM_DEFAULT)
+    theme = themes().get(name) if name else None
+    if name and not isinstance(theme, dict):
+        return False
+    changes = {}
+    windows = theme.get('windows') if isinstance(theme, dict) else DEFAULT_WINDOWS
+    if isinstance(windows, dict):
+        kinds = {'bg_color': str, 'fg_color': str, 'corner_radius': int, 'title_bar_style': str,
+                 'border_width': int, 'border_color': str, 'border_color_focused': str, 'shadow': bool}
+        for key, kind in kinds.items():
+            value = windows.get(key)
+            if isinstance(value, kind) and not (kind is int and isinstance(value, bool)):
+                changes[('decorations', key)] = value
+    if changes and not tune(changes):
+        return False
+    set_pref('theme', name)
+    return True
+
+
 def shell_palette() -> dict:
-    """The illogical-impulse shell's colours when it is installed, else our own."""
-    got = read_json(shell_colors(), {}) or {}
+    """The chosen theme's colours; by default, the colours taken from the wallpaper."""
+    theme = current_theme()
+    bar = theme.get('bar') if isinstance(theme, dict) else None
+    if isinstance(bar, dict):
+        return {'bg': _color(bar.get('bg'), '#0f1522'), 'raised': _color(bar.get('raised'), '#212c40'),
+                'text': _color(bar.get('text'), '#edf2ff'), 'dim': _color(bar.get('dim'), '#9aa8c1'),
+                'line': _color(bar.get('line'), '#33415a')}
+    return dict(auto_theme()['bar'])
 
-    def pick(key, default):
-        value = got.get(key)
-        return value if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value) else default
-    return {'bg': pick('surface_container_low', '#0f1522'), 'raised': pick('surface_container_high', '#212c40'),
-            'text': pick('on_surface', '#edf2ff'), 'dim': pick('on_surface_variant', '#9aa8c1'),
-            'line': pick('outline_variant', '#33415a')}
+
+def _write_validated_config(text: str, original: str, path: Path) -> bool:
+    if text == original:
+        return True
+    try:
+        with tempfile.TemporaryDirectory(dir=root()) as tmp:
+            candidate = Path(tmp) / 'config.toml'
+            candidate.write_text(text)
+            candidate.chmod(path.stat().st_mode & 0o777)
+            check = sp.run([str(root() / 'asciiwm'), '--config', str(candidate), '--check-config'],
+                           capture_output=True, timeout=8)
+            if check.returncode or path.read_text() != original:
+                return False
+            candidate.replace(path)
+    except (OSError, sp.SubprocessError):
+        return False
+    canvas_msg('action', 'reload-config')
+    return True
 
 
-def tune(changes: dict) -> bool:
+def set_output_scale(name: str, scale: float) -> bool:
+    """Set `scale` for monitor `name` in `[[outputs]]` of config.toml and reload."""
+    if not name or not (0.5 <= float(scale) <= 4.0):
+        return False
+    path = root() / 'config.toml'
+    try:
+        original = path.read_text()
+    except OSError:
+        return False
+    val = f'{float(scale):g}'
+    lines = original.splitlines(keepends=True)
+    # Locate an existing [[outputs]] block matching name = "<name>"
+    in_out, match_start, match_end = False, None, None
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith('['):
+            if match_start is not None and match_end is None:
+                match_end = i
+            in_out = s == '[[outputs]]'
+            if in_out:
+                block_start = i
+        elif in_out and re.match(rf'^name\s*=\s*"{re.escape(name)}"', s):
+            match_start = block_start
+    if match_start is not None:
+        end = match_end if match_end is not None else len(lines)
+        replaced = False
+        for i in range(match_start + 1, end):
+            if re.match(r'^\s*scale\s*=', lines[i]):
+                lines[i] = f'scale = {val}\n'
+                replaced = True
+                break
+        if not replaced:
+            lines.insert(match_start + 2, f'scale = {val}\n')
+        text = ''.join(lines)
+    else:
+        sep = '' if original.endswith('\n\n') else '\n' if original.endswith('\n') else '\n\n'
+        text = original + f'{sep}[[outputs]]\nname = "{name}"\nscale = {val}\n'
+    return _write_validated_config(text, original, path)
+
+
+def set_keybinding(old_key: str, new_key: str, action: str) -> bool:
+    """Rebind `old_key` -> `new_key` in `[keybindings]` of config.toml and reload."""
+    new_key = new_key.strip()
+    if not old_key or not new_key or '"' in new_key or '\n' in new_key:
+        return False
+    path = root() / 'config.toml'
+    try:
+        original = path.read_text()
+    except OSError:
+        return False
+    lines = original.splitlines(keepends=True)
+    in_kb, changed = False, False
+    pat = re.compile(rf'^(\s*)"{re.escape(old_key)}"(\s*=\s*".*")')
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith('['):
+            in_kb = s == '[keybindings]'
+        elif in_kb and pat.match(line):
+            lines[i] = f'"{new_key}" = {json.dumps(action)}\n'
+            changed = True
+            break
+    if not changed:
+        return False
+    return _write_validated_config(''.join(lines), original, path)
+
+
+def tune(changes: dict, wait: bool = False) -> bool:
     """Write {(table, key): value} to the live config and reload it.
 
     The compositor checks the result first; an invalid or concurrently edited
-    config is left alone. Table '' means the top of the file."""
+    config is left alone. Table '' means the top of the file. With `wait`, a key
+    the running compositor does not know yet is kept behind '#next ' (see
+    upgrade.wake_settings) until the staged compositor starts."""
     path = root() / 'config.toml'
     try:
         original = path.read_text()
@@ -624,12 +1463,22 @@ def tune(changes: dict) -> bool:
             candidate.chmod(path.stat().st_mode & 0o777)
             check = sp.run([str(root() / 'asciiwm'), '--config', str(candidate), '--check-config'],
                                    capture_output=True, timeout=8)
+            waiting = False
+            if check.returncode and wait:
+                pending = original
+                for (table, key), value in changes.items():
+                    pending = set_pending_value(pending, table, key, value)
+                candidate.write_text(pending)
+                check = sp.run([str(root() / 'asciiwm'), '--config', str(candidate), '--check-config'],
+                                       capture_output=True, timeout=8)
+                waiting = check.returncode == 0
             if check.returncode or path.read_text() != original:
                 return False
             candidate.replace(path)
     except (OSError, sp.SubprocessError):
         return False
-    canvas_msg('action', 'reload-config')
+    if not waiting:
+        canvas_msg('action', 'reload-config')
     return True
 
 
@@ -691,6 +1540,7 @@ def read_json(path: Path, default):
 
 
 def write_json(path: Path, obj) -> None:
+    global _prefs_cache
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=path.name + '.', dir=str(path.parent))
     try:
@@ -700,6 +1550,8 @@ def write_json(path: Path, obj) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        if path == prefs_path():
+            _prefs_cache = None
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -750,6 +1602,67 @@ def set_config_value(text: str, table: str, key: str, value) -> str:
     return '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
 
 
+def _toml_scalar(value) -> str:
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, int):
+        return str(value)
+    return '"%s"' % str(value).replace('\\', '\\\\').replace('"', '\\"')
+
+
+def set_pending_value(text: str, table: str, key: str, value) -> str:
+    """Store one key behind '#next ' in its table, for a compositor that knows it later."""
+    scalar = _toml_scalar(value)
+    lines = text.splitlines()
+    header = '[%s]' % table
+    start = -1 if not table else next((i for i, line in enumerate(lines) if line.strip() == header), None)
+    if start is None:
+        body = text if not text or text.endswith('\n') else text + '\n'
+        return body + '%s\n#next %s = %s\n' % (header, key, scalar)
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        s = lines[j].strip()
+        if s.startswith('[') and s.endswith(']'):
+            end = j
+            break
+    key_re = re.compile(r'^(\s*)#next\s+%s(\s*=\s*)("(?:[^"\\]|\\.)*"|\'[^\']*\'|[^#\n]*?)(\s*#.*)?$' % re.escape(key))
+    for j in range(start + 1, end):
+        m = key_re.match(lines[j])
+        if m:
+            lines[j] = '%s#next %s%s%s%s' % (m.group(1), key, m.group(2), scalar, m.group(4) or '')
+            return '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
+    at = start + 1
+    for j in range(end - 1, start, -1):
+        if lines[j].strip():
+            at = j + 1
+            break
+    lines.insert(at, '#next %s = %s' % (key, scalar))
+    return '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
+
+
+def pending_value(table: str, key: str):
+    """The value waiting behind '#next ' in one table, or None."""
+    try:
+        text = (root() / 'config.toml').read_text()
+    except OSError:
+        return None
+    body = text
+    if table:
+        section = re.search(r'(?ms)^\[%s\][ \t]*\n(.*?)(?=^\[|\Z)' % re.escape(table), text)
+        if not section:
+            return None
+        body = section.group(1)
+    m = re.search(r'(?m)^#next[ \t]+%s[ \t]*=[ \t]*(.+?)[ \t]*$' % re.escape(key), body)
+    if not m:
+        return None
+    try:
+        return tomllib.loads('v = ' + m.group(1))['v']
+    except ValueError:
+        return None
+
+
 def say(text: str) -> str:
     """One of AsciiWm's own sentences in the language chosen in Settings, for messages from outside a window."""
     try:
@@ -782,12 +1695,30 @@ def lock_words() -> dict:
 
 
 def prefs_path() -> Path:
-    return awm_state() / 'panel.json'
+    folder = state_home() / 'awm'
+    if not folder.is_dir():
+        folder.mkdir(parents=True, exist_ok=True)
+    return folder / 'panel.json'
+
+
+_prefs_cache = None
 
 
 def prefs() -> dict:
-    got = read_json(prefs_path(), {})
-    return got if isinstance(got, dict) else {}
+    """One small cached read of panel.json; every widget can ask freely."""
+    global _prefs_cache
+    path = prefs_path()
+    try:
+        info = path.stat()
+    except OSError:
+        return {}
+    key = (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
+    if _prefs_cache and _prefs_cache[0] == key:
+        return dict(_prefs_cache[1])
+    got = read_json(path, {})
+    got = got if isinstance(got, dict) else {}
+    _prefs_cache = (key, got)
+    return dict(got)
 
 
 def set_pref(key: str, value) -> None:
@@ -837,8 +1768,81 @@ def sleep_after() -> int:
     return got if type(got) is int and 0 <= got <= 1440 else 5
 
 
+def screen_off_after() -> int:
+    """Minutes without mouse and keys until the display turns off; 0 for never."""
+    got = prefs().get('screen_off_after', 10)
+    return got if type(got) is int and 0 <= got <= 1440 else 10
+
+
+def color_scheme() -> str:
+    """Preferred desktop color scheme: 'dark' or 'light'."""
+    got = prefs().get('color_scheme', 'dark')
+    return got if got in ('dark', 'light') else 'dark'
+
+
+def set_color_scheme(scheme: str) -> str:
+    """Switch GTK, KDE/Qt (Dolphin) and xdg-desktop-portal between dark and light."""
+    import shutil
+    scheme = 'light' if scheme == 'light' else 'dark'
+    set_pref('color_scheme', scheme)
+    dark = scheme == 'dark'
+    if shutil.which('gsettings'):
+        _run('gsettings', 'set', 'org.gnome.desktop.interface', 'color-scheme',
+             'prefer-dark' if dark else 'default', timeout=3)
+    for ver in ('gtk-3.0', 'gtk-4.0'):
+        cfg = HOME / '.config' / ver / 'settings.ini'
+        try:
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            lines = cfg.read_text().splitlines() if cfg.exists() else ['[Settings]']
+            if not any(l.strip() == '[Settings]' for l in lines):
+                lines.insert(0, '[Settings]')
+            key = 'gtk-application-prefer-dark-theme'
+            val = f'{key}={"1" if dark else "0"}'
+            out, replaced = [], False
+            for line in lines:
+                if line.strip().startswith(key + '=') or line.strip().startswith(key + ' '):
+                    out.append(val)
+                    replaced = True
+                else:
+                    out.append(line)
+            if not replaced:
+                out.append(val)
+            cfg.write_text('\n'.join(out) + '\n')
+        except OSError:
+            pass
+    kde_scheme = 'BreezeDark' if dark else 'BreezeLight'
+    applied = False
+    if shutil.which('plasma-apply-colorscheme'):
+        env = dict(os.environ)
+        env.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        r = _run('plasma-apply-colorscheme', kde_scheme, timeout=5, env=env)
+        applied = r.returncode == 0
+    if not applied:
+        kde = HOME / '.config/kdeglobals'
+        try:
+            kde.parent.mkdir(parents=True, exist_ok=True)
+            text = kde.read_text() if kde.exists() else '[General]\n'
+            if '[General]' not in text:
+                text = '[General]\n' + text
+            if re.search(r'(?m)^ColorScheme=.*$', text):
+                text = re.sub(r'(?m)^ColorScheme=.*$', f'ColorScheme={kde_scheme}', text)
+            else:
+                text = text.replace('[General]\n', f'[General]\nColorScheme={kde_scheme}\n', 1)
+            kde.write_text(text)
+        except OSError:
+            pass
+    return scheme
+
+
+def thumb_cache_dir() -> Path:
+    base = Path(os.environ.get('XDG_CACHE_HOME', HOME / '.cache'))
+    d = base / 'awm' / 'thumbs'
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 BAR_GROUPS = {
-    'Tools': {'launcher': 'Apps', 'picker': 'Widgets', 'snip': 'Screenshot', 'record': 'Record', 'clipboard': 'Clipboard',
+    'Tools': {'launcher': 'Apps', 'favorites': 'Favorites', 'picker': 'Widgets', 'snip': 'Screenshot', 'record': 'Record', 'clipboard': 'Clipboard',
               'ocr': 'Read text', 'colors': 'Colours', 'notes': 'Notes', 'calc': 'Calculator', 'zen': 'Focus mode'},
     'Canvas': {'radar': 'Radar', 'title': 'Title', 'apps': 'App icons', 'background': 'Background'},
     'Status': {'media': 'Media', 'stats': 'CPU, RAM', 'gpu': 'GPU', 'speed': 'Net speed', 'wifi': 'Wi-Fi', 'bluetooth': 'Bluetooth',
@@ -847,17 +1851,143 @@ BAR_GROUPS = {
 }
 BAR_PARTS = {name: text for group in BAR_GROUPS.values() for name, text in group.items()}
 
-BAR_FEW = {'launcher', 'snip', 'apps', 'tray', 'volume', 'battery', 'wifi', 'date', 'power'}
+BAR_FEW = {'launcher', 'favorites', 'snip', 'apps', 'tray', 'volume', 'battery', 'wifi', 'date', 'power'}
+BAR_MINIMAL = {'launcher', 'favorites', 'apps', 'volume', 'battery', 'wifi', 'date', 'power'}
+BAR_DEFAULT_HIDE = sorted(set(BAR_PARTS) - BAR_FEW)
+BAR_PRESET_PROFILES = {
+    'Work': {'bar_hide': sorted(set(BAR_PARTS) - (BAR_FEW | {'title', 'stats', 'notes', 'clipboard'})),
+             'bar_mode': 'reserve', 'bar_ascii': False},
+    'Focus': {'bar_hide': sorted(set(BAR_PARTS) - {'launcher', 'favorites', 'apps', 'volume', 'date', 'power'}),
+              'bar_mode': 'behind', 'bar_ascii': False},
+    'Minimal': {'bar_hide': sorted(set(BAR_PARTS) - BAR_MINIMAL),
+                'bar_mode': 'reserve', 'bar_ascii': False},
+}
+
+
+def bar_profiles() -> dict:
+    """Saved bar profiles merged over built-in ones."""
+    saved = prefs().get('bar_profiles')
+    out = dict(BAR_PRESET_PROFILES)
+    if isinstance(saved, dict):
+        for k, v in saved.items():
+            if isinstance(k, str) and k.strip() and isinstance(v, dict):
+                out[k.strip()] = v
+    return out
+
+
+def save_bar_profile(name: str) -> dict:
+    """Snapshot current bar settings under `name`."""
+    name = name.strip()
+    if not name:
+        return bar_profiles()
+    snap = {'bar_hide': sorted(bar_hidden()), 'bar_mode': bar_mode(),
+            'bar_side': bar_side(), 'bar_scale': round(bar_scale() * 100), 'bar_ascii': bar_ascii()}
+    saved = prefs().get('bar_profiles')
+    saved = dict(saved) if isinstance(saved, dict) else {}
+    saved[name] = snap
+    set_pref('bar_profiles', saved)
+    return bar_profiles()
+
+
+def apply_bar_profile(name: str) -> bool:
+    """Apply a named bar profile (built-in or saved)."""
+    prof = bar_profiles().get(name)
+    if not isinstance(prof, dict):
+        return False
+    p = prefs()
+    for key in ('bar_hide', 'bar_mode', 'bar_side', 'bar_scale', 'bar_ascii'):
+        if key in prof:
+            p[key] = prof[key]
+    p['bar_profile'] = name
+    write_json(prefs_path(), p)
+    return True
+
+
+TILE_SLOTS = {
+    'left': (0, 0, 2, 1), 'right': (1, 0, 2, 1),
+    'top': (0, 0, 1, 2), 'bottom': (0, 1, 1, 2),
+    'tl': (0, 0, 2, 2), 'top-left': (0, 0, 2, 2),
+    'tr': (1, 0, 2, 2), 'top-right': (1, 0, 2, 2),
+    'bl': (0, 1, 2, 2), 'bottom-left': (0, 1, 2, 2),
+    'br': (1, 1, 2, 2), 'bottom-right': (1, 1, 2, 2),
+}
+
+
+def tile_rect(slot, view: tuple[float, float], bar: tuple[int, int, int, int],
+              cam: tuple[float, float], z: float = 1.0, gap: float = 10.0) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Canvas (center_x, center_y), (width, height) for a tiling slot inside the visible usable area."""
+    if isinstance(slot, str):
+        slot = TILE_SLOTS[slot]
+    col, row, ncols, nrows = slot
+    z = max(0.05, float(z))
+    vw, vh = float(view[0]), float(view[1])
+    bl, bt, br, bb = bar
+    ux0 = cam[0] - vw / (2 * z) + bl / z
+    ux1 = cam[0] + vw / (2 * z) - br / z
+    uy0 = cam[1] - vh / (2 * z) + bb / z
+    uy1 = cam[1] + vh / (2 * z) - bt / z
+    g = gap / z
+    cw = max(160.0, (ux1 - ux0 - g * (ncols + 1)) / ncols)
+    ch = max(120.0, (uy1 - uy0 - g * (nrows + 1)) / nrows)
+    wx = ux0 + g + col * (cw + g) + cw / 2
+    wy = uy1 - g - row * (ch + g) - ch / 2
+    return (round(wx), round(wy)), (round(cw), round(ch))
 
 
 def bar_hidden() -> set:
-    got = prefs().get('bar_hide', [])
+    got = prefs().get('bar_hide')
+    if got is None:
+        return set(BAR_DEFAULT_HIDE)
     return {n for n in got if n in BAR_PARTS} if isinstance(got, list) else set()
 
 
 def bar_ascii() -> bool:
-    """Draw the bar from characters that follow the pointer. On unless switched off."""
-    return prefs().get('bar_ascii', True) is not False
+    """Draw the bar from characters that follow the pointer. Off by default for crisp readability."""
+    return prefs().get('bar_ascii', False) is True
+
+
+BAR_MODES = {'reserve': 'Reserve space', 'behind': 'Behind windows', 'float': 'Float over'}
+
+
+def bar_mode() -> str:
+    """How the bar interacts with maximized windows: reserve screen space, stay behind, or float over."""
+    mode = prefs().get('bar_mode')
+    return mode if mode in BAR_MODES else 'reserve'
+
+
+def ui_scale() -> float:
+    """Text and UI scale factor for cards, menus and settings (0.80 to 2.00, default 1.15)."""
+    got = prefs().get('ui_scale', 115)
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        pct = got * 100 if got <= 3.0 else got
+        return round(max(80, min(200, pct)) / 100, 2)
+    return 1.15
+
+
+def bar_scale() -> float:
+    """Text and sizing scale factor for the status bar (0.80 to 2.20, default 1.15)."""
+    got = prefs().get('bar_scale', 115)
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        pct = got * 100 if got <= 3.0 else got
+        return round(max(80, min(220, pct)) / 100, 2)
+    return 1.15
+
+
+def dock_scale() -> float:
+    """Size scale factor for the app dock (0.60 to 1.40, default 1.0)."""
+    got = prefs().get('dock_scale', 100)
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        pct = got * 100 if got <= 3.0 else got
+        return round(max(60, min(140, pct)) / 100, 2)
+    return 1.0
+
+
+def bg_ascii_size() -> int:
+    """ASCII character font size (px) for live animated wallpapers (7 to 24, default 11)."""
+    got = prefs().get('bg_ascii_size', 11)
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        return max(7, min(24, int(round(got))))
+    return 11
 
 
 BAR_SIDES = {'top': 'Top', 'bottom': 'Bottom', 'left': 'Left', 'right': 'Right'}
@@ -871,23 +2001,52 @@ def bar_side() -> str:
     return side if side in tuple(BAR_SIDES) else 'top'
 
 
+WIDGET_PLACEMENTS = {'center': 'Middle of the screen', 'beside': 'Beside a window', 'previous': 'Previous position'}
+
+
+def widget_placement() -> str:
+    """Where newly opened widgets appear: middle of the screen, beside a window or last place."""
+    mode = prefs().get('widget_placement')
+    return mode if mode in WIDGET_PLACEMENTS else 'previous'
+
+
 def bar_room(st: dict | None = None) -> tuple[int, int, int, int]:
     """What the bar takes from the view, in px: left, top, right, bottom. Without a state it counts as shown."""
     if st is not None and not any(n.endswith('-bar') for n in st.get('layers', [])):
         return 0, 0, 0, 0
+    if bar_mode() == 'behind':
+        return 0, 0, 0, 0
     side = bar_side()
-    return tuple((BAR_SIDE_ROOM if side in ('left', 'right') else BAR_ROOM) if side == edge else 0
-                 for edge in ('left', 'top', 'right', 'bottom'))
+    scale = max(1.0, bar_scale())
+    room = round((BAR_SIDE_ROOM if side in ('left', 'right') else BAR_ROOM) * scale)
+    return tuple(room if side == edge else 0 for edge in ('left', 'top', 'right', 'bottom'))
 
 
 def cards_ascii() -> bool:
-    """Frame cards and build signs with characters. On unless switched off."""
-    return prefs().get('cards_ascii', True) is not False
+    """Frame cards and build signs with characters. Off for the dotmatrix look."""
+    return prefs().get('cards_ascii', False) is True
 
 
 def menu_ascii() -> bool:
     """Draw the app menu from characters. Fuzzel shows it when this is switched off."""
     return prefs().get('menu_ascii', True) is not False
+
+
+MENU_STYLES = {'split': 'Categories', 'list': 'Classic list'}
+
+
+def menu_style() -> str:
+    """Layout of the APPS launcher: 'split' (categories + apps) or 'list' (classic single list)."""
+    got = prefs().get('menu_style', 'split')
+    return got if got in MENU_STYLES else 'split'
+
+
+def menu_size() -> tuple[int, int]:
+    """Saved [width, height] of the split APPS launcher (default 860x540)."""
+    got = prefs().get('menu_size')
+    if isinstance(got, list) and len(got) == 2 and all(isinstance(v, (int, float)) for v in got):
+        return max(520, min(2400, int(round(got[0])))), max(340, min(1600, int(round(got[1]))))
+    return 860, 540
 
 
 def choose(title: str, rows=None, prompt: str = 'Type to search', wide: int = 54):
@@ -902,8 +2061,9 @@ def choose(title: str, rows=None, prompt: str = 'Type to search', wide: int = 54
                      input=json.dumps({'title': title, 'rows': rows, 'prompt': prompt}))
         if got.returncode in (0, 2) or got.returncode < 0:
             return _chosen(got.stdout, rows) if got.returncode == 0 else None
+    fsize = max(10, round(12 * ui_scale()))
     cmd = ['fuzzel', '--dmenu', '--config=/dev/null', f'--prompt={prompt}  ', f'--width={wide}',
-           f'--lines={min(15, len(rows or []))}', '--font=monospace:size=11',
+           f'--lines={min(15, len(rows or []))}', f'--font=monospace:size={fsize}',
            '--background-color=141b2aff', '--text-color=edf2ffff', '--selection-color=263c4fff',
            '--input-color=edf2ffff', '--prompt-color=86e0d1ff', '--selection-text-color=9ff0e2ff',
            '--border-color=52877fff', '--border-radius=16', *(['--index'] if rows else [])]
@@ -942,6 +2102,65 @@ def session_widgets(st: dict) -> dict:
         elif app.endswith('.hud'):
             found['hud'] = None
     return found
+
+
+def widget_positions_path() -> Path:
+    return awm_state() / 'widget-positions.json'
+
+
+def widget_positions() -> dict:
+    """Last known place of each canvas widget: {name: [x, y]}."""
+    got = read_json(widget_positions_path(), {})
+    out = {}
+    if not isinstance(got, dict):
+        return out
+    for name, at in got.items():
+        if name not in WIDGET_NAMES:
+            continue
+        if (isinstance(at, list) and len(at) == 2 and
+                all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in at)):
+            out[name] = [round(at[0]), round(at[1])]
+    return out
+
+
+def widget_saved_position(name: str):
+    """Where this widget was last left, or None to use the default placement."""
+    return widget_positions().get(name)
+
+
+def remember_widget_position(name: str, x, y) -> None:
+    """Save one widget place atomically, so the next open puts it back there."""
+    if name not in WIDGET_NAMES:
+        return
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (x, y)):
+        return
+    items = widget_positions()
+    at = [round(x), round(y)]
+    if items.get(name) == at:
+        return
+    items[name] = at
+    write_json(widget_positions_path(), items)
+
+
+def remember_widget_positions(st: dict) -> None:
+    """Record where all open canvas widgets sit, from one compositor state."""
+    items = widget_positions()
+    changed = False
+    for w in (st or {}).get('windows', []):
+        app = w.get('app_id') or ''
+        name = app.removeprefix('awm-') if app.startswith('awm-') else ''
+        if name not in WIDGET_NAMES:
+            continue
+        pos = w.get('position')
+        if not (isinstance(pos, (list, tuple)) and len(pos) >= 2 and
+                all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in pos[:2])):
+            continue
+        at = [round(pos[0]), round(pos[1])]
+        if items.get(name) != at:
+            items[name] = at
+            changed = True
+    if changed:
+        write_json(widget_positions_path(), items)
 
 
 def places() -> dict:
@@ -1350,3 +2569,95 @@ def widget_target(name: str, st: dict | None = None) -> tuple[float, float]:
     if best:
         return round(best[1]), round(best[2])
     return round(cx), round(cy)
+
+
+def _widget_box(name: str, st: dict):
+    cx, cy = camera(st)
+    vw, vh = viewport(st)
+    z = zoom(st)
+    hw, hh = vw / (2 * z), vh / (2 * z)
+    left, top, right, bottom = (n / z for n in bar_room(st))
+    w, h = WIDGET_SIZES.get(name, (320, 320))
+    return cx, cy, hw, hh, left, top, right, bottom, w, h
+
+
+def widget_center_target(name: str, st: dict | None = None) -> tuple[float, float]:
+    """The middle of the usable screen, kept whole inside the view."""
+    st = st or state() or {}
+    cx, cy, hw, hh, left, top, right, bottom, w, h = _widget_box(name, st)
+    x, y = cx + (left - right) / 2, cy + (top - bottom) / 2
+    x0, x1 = cx - hw + left, cx + hw - right
+    y0, y1 = cy - hh + bottom, cy + hh - top
+    if x1 - x0 >= w:
+        x = min(x1 - w / 2, max(x0 + w / 2, x))
+    if y1 - y0 >= h:
+        y = min(y1 - h / 2, max(y0 + h / 2, y))
+    return round(x), round(y)
+
+
+def widget_beside_target(name: str, st: dict | None = None) -> tuple[float, float]:
+    """Right beside the focused window (or another visible one), without covering windows."""
+    st = st or state() or {}
+    cx, cy, hw, hh, left, top, right, bottom, w, h = _widget_box(name, st)
+    ws = [o for o in windows(st) if not o.get('is_widget')]
+    if not ws:
+        return widget_center_target(name, st)
+    visible = [o for o in ws if in_view(o['position'], o['size'], st)]
+    anchor = next((o for o in ws if o.get('is_focused')), None) or (visible[-1] if visible else ws[-1])
+    ax, ay = anchor['position']
+    aw, ah = anchor['size']
+    gap = 16 / max(zoom(st), .01)
+    cands = [(ax + aw / 2 + gap + w / 2, ay), (ax - aw / 2 - gap - w / 2, ay),
+             (ax, ay + ah / 2 + gap + h / 2), (ax, ay - ah / 2 - gap - h / 2)]
+    x0, x1 = cx - hw + left, cx + hw - right
+    y0, y1 = cy - hh + bottom, cy + hh - top
+
+    def outside(x, y):
+        return (max(0.0, x0 - (x - w / 2)) + max(0.0, (x + w / 2) - x1) +
+                max(0.0, y0 - (y - h / 2)) + max(0.0, (y + h / 2) - y1))
+
+    def overlap(x, y):
+        total = 0.0
+        for o in ws:
+            ox, oy = o['position']
+            ow, oh = o['size']
+            dx = max(0.0, min(x + w / 2, ox + ow / 2) - max(x - w / 2, ox - ow / 2))
+            dy = max(0.0, min(y + h / 2, oy + oh / 2) - max(y - h / 2, oy - oh / 2))
+            total += dx * dy
+        return total
+
+    x, y = min(enumerate(cands), key=lambda p: (0 if outside(*p[1]) < 1e-6 else 1,
+                                                overlap(*p[1]), outside(*p[1]), p[0]))[1]
+    if x1 - x0 >= w:
+        x = min(x1 - w / 2, max(x0 + w / 2, x))
+    if y1 - y0 >= h:
+        y = min(y1 - h / 2, max(y0 + h / 2, y))
+    return round(x), round(y)
+
+
+def widget_anchor_target(name: str, st: dict | None, side: str, x: float, y: float,
+                         size=None) -> tuple[float, float]:
+    """Hang a widget against the bar edge at screen point (x, y):
+    top/bottom bars align on the button centre x, left/right bars on its centre y."""
+    st = st or state() or {}
+    cx, cy = camera(st)
+    vw, vh = viewport(st)
+    z = max(zoom(st), .01)
+    w, h = WIDGET_SIZES.get(name, (320, 320))
+    if isinstance(size, (list, tuple)) and len(size) >= 2 and size[0] > 0 and size[1] > 0:
+        w, h = float(size[0]), float(size[1])
+    sw, sh = w * z, h * z
+    pad, gap = 8, 6
+    if side == 'bottom':
+        sx, sy = x - sw / 2, y - sh - gap
+    elif side == 'left':
+        sx, sy = x + gap, y - sh / 2
+    elif side == 'right':
+        sx, sy = x - sw - gap, y - sh / 2
+    else:
+        sx, sy = x - sw / 2, y + gap
+    sx = min(max(pad, sx), max(pad, vw - sw - pad))
+    sy = min(max(pad, sy), max(pad, vh - sh - pad))
+    wx = cx + (sx + sw / 2 - vw / 2) / z
+    wy = cy - (sy + sh / 2 - vh / 2) / z
+    return round(wx), round(wy)

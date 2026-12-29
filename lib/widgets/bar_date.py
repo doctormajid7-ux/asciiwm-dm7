@@ -13,15 +13,14 @@ def ink(code, word, scale):
     """Shape a whole word before filling its strokes with characters. Never split Arabic joins."""
     cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_A8, 1, 1))
     cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    cr.set_font_size({'ru': 29, 'ar': 23}.get(code, 25))
+    cr.set_font_size(23 if code == 'ar' else 25)
     layout = lang.drawn(cr, word)
     from gi.repository import PangoCairo
     box, _ = layout.get_pixel_extents()
     if layout.get_unknown_glyphs_count() or not box.width or not box.height:
         return None
-    if code in ('ru', 'ar'):
-        sample = 'НД' if code == 'ru' else 'سبت أبريل'
-        ref, _ = lang.drawn(cr, sample).get_pixel_extents()
+    if code == 'ar':
+        ref, _ = lang.drawn(cr, 'سبت أبريل').get_pixel_extents()
         bottom = max(box.y + box.height, ref.y + ref.height)
         box.y = min(box.y, ref.y)
         box.height = bottom - box.y

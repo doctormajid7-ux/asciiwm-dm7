@@ -6,6 +6,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use asciiwm::canvas::{CanvasLoc, CanvasRect, round_loc_and_size};
+use asciiwm::config::WindowAnimationStyle;
 use asciiwm::stage::{ElementId, StageElement};
 use smithay::wayland::compositor::{BufferAssignment, SurfaceAttributes, get_parent, with_states};
 use smithay::wayland::seat::WaylandFocus;
@@ -39,12 +40,17 @@ impl AsciiWm {
         target_loc: Point<f64, Logical>,
         target_size: Size<f64, Logical>,
     ) -> AnimatedVisual {
-        self.window_animations.animated_visual(
-            id,
-            target_loc,
-            target_size,
-            self.config.effects.animation_scale,
-        )
+        let amplitude = if self.config.effects.open_animation == WindowAnimationStyle::Fade {
+            1.0
+        } else {
+            self.config.effects.animation_scale
+        };
+        self.window_animations
+            .animated_visual(id, target_loc, target_size, amplitude)
+    }
+
+    pub(crate) fn opening_snapshot_hides(&self, id: ElementId) -> bool {
+        self.closing_snapshots.iter().any(|s| s.hides(id))
     }
 
     pub(crate) fn chrome_alpha_of(&self, id: Option<ElementId>, window: &Window) -> f32 {
@@ -101,12 +107,22 @@ impl AsciiWm {
         if self.element_under_interactive_grab(&StageWindow::Client(window.clone())) {
             return;
         }
-        let loc = self.stage.position_of(window).unwrap_or_default();
-        if !self.canvas_rect_drawable(CanvasRect::new(loc, StageElement::size(window)).to_f64()) {
-            return;
-        }
         self.drop_resize_crossfade(id);
         self.window_animations.start_open(id);
+        let style = self.config.effects.open_animation;
+        if style.uses_snapshot()
+            && self.config.effects.animation_speed < 1.0
+            && let Some(surface) = window.wl_surface()
+        {
+            let _ = self.snapshot_window_picture(
+                window,
+                &surface,
+                None,
+                Point::default(),
+                false,
+                true,
+            );
+        }
     }
 
     pub(crate) fn cancel_window_animation(&mut self, window: &Window) {
@@ -490,6 +506,59 @@ impl AsciiWm {
             .cloned()
             .collect();
 
+        // Snapshot styles (fold, burn, genie, drop, shatter) hide the live
+        // window behind a reversed snapshot. A window that spawned off-view
+        // could not be captured at map time; take the picture as soon as the
+        // camera brings it into view, before its plain open fade runs away.
+        if self.config.effects.open_animation.uses_snapshot()
+            && self.config.effects.animation_speed < 1.0
+        {
+            let waiting: Vec<ElementId> = self
+                .window_animations
+                .scoping_entries()
+                .into_iter()
+                .filter_map(|(id, geo)| {
+                    (geo.is_none()
+                        && self
+                            .window_animations
+                            .open_progress(id)
+                            .is_some_and(|p| p < 0.5)
+                        && !self.opening_snapshot_hides(id))
+                        .then_some(id)
+                })
+                .collect();
+            for id in waiting {
+                let Some(window) = self
+                    .stage
+                    .window_by_id(id)
+                    .and_then(|element| element.client())
+                    .cloned()
+                else {
+                    continue;
+                };
+                let Some(surface) = window.wl_surface() else {
+                    continue;
+                };
+                let Some(loc) = self.stage.position_of(&window) else {
+                    continue;
+                };
+                let rect = CanvasRect::new(loc, StageElement::size(&window)).to_f64();
+                if !self.canvas_rect_drawable(rect) {
+                    continue;
+                }
+                if self.snapshot_window_picture(
+                    &window,
+                    &surface,
+                    None,
+                    Point::default(),
+                    false,
+                    true,
+                ) {
+                    self.window_animations.remove(id);
+                }
+            }
+        }
+
         for (id, geo) in self.window_animations.scoping_entries() {
             let Some(element) = self.stage.window_by_id(id).cloned() else {
                 self.window_animations.remove(id);
@@ -856,11 +925,31 @@ impl AsciiWm {
         fullscreen_centre: Point<i32, Logical>,
         alpha_only: bool,
     ) {
+        let _ = self.snapshot_window_picture(
+            window,
+            surface,
+            fullscreen_output,
+            fullscreen_centre,
+            alpha_only,
+            false,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn snapshot_window_picture(
+        &mut self,
+        window: &Window,
+        surface: &WlSurface,
+        fullscreen_output: Option<&Output>,
+        fullscreen_centre: Point<i32, Logical>,
+        alpha_only: bool,
+        opening: bool,
+    ) -> bool {
         if self.root_hidden_by_deferred_adopt(surface) {
-            return;
+            return false;
         }
         let Some(mut backend) = self.backend.take() else {
-            return;
+            return false;
         };
         let id = surface.id();
         if !self.close_pixels.contains_key(&id)
@@ -879,9 +968,18 @@ impl AsciiWm {
         }
         let Some(px) = self.close_pixels.remove(&id) else {
             self.backend = Some(backend);
-            return;
+            return false;
         };
-        let scale_amplitude = self.config.effects.animation_scale;
+        let style = if opening {
+            self.config.effects.open_animation
+        } else {
+            self.config.effects.close_animation
+        };
+        let scale_amplitude = if style == WindowAnimationStyle::Fade {
+            1.0
+        } else {
+            self.config.effects.animation_scale
+        };
         let geom_loc = px.geometry.loc;
         let geom_size = px.geometry.size;
 
@@ -897,7 +995,7 @@ impl AsciiWm {
             };
         if !drawable {
             self.backend = Some(backend);
-            return;
+            return false;
         }
         let border_shader = self.render.border_shader.clone();
         let shadow_shader = self.render.shadow_shader.clone();
@@ -959,6 +1057,7 @@ impl AsciiWm {
                         flatten_scale,
                         scale_amplitude,
                         alpha_only,
+                        style,
                         chrome,
                     )
                 })
@@ -982,6 +1081,7 @@ impl AsciiWm {
                         flatten_scale,
                         scale_amplitude,
                         alpha_only,
+                        style,
                         chrome,
                     )
                 })
@@ -1007,15 +1107,24 @@ impl AsciiWm {
                         flatten_scale,
                         scale_amplitude,
                         alpha_only,
+                        style,
                         chrome,
                     )
                 })
                 .flatten()
         };
         self.backend = Some(backend);
-        if let Some(snapshot) = snapshot {
-            self.closing_snapshots.push(snapshot);
+        let Some(mut snapshot) = snapshot else {
+            return false;
+        };
+        if opening {
+            let Some(element_id) = self.stage.id_of(window) else {
+                return false;
+            };
+            snapshot.reverse_for_open(element_id);
         }
+        self.closing_snapshots.push(snapshot);
+        true
     }
 
     pub(super) fn output_shows_window_animations(

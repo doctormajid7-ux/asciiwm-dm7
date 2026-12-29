@@ -114,7 +114,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use asciiwm::protocols::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::backend::input::InputTime;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesTexture;
@@ -194,6 +193,23 @@ pub struct PendingPick {
     pub button: u32,
     pub output: Output,
     pub edge: Option<xdg_toplevel::ResizeEdge>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PickKind {
+    Window,
+    Color,
+}
+
+pub enum PickOutcome {
+    Window(Result<crate::ipc::protocol::PickedWindowInfo, String>),
+    Color(Result<crate::ipc::protocol::ColorInfo, String>),
+}
+
+/// A pick asked for over IPC or D-Bus, answered on the next pointer click.
+pub struct PendingPickRequest {
+    pub kind: PickKind,
+    pub reply: Box<dyn FnOnce(PickOutcome)>,
 }
 
 pub enum BindingDrag {
@@ -378,6 +394,29 @@ pub fn layer_session_env(
     }
 }
 
+fn awm_tool_path() -> std::path::PathBuf {
+    if let Some(awm) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("awm")))
+        .filter(|p| p.is_file())
+    {
+        return awm;
+    }
+    for root in [
+        std::env::var_os("AWM_ROOT").map(std::path::PathBuf::from),
+        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share/asciiwm")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let awm = root.join("awm");
+        if awm.is_file() {
+            return awm;
+        }
+    }
+    std::path::PathBuf::from("awm")
+}
+
 pub fn spawn_command(cmd: &str, env: &HashMap<String, String>) {
     use std::os::unix::process::CommandExt;
     #[cfg(test)]
@@ -511,6 +550,7 @@ pub struct OutputState {
     pub wheel_zoom_flight: Option<(ZoomAnimationAnchor, f64)>,
     pub momentum: MomentumState,
     pub panning: bool,
+    pub center_snap_pending: bool,
     pub edge_pan_velocity: Option<Point<f64, Logical>>,
     pub edge_pan_screen_pos: Option<Point<f64, Logical>>,
     pub edge_pan_delay: Option<EdgePanDelay>,
@@ -556,6 +596,7 @@ pub fn init_output_state(
             wheel_zoom_flight: None,
             momentum: MomentumState::new(drift),
             panning: false,
+            center_snap_pending: false,
             edge_pan_velocity: None,
             edge_pan_screen_pos: None,
             edge_pan_delay: None,
@@ -697,6 +738,13 @@ pub struct AsciiWm {
     pub ipc_server: Option<crate::ipc::IpcServer>,
     pub ipc_subscribers: Vec<crate::ipc::Subscriber>,
     pub ipc_last_event_hash: Option<u64>,
+    pub ipc_pick: Option<PendingPickRequest>,
+    pub urgent_windows: HashSet<smithay::reexports::wayland_server::backend::ObjectId>,
+    pub last_casts: (usize, usize),
+    pub dbus: Option<crate::dbus::DbusConnection>,
+    pub a11y_screen_reader: bool,
+    pub a11y_enabled: bool,
+    pub display_config_serial: u32,
     pub decorations:
         HashMap<crate::decorations::DecorationKey, crate::decorations::WindowDecoration>,
     pub pending_ssd: HashSet<smithay::reexports::wayland_server::backend::ObjectId>,
@@ -734,9 +782,6 @@ pub struct AsciiWm {
     pub relative_pointer_state: RelativePointerManagerState,
     #[allow(dead_code)]
     pub keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
-    #[allow(dead_code)]
-    pub virtual_keyboard_state: VirtualKeyboardManagerState,
-    pub virtual_kb_bindings: asciiwm::protocols::virtual_keyboard::VirtualKeyboardBindings,
     #[allow(dead_code)]
     pub security_context_state: SecurityContextState,
     #[allow(dead_code)]
@@ -997,14 +1042,6 @@ impl AsciiWm {
             ("pending_screencopies", self.pending_screencopies.len()),
             ("pending_captures", self.pending_captures.len()),
             ("ipc_subscribers", self.ipc_subscribers.len()),
-            (
-                "virtual_kb_bindings",
-                self.virtual_kb_bindings.keyboard_count(),
-            ),
-            (
-                "virtual_keymaps_held",
-                self.virtual_kb_bindings.held_keymap_count(),
-            ),
             ("state_file_cameras", self.state_file.cameras.len()),
             ("disconnected_outputs", self.disconnected_outputs.len()),
             ("disabled_outputs", self.disabled_outputs.len()),

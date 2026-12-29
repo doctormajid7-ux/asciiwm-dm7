@@ -373,6 +373,11 @@ impl XdgActivationHandler for AsciiWm {
                     self.mark_all_dirty();
                 }
             }
+            if !self.window_already_active(&window)
+                && let Some(surface) = window.wl_surface()
+            {
+                self.urgent_windows.insert(surface.id());
+            }
             self.activate_window_output_local(&window);
             self.xdg_activation_state.remove_token(&token);
         }
@@ -476,39 +481,6 @@ impl SecurityContextHandler for AsciiWm {
         if let Err(err) = result {
             tracing::warn!("failed to register security context listener: {err}");
         }
-    }
-}
-
-impl asciiwm::protocols::virtual_keyboard::VirtualKeyboardBindingHandler for AsciiWm {
-    fn virtual_keyboard_bindings(
-        &mut self,
-    ) -> &mut asciiwm::protocols::virtual_keyboard::VirtualKeyboardBindings {
-        &mut self.virtual_kb_bindings
-    }
-
-    fn virtual_key_binding(
-        &mut self,
-        modifiers: &keyboard::ModifiersState,
-        sym: keyboard::Keysym,
-    ) -> bool {
-        if self.session_lock.is_locked() {
-            return false;
-        }
-        if self.gated_suspended_focus().is_none() {
-            let pass_keys = self
-                .focused_window()
-                .and_then(|w| self.live_rule_for(&w))
-                .map(|r| r.pass_keys);
-            if pass_keys.is_some_and(|pk| pk.allows_raw(modifiers, sym)) {
-                return false;
-            }
-        }
-        let Some(action) = self.config.lookup(modifiers, sym) else {
-            return false;
-        };
-        let action = action.clone();
-        self.execute_action(&action);
-        true
     }
 }
 
@@ -1364,6 +1336,7 @@ impl SessionLockHandler for AsciiWm {
         .0;
         pointer.set_location(canvas_pos);
         self.session_lock = SessionLock::Unlocked;
+        crate::dbus::emit_active_changed(self, false);
         self.lock_surfaces.clear();
         self.touch_state.lock_slots.clear();
         self.update_keyboard_focus(smithay::utils::SERIAL_COUNTER.next_serial());

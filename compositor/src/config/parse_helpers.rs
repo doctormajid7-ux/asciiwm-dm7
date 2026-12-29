@@ -12,7 +12,7 @@ use super::types::{
     AppBackground, BackendConfig, CanvasSize, DecorationConfig, DecorationMode, EffectsConfig,
     FocusPlacement, FontWeight, GpuScope, HotCorners, ModKey, OutputConfig, OutputMode,
     OutputOutlineSettings, OutputPosition, PassList, Pattern, RenderGpu, RestoreWindows,
-    TitleAlign, TitleBarStyle, WidgetKind, WindowRule, ZoomMin,
+    TitleAlign, TitleBarStyle, WidgetKind, WindowAnimationStyle, WindowRule, ZoomMin,
 };
 use crate::canvas::{CanvasBounds, POSITION_LIMIT};
 
@@ -707,6 +707,33 @@ pub(super) fn parse_effects_config(raw: EffectsFileConfig, errors: &mut Warnings
             0.95,
             errors,
         ),
+        open_animation: parse_window_animation(
+            raw.open_animation,
+            "effects.open_animation",
+            errors,
+        ),
+        close_animation: parse_window_animation(
+            raw.close_animation,
+            "effects.close_animation",
+            errors,
+        ),
+    }
+}
+
+fn parse_window_animation(
+    raw: Option<String>,
+    name: &str,
+    errors: &mut Warnings,
+) -> WindowAnimationStyle {
+    match raw.as_deref().map(str::trim) {
+        None | Some("") => WindowAnimationStyle::Pop,
+        Some(other) => WindowAnimationStyle::from_name(other).unwrap_or_else(|| {
+            collect_warn(
+                errors,
+                format!("config: unknown {name} '{other}', using pop"),
+            );
+            WindowAnimationStyle::Pop
+        }),
     }
 }
 

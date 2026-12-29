@@ -2,6 +2,7 @@
 """Activate only on the compositor that launched us, never on the host."""
 import os
 from pathlib import Path
+import sys
 import time
 import tomllib
 
@@ -22,9 +23,11 @@ if (bg.get('type') != 'wallpaper' or asset.parent != root / 'backgrounds' or
                        'vinyl.jpg', 'jelly.jpg', 'kaleido.jpg', 'highway.jpg', 'bloom.jpg', 'castle.jpg',
                        'shrine.jpg', 'titan.jpg', 'wave.jpg', 'phoenix.jpg', 'hourglass.jpg',
                        'hollow.jpg', 'thunder.jpg', 'clash.jpg', 'angler.jpg',
-                       'shark.jpg', 'python.jpg', 'scorpion.jpg', 'crocodile.jpg', 'eagle.jpg', 'manta.jpg', 'tiger.jpg')):
+                       'shark.jpg', 'python.jpg', 'scorpion.jpg', 'crocodile.jpg', 'eagle.jpg', 'manta.jpg', 'tiger.jpg', 'terminator.jpg', 'gengar.jpg', 'psyduck.jpg',
+                       'midnight.jpg', 'sahara.jpg', 'diamond.jpg')):
     raise SystemExit(0)
-if not os.access(root / 'eye-render', os.X_OK):
+web = asset.name in ('midnight.jpg', 'sahara.jpg', 'diamond.jpg')
+if not web and not os.access(root / 'eye-render', os.X_OK):
     raise SystemExit('Background: still image only; native renderer not built')
 if os.environ.get('XDG_CURRENT_DESKTOP') != 'asciiwm':
     raise SystemExit('Background: must be launched inside AsciiWm')
@@ -37,6 +40,13 @@ for attempt in range(24):
         pid = dl._peer_pid(Path(sock))
         if Path(f'/proc/{pid}/exe').resolve() == root / 'asciiwm':
             os.environ['ASCIIWM_SOCKET'] = sock
+            os.environ['AWM_BG_ASCII_SIZE'] = str(dl.bg_ascii_size())
+            if web:
+                webroot = root / 'backgrounds-web'
+                host = webroot / 'host.py'
+                if not host.is_file() or not (webroot / 'clickthrough.so').is_file():
+                    raise SystemExit('Background: still image only; WebGL background host not built')
+                os.execl(sys.executable, sys.executable, str(host), asset.stem)
             os.execl(root / 'eye-render', 'eye-render', str(asset))
     time.sleep(0.1)
 raise SystemExit('Background: no matching AsciiWm instance; keeping still image')

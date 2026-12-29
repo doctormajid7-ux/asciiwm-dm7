@@ -42,6 +42,7 @@ impl AsciiWm {
             };
             self.focus_lock_surface();
             tracing::info!("Session lock confirmed: no outputs to wait on");
+            crate::dbus::emit_active_changed(self, true);
             return;
         }
 
@@ -52,6 +53,7 @@ impl AsciiWm {
         };
         self.focus_lock_surface();
         self.arm_lock_confirm_timer(lock);
+        crate::dbus::emit_active_changed(self, true);
     }
 
     pub fn focus_lock_surface(&mut self) {

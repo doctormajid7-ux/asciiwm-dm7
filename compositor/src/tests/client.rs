@@ -104,8 +104,6 @@ use wayland_protocols_misc::server_decoration::client::org_kde_kwin_server_decor
 use wayland_protocols_misc::server_decoration::client::org_kde_kwin_server_decoration_manager::{
     self, OrgKdeKwinServerDecorationManager,
 };
-use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1;
-use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{self, ZwlrLayerShellV1};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
     self, ZwlrLayerSurfaceV1,
@@ -154,7 +152,6 @@ pub struct State {
     pub xdg_wm_dialog: Option<XdgWmDialogV1>,
     pub ext_session_lock_manager: Option<ExtSessionLockManagerV1>,
     pub idle_notifier: Option<ExtIdleNotifierV1>,
-    pub virtual_keyboard_manager: Option<ZwpVirtualKeyboardManagerV1>,
     pub tablet_manager: Option<ZwpTabletManagerV2>,
     pub data_device_manager: Option<WlDataDeviceManager>,
     pub data_device: Option<WlDataDevice>,
@@ -602,7 +599,6 @@ impl Client {
             xdg_wm_dialog: None,
             ext_session_lock_manager: None,
             idle_notifier: None,
-            virtual_keyboard_manager: None,
             tablet_manager: None,
             data_device_manager: None,
             data_device: None,
@@ -966,14 +962,6 @@ impl Client {
         decoration
     }
 
-    pub fn create_virtual_keyboard(&mut self) -> ZwpVirtualKeyboardV1 {
-        let manager = self.state.virtual_keyboard_manager.as_ref().unwrap();
-        let seat = self.state.seat.as_ref().unwrap();
-        let keyboard = manager.create_virtual_keyboard(seat, &self.qh, ());
-        self.connection.flush().unwrap();
-        keyboard
-    }
-
     pub fn get_tablet_seat(&mut self) -> ZwpTabletSeatV2 {
         let manager = self.state.tablet_manager.as_ref().unwrap();
         let seat = self.state.seat.as_ref().unwrap();
@@ -1033,50 +1021,6 @@ impl Client {
 
     pub fn drain_tablet_tool_events(&mut self) -> Vec<TabletToolEvent> {
         std::mem::take(&mut self.state.tablet_tool_events)
-    }
-
-    pub fn virtual_keyboard_keymap(&mut self, keyboard: &ZwpVirtualKeyboardV1, text: &str) {
-        let file = shm_file(text.as_bytes());
-        keyboard.keymap(
-            wl_keyboard::KeymapFormat::XkbV1 as u32,
-            file.as_fd(),
-            text.len() as u32,
-        );
-        self.connection.flush().unwrap();
-    }
-
-    pub fn virtual_keyboard_key(
-        &mut self,
-        keyboard: &ZwpVirtualKeyboardV1,
-        time: u32,
-        key: u32,
-        pressed: bool,
-    ) {
-        keyboard.key(time, key, pressed as u32);
-        self.connection.flush().unwrap();
-    }
-
-    pub fn virtual_keyboard_modifiers(
-        &mut self,
-        keyboard: &ZwpVirtualKeyboardV1,
-        mods_depressed: u32,
-    ) {
-        self.virtual_keyboard_modifiers_in_group(keyboard, mods_depressed, 0);
-    }
-
-    pub fn virtual_keyboard_modifiers_in_group(
-        &mut self,
-        keyboard: &ZwpVirtualKeyboardV1,
-        mods_depressed: u32,
-        group: u32,
-    ) {
-        keyboard.modifiers(mods_depressed, 0, 0, group);
-        self.connection.flush().unwrap();
-    }
-
-    pub fn virtual_keyboard_destroy(&mut self, keyboard: &ZwpVirtualKeyboardV1) {
-        keyboard.destroy();
-        self.connection.flush().unwrap();
     }
 }
 
@@ -1708,6 +1652,10 @@ impl Window {
         self.xdg_toplevel.unset_maximized();
     }
 
+    pub fn set_minimized(&self) {
+        self.xdg_toplevel.set_minimized();
+    }
+
     pub fn move_(&self, serial: u32) {
         self.xdg_toplevel._move(&self.seat, serial);
     }
@@ -2020,9 +1968,6 @@ impl Dispatch<WlRegistry, ()> for State {
                 } else if interface == ExtIdleNotifierV1::interface().name {
                     let version = min(version, ExtIdleNotifierV1::interface().version);
                     state.idle_notifier = Some(registry.bind(name, version, qh, ()));
-                } else if interface == ZwpVirtualKeyboardManagerV1::interface().name {
-                    let version = min(version, ZwpVirtualKeyboardManagerV1::interface().version);
-                    state.virtual_keyboard_manager = Some(registry.bind(name, version, qh, ()));
                 } else if interface == WlDataDeviceManager::interface().name {
                     let version = min(version, WlDataDeviceManager::interface().version);
                     state.data_device_manager = Some(registry.bind(name, version, qh, ()));
@@ -2998,32 +2943,6 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
             }
             _ => unreachable!(),
         }
-    }
-}
-
-impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
-    fn event(
-        _state: &mut Self,
-        _proxy: &ZwpVirtualKeyboardManagerV1,
-        _event: <ZwpVirtualKeyboardManagerV1 as wayland_client::Proxy>::Event,
-        _data: &(),
-        _conn: &Connection,
-        _qhandle: &QueueHandle<Self>,
-    ) {
-        unreachable!()
-    }
-}
-
-impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
-    fn event(
-        _state: &mut Self,
-        _proxy: &ZwpVirtualKeyboardV1,
-        _event: <ZwpVirtualKeyboardV1 as wayland_client::Proxy>::Event,
-        _data: &(),
-        _conn: &Connection,
-        _qhandle: &QueueHandle<Self>,
-    ) {
-        unreachable!()
     }
 }
 

@@ -1,11 +1,22 @@
+use std::cell::RefCell;
+
 use smithay::desktop::Window;
 use smithay::output::Output;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::seat::WaylandFocus;
 
 use asciiwm::canvas::{CanvasLoc, rel_i32};
 
+use crate::grabs::ResizeState;
 use super::window_animation::{AnimSpace, ContentPolicy, GeometryRole};
 use super::{AsciiWm, StageWindow, output_logical_size, output_state};
+
+const PIN_SCALE_PRESETS: [f64; 6] = [1.0, 0.75, 0.5, 1.0 / 3.0, 0.25, 0.2];
+const PIN_SCALE_MIN: f64 = 0.15;
+const PIN_SCALE_MAX: f64 = 2.0;
+const PIN_SCALE_STEP: f64 = 0.1;
 
 impl AsciiWm {
     pub(crate) fn pin_window(&mut self, window: &Window) -> Result<(), String> {
@@ -43,6 +54,7 @@ impl AsciiWm {
                 screen_pos,
             },
         );
+        self.stage.set_scale_base(window, window.geometry().size);
         if let Some(seed) = pre_pin {
             self.begin_geometry_animation_seeded(
                 window,
@@ -205,6 +217,138 @@ impl AsciiWm {
         StageWindow: PartialEq<Q>,
     {
         self.stage.is_pinned(window)
+    }
+
+    pub(crate) fn toggle_pin_for_window(&mut self, window: &Window) {
+        if self.stage.pin_of(window).is_some() {
+            self.unpin_window(window, true);
+        } else if !self.is_window_fullscreen(window) {
+            let _ = self.pin_window(window);
+        }
+    }
+
+    fn ensure_scale_base(&mut self, window: &Window) -> Size<i32, Logical> {
+        if let Some(base) = self.stage.scale_base(window)
+            && base.w > 0
+            && base.h > 0
+        {
+            return base;
+        }
+        let base = window.geometry().size;
+        self.stage.set_scale_base(window, base);
+        base
+    }
+
+    pub(crate) fn window_scale_percent(&self, window: &Window) -> u32 {
+        let size = window.geometry().size;
+        let base = self
+            .stage
+            .scale_base(window)
+            .filter(|base| base.w > 0 && base.h > 0)
+            .unwrap_or(size);
+        if base.w <= 0 || base.h <= 0 || size.w <= 0 || size.h <= 0 {
+            return 100;
+        }
+        let ratio =
+            ((size.w as f64 / base.w as f64) + (size.h as f64 / base.h as f64)) / 2.0;
+        (ratio * 100.0).round().clamp(1.0, 999.0) as u32
+    }
+
+    pub(crate) fn scale_window_wheel(&mut self, window: &Window, up: bool) {
+        if self.is_window_fullscreen(window) {
+            return;
+        }
+        let base = self.ensure_scale_base(window);
+        if base.w <= 0 || base.h <= 0 {
+            return;
+        }
+        let current = window.geometry().size;
+        let ratio =
+            ((current.w as f64 / base.w as f64) + (current.h as f64 / base.h as f64)) / 2.0;
+        let steps = (ratio / PIN_SCALE_STEP).round();
+        let next = ((steps + if up { 1.0 } else { -1.0 }) * PIN_SCALE_STEP)
+            .clamp(PIN_SCALE_MIN, PIN_SCALE_MAX);
+        self.apply_window_scale(window, base, next);
+    }
+
+    pub(crate) fn scale_window_preset(&mut self, window: &Window) {
+        if self.is_window_fullscreen(window) {
+            return;
+        }
+        let base = self.ensure_scale_base(window);
+        if base.w <= 0 || base.h <= 0 {
+            return;
+        }
+        let current = window.geometry().size;
+        let ratio =
+            ((current.w as f64 / base.w as f64) + (current.h as f64 / base.h as f64)) / 2.0;
+        let next = PIN_SCALE_PRESETS
+            .iter()
+            .copied()
+            .find(|p| *p < ratio - 0.02)
+            .unwrap_or(1.0);
+        self.apply_window_scale(window, base, next);
+    }
+
+    fn apply_window_scale(&mut self, window: &Window, base: Size<i32, Logical>, ratio: f64) {
+        let chrome = self.element_chrome(window);
+        let element = StageWindow::Client(window.clone());
+        let constraints = crate::state::resize_constraints(&element, chrome);
+        let want_w = (base.w as f64 * ratio).round().max(1.0) as i32;
+        let want_h = (base.h as f64 * ratio).round().max(1.0) as i32;
+        let (mut w, mut h) = constraints.clamp(want_w, want_h);
+        let current = window.geometry().size;
+        let pinned_site = self.stage.pin_of(window).cloned();
+        if let Some(site) = pinned_site
+            && let Some(output) = self.output_by_name(&site.output)
+        {
+            let out_size = output_logical_size(&output);
+            let fit = chrome.content_size(out_size);
+            w = w.min(fit.w);
+            h = h.min(fit.h);
+            let target = Size::from((w, h));
+            if target == current {
+                return;
+            }
+            self.cancel_window_animation(window);
+            self.stage.clear_fit(window);
+            self.stage.clear_fill(window);
+            let anchored = Point::from((
+                site.screen_pos.x + (current.w - target.w),
+                site.screen_pos.y,
+            ));
+            let new_pos = clamp_pin_frame(anchored, target, out_size, chrome);
+            self.stage.set_pin(
+                window,
+                asciiwm::stage::PinnedSite {
+                    output: site.output.clone(),
+                    screen_pos: new_pos,
+                },
+            );
+            if let Some(surface) = window.wl_surface() {
+                with_states(&surface, |states| {
+                    states
+                        .data_map
+                        .get_or_insert(|| RefCell::new(ResizeState::Idle))
+                        .replace(ResizeState::WaitingForLastCommit {
+                            edges: xdg_toplevel::ResizeEdge::BottomRight,
+                            initial_screen_pos: Some(new_pos),
+                            last_committed_size: current,
+                        });
+                });
+            }
+            self.send_size_configure(window, target);
+            return;
+        }
+        let target = Size::from((w, h));
+        if target == current {
+            return;
+        }
+        let Some(loc) = self.stage.position_of(window) else {
+            return;
+        };
+        let loc = loc + Point::from((current.w - target.w, 0));
+        self.resize_element_to(&element, target, loc, true, None);
     }
 }
 

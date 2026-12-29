@@ -16,6 +16,7 @@
   awm lock test  would it take your password? Locks nothing
   awm sleep      the sleep screen, now: a scene that follows the mouse, a key or a click ends it
   awm sleep after MINUTES|off     when it comes by itself; awm sleep lock on|off: ask for the password
+  awm screen off|on|after MINUTES|off   turn off the display or set idle screen-off timeout
   awm notices    on|off|status|test: notifications drawn with characters, as the window manager
   awm login      on|off|update|status: AsciiWm's own login screen, with greetd; awm login scene same|SCENE
   awm logout     end the login session, at once: also the desktop around the canvas
@@ -30,6 +31,8 @@
   awm fetch      this computer on one card of characters [--help]
   awm zen        dim everything except the focused window (again to undo)
   awm fit [q | --id N]   fit a window (no toggle: safe to repeat)
+  awm tile left|right|top|bottom|tl|tr|bl|br|grid   snap focused window or tile visible ones
+  awm minimize [--id N | restore]   minimize the focused window or restore a minimized one
   awm center     put the focused window in the middle, clear of the status bar
                  (twice in a row, or --max: as big as fits there, and back)
   awm tour       fly through your places, signs or windows (again to stop)
@@ -47,8 +50,12 @@
                vinyl|jelly|kaleido|highway|bloom|castle
                shrine|titan|wave|phoenix|hourglass
                hollow|thunder|clash|angler|
-               shark|python|scorpion|crocodile|eagle|manta|tiger
+               shark|python|scorpion|crocodile|eagle|manta|tiger|terminator|gengar|psyduck
+               midnight|sahara|diamond   (animated WebGL backgrounds)
   awm bg cycle  next preset
+  awm theme     show the current theme and the list
+  awm theme NAME | default   bar, widgets and window colours (default, lickintosh, lickintosh-dark, sakura, forest, amber, midnight)
+  awm theme next | prev | list   cycle themes, or list them
   awm bg image ~/Pictures/x.png [--fixed|--mirror]
   awm bg shader ~/my.glsl     |   awm bg off (layer-shell wallpaper)
 """
@@ -606,10 +613,13 @@ def _watch_idle():
         except OSError:
             pass
     after = _dl().sleep_after() if os.access(ROOT / 'awm-lock', os.X_OK) else 0
-    if (after or _locker() or os.access(ROOT / 'awm-lock', os.X_OK)) and shutil.which('swayidle'):
+    off_after = _dl().screen_off_after()
+    if (after or off_after or _locker() or os.access(ROOT / 'awm-lock', os.X_OK)) and shutil.which('swayidle'):
         sleep = ('timeout', after * 60, f'{ROOT / "awm"} sleep --idle') if after else ()
+        screen = ('timeout', off_after * 60, f'{ROOT / "awm"} screen off',
+                  'resume', f'{ROOT / "awm"} screen on') if off_after else ()
         env = dict(os.environ, WAYLAND_DISPLAY=str(nested_display()))
-        new = sp.Popen([str(c) for c in ('swayidle', '-w', *sleep, 'before-sleep', lock, 'lock', lock)], env=env,
+        new = sp.Popen([str(c) for c in ('swayidle', '-w', *sleep, *screen, 'before-sleep', lock, 'lock', lock)], env=env,
                        start_new_session=True, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
         if old:
             time.sleep(.5)
@@ -688,6 +698,21 @@ def cmd_helpers():
     def bus(method, *args):
         return run('dbus-send', '--session', '--dest=org.freedesktop.DBus', '--print-reply', '/org/freedesktop/DBus',
                    'org.freedesktop.DBus.' + method, *args, check=False).stdout
+
+    # Start a Secret Service keyring daemon (gnome-keyring or kwallet) if none owns org.freedesktop.secrets.
+    if 'true' not in bus('NameHasOwner', 'string:org.freedesktop.secrets'):
+        if shutil.which('gnome-keyring-daemon'):
+            out = run('gnome-keyring-daemon', '--start', '--components=secrets,pkcs11,ssh', check=False).stdout
+            env_vars = [line for line in out.splitlines() if '=' in line and line.split('=', 1)[0].isidentifier()]
+            if env_vars:
+                run('dbus-update-activation-environment', '--systemd', *env_vars, check=False)
+        else:
+            kwallet = next((p for name in ('kwalletd6', 'kwalletd5')
+                            for p in (shutil.which(name), f'/usr/bin/{name}', f'/usr/lib/{name}')
+                            if p and os.path.isfile(p) and os.access(p, os.X_OK)), None)
+            if kwallet:
+                _start(kwallet)
+
     name = 'org.freedesktop.Notifications'
     if _dl().prefs().get('notices', True) is not False:
         _start('/usr/bin/python3', ROOT / 'widgets/notices.py')
@@ -747,7 +772,9 @@ TRACKING = {'eye': 'awm-vermilion', 'skull': 'awm-skull', 'ink': 'awm-ink', 'mat
             'shrine': 'awm-shrine', 'titan': 'awm-titan', 'wave': 'awm-wave',
             'phoenix': 'awm-phoenix', 'hourglass': 'awm-hourglass',
             'hollow': 'awm-hollow', 'thunder': 'awm-thunder', 'clash': 'awm-clash', 'angler': 'awm-angler',
-            'shark': 'awm-shark', 'python': 'awm-python', 'scorpion': 'awm-scorpion', 'crocodile': 'awm-crocodile', 'eagle': 'awm-eagle', 'manta': 'awm-manta', 'tiger': 'awm-tiger'}
+            'shark': 'awm-shark', 'python': 'awm-python', 'scorpion': 'awm-scorpion', 'crocodile': 'awm-crocodile', 'eagle': 'awm-eagle', 'manta': 'awm-manta', 'tiger': 'awm-tiger', 'terminator': 'awm-terminator', 'gengar': 'awm-gengar', 'psyduck': 'awm-psyduck',
+            'midnight': 'awm-web-midnight', 'sahara': 'awm-web-sahara', 'diamond': 'awm-web-diamond'}
+WEB_BACKGROUNDS = ('midnight', 'sahara', 'diamond')
 WALLPAPERS = tuple(TRACKING)
 PRESETS = SHADERS + WALLPAPERS
 
@@ -795,14 +822,18 @@ def _bg_write(kind, path=None, mirror=False):
             _login_look()
     scene = _tracker(path)
     if result.returncode == 0 and kind == 'wallpaper' and scene:
-        if not os.access(ROOT / 'eye-render', os.X_OK):
+        web = scene in WEB_BACKGROUNDS
+        host = ROOT / 'backgrounds-web'
+        if web and not ((host / 'host.py').is_file() and (host / 'clickthrough.so').is_file()):
+            print('Background: static fallback; WebGL background host not built', file=sys.stderr)
+        elif not web and not os.access(ROOT / 'eye-render', os.X_OK):
             print('Background: static fallback; tracking renderer not installed', file=sys.stderr)
         elif socket():
             msg('action', 'exec', str(ROOT / 'eye-start'))
-            for _ in range(20):
+            for _ in range(80 if web else 20):
                 if TRACKING[scene] in (state() or {}).get('layers', []):
                     break
-                time.sleep(0.06)
+                time.sleep(0.08 if web else 0.06)
             else:
                 print('Background: static fallback; tracking layer not confirmed', file=sys.stderr)
     return result
@@ -1048,6 +1079,148 @@ def center_max(win, wid, view, bar, newer, grow=False):
     return 0
 
 
+def cmd_screen(argv):
+    """Turn the display off/on (wlopm / brightnessctl / sysfs backlight), or set idle screen-off timeout."""
+    import shutil
+    dl = _dl()
+    arg = argv[2] if len(argv) > 2 else 'status'
+    if arg == 'after' and len(argv) > 3:
+        raw = argv[3].lower()
+        mins = 0 if raw in ('off', '0', 'never') else int(raw) if raw.isdigit() else -1
+        if mins < 0 or mins > 1440:
+            print('usage: awm screen after MINUTES|off', file=sys.stderr)
+            return 2
+        dl.set_pref('screen_off_after', mins)
+        _watch_idle()
+        return 0
+    if arg == 'status':
+        mins = dl.screen_off_after()
+        print(f'screen off after {mins} min' if mins else 'screen off: never')
+        return 0
+    if arg not in ('off', 'on'):
+        print('usage: awm screen off|on|after MINUTES|off', file=sys.stderr)
+        return 2
+    saved_file = dl.awm_state() / 'screen-brightness.json'
+    dpms_tool = ROOT / 'awm-dpms'
+
+    def dpms(on):
+        """Blank or wake the outputs through the compositor's DPMS protocol."""
+        if dpms_tool.is_file() and os.access(dpms_tool, os.X_OK):
+            r = sp.run([str(dpms_tool), 'on' if on else 'off'], check=False,
+                       stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            return r.returncode == 0
+        return False
+
+    if shutil.which('wlopm'):
+        r = sp.run(['wlopm', '--off' if arg == 'off' else '--on', '*'], check=False,
+                   stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        if r.returncode == 0:
+            return 0
+    if shutil.which('brightnessctl'):
+        if arg == 'off':
+            sp.run(['brightnessctl', '-s', 'set', '0'], check=False, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        else:
+            sp.run(['brightnessctl', '-r'], check=False, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        return 0
+    bls = sorted(Path('/sys/class/backlight').glob('*')) if Path('/sys/class/backlight').is_dir() else []
+    if arg == 'off':
+        saved = {}
+        for bl in bls:
+            try:
+                cur = int((bl / 'brightness').read_text().strip())
+            except OSError:
+                continue
+            try:
+                (bl / 'brightness').write_text('0')
+            except OSError:
+                continue
+            if cur > 0:
+                saved[bl.name] = cur
+        if saved:
+            dl.write_json(saved_file, saved)
+            return 0
+        if dpms(False):
+            return 0
+        print('awm: cannot turn the display off (backlight is not writable and no DPMS helper is available)',
+              file=sys.stderr)
+        return 1
+    saved = dl.read_json(saved_file, {})
+    saved = saved if isinstance(saved, dict) else {}
+    restored = False
+    for bl in bls:
+        try:
+            max_b = int((bl / 'max_brightness').read_text().strip())
+            want = saved.get(bl.name) or max(1, max_b // 2)
+            (bl / 'brightness').write_text(str(min(max_b, max(1, int(want)))))
+            restored = True
+        except OSError:
+            pass
+    woke = dpms(True)
+    return 0 if (restored or woke) else 1
+
+
+def cmd_minimize(argv):
+    """Minimize the focused window (or toggle --id N), or restore the most recently minimized one."""
+    dl = _dl()
+    st = canvas_state()
+    if not st:
+        print('canvas is not running', file=sys.stderr)
+        return 1
+    arg = argv[2] if len(argv) > 2 else ''
+    if arg == 'restore':
+        return 0 if dl.restore_window(None, st) else 0
+    if arg == '--id' and len(argv) > 3:
+        wid = str(argv[3])
+        win = next((w for w in st.get('windows', []) if str(w.get('id')) == wid), None)
+        if win and dl.is_minimized(win, st):
+            return 0 if dl.restore_window(wid, st) else 1
+        return 0 if dl.minimize_window(wid, st) else 1
+    win = next((w for w in st.get('windows', []) if dl.is_app(w) and w.get('is_focused')), None)
+    if not win:
+        return 0
+    wid = str(win['id'])
+    if dl.is_minimized(win, st):
+        return 0 if dl.restore_window(wid, st) else 1
+    return 0 if dl.minimize_window(wid, st) else 1
+
+
+def cmd_tile(argv):
+    """Snap the focused window to a half/quarter of the usable screen, or tile visible windows in a grid."""
+    dl = _dl()
+    mode = (argv[2] if len(argv) > 2 else 'grid').lower()
+    st = canvas_state()
+    if not st:
+        print('canvas is not running', file=sys.stderr)
+        return 1
+    bar = dl.bar_room(st)
+    view, cam, z = dl.viewport(st), dl.camera(st), dl.zoom(st)
+    apps = [w for w in st.get('windows', []) if dl.is_app(w) and not w.get('suspended')]
+    if mode == 'grid':
+        vis = [w for w in apps if dl.in_view(w['position'], w['size'], st)] or apps
+        if not vis:
+            return 0
+        import math
+        cols = math.ceil(math.sqrt(len(vis)))
+        rows = math.ceil(len(vis) / cols)
+        for idx, w in enumerate(vis):
+            pos, size = dl.tile_rect((idx % cols, idx // cols, cols, rows), view, bar, cam, z)
+            wid = str(w['id'])
+            msg('resize', '--id', wid, str(size[0]), str(size[1]))
+            msg('move', '--id', wid, str(pos[0]), str(pos[1]))
+        return 0
+    if mode not in dl.TILE_SLOTS:
+        print('usage: awm tile left|right|top|bottom|tl|tr|bl|br|grid', file=sys.stderr)
+        return 2
+    win = next((w for w in apps if w.get('is_focused')), None)
+    if not win:
+        return 0
+    wid = str(win['id'])
+    pos, size = dl.tile_rect(mode, view, bar, cam, z)
+    msg('resize', '--id', wid, str(size[0]), str(size[1]))
+    msg('move', '--id', wid, str(pos[0]), str(pos[1]))
+    return 0
+
+
 def cmd_fit(argv):
     """Fly the view onto a window in one camera+zoom animation.
 
@@ -1207,6 +1380,47 @@ def cmd_pan(argv):
     print('edge glide %s — moving the mouse no longer pans%s'
           % ('on' if target == 'true' else 'off',
              '' if target == 'true' else _dl().keys('; Alt + Ctrl + drag to pan')))
+    return 0
+
+
+def cmd_theme(argv):
+    dl = _dl()
+    args = argv[2:]
+    names = dl.theme_names()
+    if not args or args[0] in ('show', 'status'):
+        cur = dl.current_theme_name() or 'default'
+        print('theme: ' + cur)
+        print('themes: default, ' + ', '.join(names))
+        return 0
+    if args[0] in ('list', 'ls'):
+        cur = dl.current_theme_name()
+        print(('* ' if not cur else '  ') + '%-15s %s' % ('default', 'Shipped colours'))
+        for name in names:
+            theme = dl.themes().get(name, {})
+            about = theme.get('about', '') if isinstance(theme, dict) else ''
+            print(('* ' if name == cur else '  ') + '%-15s %s' % (name, about))
+        return 0
+    if args[0] in ('next', 'prev'):
+        if not names:
+            print('no themes found: ' + str(dl.themes_file()), file=sys.stderr)
+            return 1
+        cur = dl.current_theme_name()
+        step = 1 if args[0] == 'next' else -1
+        if cur in names:
+            name = names[(names.index(cur) + step) % len(names)]
+        else:
+            name = names[0] if step > 0 else names[-1]
+    else:
+        name = args[0]
+        if name in ('default', 'none'):
+            name = ''
+        if name and name not in names:
+            print("unknown theme '%s'; try: awm theme list" % args[0], file=sys.stderr)
+            return 2
+    if not dl.apply_theme(name):
+        print('could not apply theme', file=sys.stderr)
+        return 1
+    print('theme: ' + (name or 'default'))
     return 0
 
 
@@ -1845,11 +2059,13 @@ def main(argv):
     table = {'status': cmd_status, 'pointer': cmd_pointer, 'doctor': cmd_doctor, 'keys': cmd_keys, 'apps': cmd_apps,
              'restart': cmd_restart, 'logs': cmd_logs, '--install-bind': cmd_install_bind,
              'path': lambda: print(ROOT) or 0,
-             'lock': lambda: cmd_lock(sys.argv), 'sleep': lambda: cmd_sleep(sys.argv), 'login': lambda: cmd_login(sys.argv), 'logout': cmd_logout, 'helpers': cmd_helpers,
+             'lock': lambda: cmd_lock(sys.argv), 'sleep': lambda: cmd_sleep(sys.argv), 'screen': lambda: cmd_screen(sys.argv), 'login': lambda: cmd_login(sys.argv), 'logout': lambda: cmd_logout(), 'helpers': cmd_helpers,
              'notices': lambda: cmd_notices(sys.argv),
              'sheet': lambda: open_window('alt+slash'),
              'guide': lambda: open_window('--welcome'),
              'fit': lambda: cmd_fit(sys.argv),
+             'tile': lambda: cmd_tile(sys.argv),
+             'minimize': lambda: cmd_minimize(sys.argv),
              'center': lambda: cmd_center(sys.argv),
              'scratchpad': lambda: cmd_scratchpad(sys.argv),
              'pan': lambda: cmd_pan(sys.argv),
@@ -1857,6 +2073,7 @@ def main(argv):
              'record': lambda: _tool('record.py'),
              'sign': lambda: cmd_sign(sys.argv),
              'bg': lambda: cmd_bg(sys.argv),
+             'theme': lambda: cmd_theme(sys.argv),
              'layout': lambda: cmd_layout(sys.argv),
              'arrange': lambda: cmd_arrange(sys.argv),
              'find': lambda: cmd_find(sys.argv),

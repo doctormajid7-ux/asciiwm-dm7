@@ -175,8 +175,6 @@ class Painter(unittest.TestCase):
                         self.skipTest(f'no font for {code}')
                 self.assertGreater(width, 70)
                 self.assertEqual([part for _, part, day in runs if day], [b'26'])
-                if code in ('zh', 'ja'):
-                    self.assertEqual(runs[0], (0, b'12', False))
                 if code == 'ar':
                     self.assertIs(runs[0][1], bar_date.ink('ar', 'ديسمبر', 1))
                 if code in ('en', 'fr'):

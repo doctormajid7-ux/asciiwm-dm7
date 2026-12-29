@@ -7,7 +7,7 @@
 ## 1.8.0
 
 **New**
-- AsciiWm speaks French, Russian, Arabic, Chinese and Japanese next to English. *Settings, System* or the globe at the top of the panel; everything that is open changes at once.
+- AsciiWm speaks French and Arabic next to English. *Settings, System* or the globe at the top of the panel; everything that is open changes at once.
 - The time as you like to read it: *Settings, Bar, Clock* switches between 24 hours and AM/PM, on the bar, the clock cards, the lock, the sleep and the login screen.
 - The clipboard card shows copied pictures instead of *binary data*, with their size beside them. Type `image` to see only pictures.
 

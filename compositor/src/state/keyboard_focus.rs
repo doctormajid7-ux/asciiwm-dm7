@@ -1,4 +1,5 @@
 use smithay::desktop::{PopupKeyboardGrab, PopupPointerGrab, PopupUngrabStrategy, Window};
+use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{IsAlive, SERIAL_COUNTER};
 use smithay::wayland::seat::WaylandFocus;
@@ -84,6 +85,12 @@ impl AsciiWm {
             && self.root_hidden_by_deferred_adopt(&t.0)
         {
             return;
+        }
+        if let Some(t) = &target
+            && let Some(window) = self.window_for_surface(&t.0)
+            && let Some(surface) = window.wl_surface()
+        {
+            self.urgent_windows.remove(&surface.id());
         }
         self.set_focus_intent(target.map(FocusIntent::Surface));
         self.suppress_auto_anchor = false;

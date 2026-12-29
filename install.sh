@@ -42,11 +42,33 @@ put_tpl "$here/config/asciiwm.toml" "$root/config.toml" 644
 put "$here/config/atlas.glsl"       "$root/atlas.glsl"  644
 put_tpl "$here/config/fuzzel.ini"   "$root/fuzzel.ini"  644
 
-mkdir -p "$root/backgrounds"
+mkdir -p "$root/backgrounds" "$root/assets/fonts"
+for f in "$here"/assets/fonts/*; do
+  [[ -e $f ]] || continue
+  put "$f" "$root/assets/fonts/$(basename "$f")" 644
+done
 for f in "$here"/config/backgrounds/*.{glsl,jpg}; do
   [[ -e $f ]] || continue
   put "$f" "$root/backgrounds/$(basename "$f")" 644
 done
+for f in "$here"/config/web-backgrounds/*.jpg; do
+  [[ -e $f ]] || continue
+  put "$f" "$root/backgrounds/$(basename "$f")" 644
+done
+mkdir -p "$root/backgrounds-web"
+put "$here/lib/backgrounds-web/host.py" "$root/backgrounds-web/host.py" 755
+put "$here/lib/backgrounds-web/background.html" "$root/backgrounds-web/background.html" 644
+put "$here/lib/backgrounds-web/clickthrough.c" "$root/backgrounds-web/clickthrough.c" 644
+put "$here/lib/backgrounds-web/build.sh" "$root/backgrounds-web/build.sh" 755
+for d in src shaders; do
+  mkdir -p "$root/backgrounds-web/$d"
+  for f in "$here"/lib/backgrounds-web/$d/*; do
+    [[ -e $f ]] || continue
+    put "$f" "$root/backgrounds-web/$d/$(basename "$f")" 644
+  done
+done
+bash "$here/lib/backgrounds-web/build.sh" "$root/backgrounds-web"
+chmod 755 "$root/backgrounds-web/host.py" 2>/dev/null || true
 if [[ -f $here/env.sh ]]; then put "$here/env.sh" "$root/env.sh" 644; else rm -f "$root/env.sh"; fi
 for f in launch toggle rollback; do put "$here/lib/$f" "$root/$f" 700; done
 for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py widget_tools.py picker.py tour.py record.py pointers.py; do
@@ -59,6 +81,7 @@ if [[ -d $here/prebuilt ]]; then
   for f in eye-render bar-strip.so awm-lock awm-login; do put "$here/prebuilt/$f" "$root/$f" 755; done
 else bash "$here/lib/eye/build.sh" "$root"; fi
 put "$here/bin/awm"  "$root/awm"  755
+put "$here/compositor/themes.json" "$root/themes.json" 644
 mkdir -p "$root/greeter"
 for f in greeter greeter.sh run begin; do put "$here/lib/greeter/$f" "$root/greeter/$f" 755; done
 put "$here/lib/greeter/config.toml" "$root/greeter/config.toml" 644

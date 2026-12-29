@@ -44,7 +44,8 @@ pub(crate) use closing::{
 pub use cursor::build_cursor_elements;
 pub use elements::{
     Nudged, OutputRenderElements, PixelSnapRescaleElement, RoundedCornerElement, TileShaderElement,
-    TrimmedElement, WindowTransformElement, painted_rect, painted_size, zoom_pixel_offset,
+    TrimmedElement, WindowFxElement, WindowTransformElement, painted_rect, painted_size,
+    zoom_pixel_offset,
 };
 pub use error_bar::ErrorBarCache;
 pub use lifecycle::{
@@ -54,7 +55,8 @@ pub use lifecycle::{
 pub use renderer::{AsGlesRenderer, AsciiRenderer};
 pub use screenshot::capture_region_to_png;
 #[cfg(test)]
-pub(crate) use screenshot::{MAX_DIM, MAX_TILE, PngStream, render_bands, render_region};
+pub(crate) use screenshot::{MAX_DIM, MAX_TILE, PngStream, render_bands};
+pub(crate) use screenshot::render_region;
 pub use shader_chunks::ShaderChunkCache;
 pub(crate) use shaders::ClipProgram;
 #[cfg(test)]
@@ -62,6 +64,7 @@ pub(crate) use shaders::{BG_TEX_UNIFORMS, BG_UNIFORMS};
 pub use shaders::{
     BorderPhysKey, FillCacheEntry, ShadowPhysKey, compile_ascii_clip_shader, compile_border_shader,
     compile_corner_clip_shader, compile_fill_shader, compile_shadow_shader,
+    compile_window_fx_shader,
 };
 #[cfg(test)]
 pub(crate) use suspended::launching_label;
@@ -569,6 +572,11 @@ where
         if state.hidden_by_deferred_adopt(window) {
             continue;
         }
+        if let Some(id) = state.stage.id_of(window)
+            && state.opening_snapshot_hides(id)
+        {
+            continue;
+        }
         let Some(loc) = state.stage.position_of(window) else {
             continue;
         };
@@ -738,6 +746,7 @@ where
             } else {
                 state.canvas_decoration_scale
             };
+            let pin_percent = Some(state.window_scale_percent(window));
             if let Some(deco) = state.decorations.get_mut(chrome.key()) {
                 deco.update(
                     geom_size.w,
@@ -748,6 +757,7 @@ where
                     state.texture_limit,
                     &deco_title,
                     chrome.drawn().corner_radius,
+                    pin_percent,
                     &state.config.decorations,
                 );
             }
@@ -877,6 +887,7 @@ where
             camera,
             zoom,
             output_scale,
+            state.render.window_fx_shader.as_ref(),
         );
         let fades: Vec<FadeRender> = state
             .standin_fades

@@ -1,7 +1,6 @@
 mod system_keyboard;
 
 use crate::input::PointerDevices;
-use asciiwm::protocols::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::{
     desktop::{PopupManager, Space},
     input::{
@@ -168,8 +167,6 @@ impl AsciiWm {
         InputMethodManagerState::new::<Self, _>(&dh, client_is_unrestricted);
         let security_context_state =
             SecurityContextState::new::<Self, _>(&dh, client_is_unrestricted);
-        let virtual_keyboard_state =
-            VirtualKeyboardManagerState::new::<Self, _>(&dh, client_is_unrestricted);
         let idle_inhibit_state = IdleInhibitManagerState::new::<Self>(&dh);
         let idle_notifier_state = IdleNotifierState::new(&dh, loop_handle.clone());
         let presentation_state = PresentationState::new::<Self>(&dh, 1);
@@ -323,6 +320,13 @@ impl AsciiWm {
             ipc_server: None,
             ipc_subscribers: Vec::new(),
             ipc_last_event_hash: None,
+            ipc_pick: None,
+            urgent_windows: HashSet::new(),
+            last_casts: (0, 0),
+            dbus: None,
+            a11y_screen_reader: false,
+            a11y_enabled: true,
+            display_config_serial: 1,
             decorations: HashMap::new(),
             pending_ssd: HashSet::new(),
             decoration_scale: 1,
@@ -348,8 +352,6 @@ impl AsciiWm {
             pointer_constraints_state,
             relative_pointer_state,
             keyboard_shortcuts_inhibit_state,
-            virtual_keyboard_state,
-            virtual_kb_bindings: Default::default(),
             security_context_state,
             idle_inhibit_state,
             idle_inhibiting_surfaces: HashSet::new(),

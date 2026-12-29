@@ -25,14 +25,15 @@ path = "__AWM_ROOT__/xwayland-satellite"
 bg_color = "#202638"
 fg_color = "#e5e9f7"
 corner_radius = 16
-title_bar_height = 30
+title_bar_height = 34
 font = "monospace"
+font_size = 13
 title_bar_style = "ascii"
 # The characters of a title bar glow where the mouse is, in the colour of the scene.
 # "none" keeps them still.
-title_bar_glow = "#86e0d1"
+title_bar_glow = "none"
 # Characters where an app shows only its plain background: "ascii" or "plain".
-app_background = "ascii"
+app_background = "plain"
 app_background_strength = 0.35
 
 [cursor]
@@ -43,9 +44,14 @@ app_background_strength = 0.35
 theme = "asciiwm-arrow"
 size = 32
 
+[input.keyboard]
+# How long a key must be held before it repeats, in ms. Too short a delay
+# repeats letters while typing normally (a doubled letter).
+repeat_delay = 600
+
 [navigation]
-# 0.3 is asciiwm's default; a touch quicker reads better on a 144 Hz panel.
-camera_speed = 0.42
+# Higher values make camera flights and window switching snappy and fluid.
+camera_speed = 0.72
 
 [navigation.edge_pan]
 # Never pan just because the pointer reaches a screen edge: moving the mouse
@@ -67,13 +73,17 @@ fit_padding = 60.0
 interact_min = 0.10
 
 [effects]
-animation_speed = 0.60
-# Fade without scaling the drawn window away from its input region.
-animation_scale = 1.0
+animation_speed = 0.5
+# Short pop on open and close, as in Lickintosh; 1 only fades.
+animation_scale = 0.92
+# Window animations: "pop", "fade", "fold" (paper folding), "burn" (fire), "genie",
+# "drop" (water drop) or "shatter" (shattered glass).
+open_animation = "pop"
+close_animation = "pop"
 
 [background]
 type = "wallpaper"
-path = "__AWM_ROOT__/backgrounds/torii.jpg"
+path = "__AWM_ROOT__/backgrounds/midnight.jpg"
 
 [bindings]
 disable_defaults = ["keys", "mouse", "gestures"]
@@ -130,6 +140,8 @@ disable_defaults = ["keys", "mouse", "gestures"]
 # ---- windows ----------------------------------------------------------------
 "mod+q" = "close-window"
 "mod+s" = "suspend-window"
+"mod+shift+m" = "exec __AWM_ROOT__/awm minimize"
+"mod+u" = "exec __AWM_ROOT__/awm minimize restore"
 # fly through places, signs or windows; film the canvas; name a place
 "mod+t" = "exec __AWM_ROOT__/awm tour"
 "mod+shift+r" = "exec __AWM_ROOT__/awm record"
@@ -145,6 +157,11 @@ disable_defaults = ["keys", "mouse", "gestures"]
 "mod+g" = "fill-window"
 "mod+f" = "toggle-fullscreen"
 "mod+c" = "exec __AWM_ROOT__/awm center"
+"mod+ctrl+left" = "exec __AWM_ROOT__/awm tile left"
+"mod+ctrl+right" = "exec __AWM_ROOT__/awm tile right"
+"mod+ctrl+up" = "exec __AWM_ROOT__/awm tile top"
+"mod+ctrl+down" = "exec __AWM_ROOT__/awm tile bottom"
+"mod+ctrl+g" = "exec __AWM_ROOT__/awm tile grid"
 "mod+p" = "toggle-pin-to-screen"
 "mod+tab" = "cycle-windows forward"
 "mod+shift+tab" = "cycle-windows backward"
@@ -219,6 +236,7 @@ disable_defaults = ["keys", "mouse", "gestures"]
 [[window_rules]]
 app_id = "awm-*"
 app_background = "plain"
+focus_on_open = false
 
 # --- signs: names on the canvas floor, moved with mod + left drag ----------
 [[window_rules]]
@@ -228,12 +246,12 @@ decoration = "none"
 focus_on_open = false
 
 # --- pinned canvas widgets -------------------------------------------------
-# widget = true: below normal windows, skipped by Alt-Tab, not draggable by hand.
+# widget = "movable": below normal windows, skipped by Alt-Tab, draggable by hand.
 # pinned_to_screen: position is output-relative, origin at the output centre,
 # Y-up. Sized for a 1920x1036 usable area.
 [[window_rules]]
 app_id = "asciiwm.hud"
-widget = true
+widget = "movable"
 pinned_to_screen = true
 decoration = "none"
 size = [300, 132]
@@ -242,7 +260,7 @@ focus_on_open = false
 
 [[window_rules]]
 app_id = "asciiwm.dock"
-widget = true
+widget = "movable"
 pinned_to_screen = true
 decoration = "none"
 size = [660, 78]

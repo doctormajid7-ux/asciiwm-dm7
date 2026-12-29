@@ -12,6 +12,8 @@ __pycache__/
 *.png
 *.jpg
 !/config/backgrounds/*.jpg
+!/config/web-backgrounds/*.jpg
+/lib/backgrounds-web/clickthrough.so
 *.webp
 !/docs/media/*.webp
 !/docs/media/scenes/*.webp

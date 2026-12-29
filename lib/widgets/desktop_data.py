@@ -465,6 +465,54 @@ def wifi_leave():
     return False
 
 
+def wifi_forget(ssid):
+    """Delete saved connections of `ssid`, including duplicate profiles named '<ssid> 1'."""
+    if not ssid:
+        return False
+    names = wifi_saved()
+    targets = [n for n in names if n == ssid or re.fullmatch(re.escape(ssid) + r' [0-9]+', n)]
+    if not targets:
+        targets = [ssid]
+    for name in targets:
+        cmd('nmcli', 'connection', 'delete', 'id', name, timeout=8)
+    return not any(n == ssid or re.fullmatch(re.escape(ssid) + r' [0-9]+', n) for n in wifi_saved())
+
+
+def ethernet():
+    """Wired devices NetworkManager knows: [{'device', 'state', 'connection', 'address'}], or None."""
+    text = cmd('nmcli', '-t', 'device', 'show', timeout=3)
+    if text is None:
+        return None
+
+    def keep(cur):
+        if cur.get('type') == 'ethernet':
+            return {k: cur.get(k, '') for k in ('device', 'state', 'connection', 'address')}
+        return None
+
+    found, cur = [], {}
+    for line in text.splitlines() + ['']:
+        if not line.strip():
+            if row := keep(cur):
+                found.append(row)
+            cur = {}
+            continue
+        got = fields(line)
+        if len(got) != 2:
+            continue
+        key, value = got
+        if key.startswith('IP4.ADDRESS'):
+            cur.setdefault('address', value.split('/')[0])
+        elif key == 'GENERAL.DEVICE':
+            cur['device'] = value
+        elif key == 'GENERAL.TYPE':
+            cur['type'] = value
+        elif key == 'GENERAL.STATE':
+            cur['state'] = re.sub(r'^\d+\s*', '', value).strip('() ')
+        elif key == 'GENERAL.CONNECTION':
+            cur['connection'] = value
+    return found
+
+
 def address():
     """The local address and the interface that reaches the internet."""
     m = re.search(r'dev (\S+).*?src (\S+)', cmd('ip', '-4', 'route', 'get', '1.1.1.1') or '')
@@ -492,13 +540,28 @@ def rate(value):
 MAC = re.compile(r'([0-9A-F]{2}:){5}[0-9A-F]{2}')
 
 
+def _bt_rfkill_on():
+    """Bluetooth radio state from sysfs when bluetoothctl is not available."""
+    for p in Path('/sys/class/rfkill').glob('rfkill*'):
+        try:
+            if (p/'type').read_text().strip() != 'bluetooth':
+                continue
+            if (p/'soft').read_text().strip() != '0' or (p/'hard').read_text().strip() != '0':
+                return False
+        except OSError:
+            continue
+    return True
+
+
 def bluetooth():
     """{'on', 'devices': [{'mac', 'name', 'connected', 'battery'}]}, or None without an adapter."""
     if not any(Path('/sys/class/bluetooth').glob('hci*')):
         return None
+    if not shutil.which('bluetoothctl'):
+        return {'on': _bt_rfkill_on(), 'devices': []}
     info = cmd('bluetoothctl', 'show') or ''
     if 'Powered:' not in info:
-        return None
+        return {'on': _bt_rfkill_on(), 'devices': []}
     live = {d['mac'] for d in bt_devices('Connected')}
     found = []
     for d in bt_devices('Paired'):
@@ -518,7 +581,11 @@ def bt_devices(kind=None):
 def bt_power(on):
     if on:
         cmd('rfkill', 'unblock', 'bluetooth')
-    return cmd('bluetoothctl', 'power', 'on' if on else 'off', timeout=8) is not None
+    if shutil.which('bluetoothctl'):
+        return cmd('bluetoothctl', 'power', 'on' if on else 'off', timeout=8) is not None
+    if not on:
+        cmd('rfkill', 'block', 'bluetooth')
+    return _bt_rfkill_on() == on
 
 
 def bt_connect(mac, on=True):
@@ -540,6 +607,279 @@ def bt_pair(mac):
     cmd('bluetoothctl', 'trust', mac, timeout=5)
     bt_connect(mac)
     return True
+
+
+def bt_remove(mac):
+    """Forget a paired Bluetooth device."""
+    return bool(MAC.fullmatch(mac)) and cmd('bluetoothctl', 'remove', mac, timeout=8) is not None
+
+
+def bt_adapter():
+    """Adapter name, address, discoverable state and power, or None without an adapter."""
+    if not any(Path('/sys/class/bluetooth').glob('hci*')):
+        return None
+    info = cmd('bluetoothctl', 'show') if shutil.which('bluetoothctl') else None
+    if not info:
+        return {'on': _bt_rfkill_on(), 'alias': 'Bluetooth', 'address': '', 'discoverable': False, 'tool': False}
+    def field(label):
+        m = re.search(rf'(?m)^\s*{label}:\s*(.+)$', info)
+        return m[1].strip() if m else ''
+    ctl = re.search(r'(?m)^\s*Controller\s+([0-9A-Fa-f:]{17})', info)
+    return {'on': field('Powered') == 'yes' or 'Powered: yes' in info,
+            'alias': field('Alias') or 'Bluetooth', 'address': ctl[1] if ctl else field('Address'),
+            'discoverable': field('Discoverable') == 'yes', 'tool': True}
+
+
+def bt_set_discoverable(on):
+    return bool(shutil.which('bluetoothctl')) and cmd('bluetoothctl', 'discoverable', 'on' if on else 'off', timeout=6) is not None
+
+
+def bt_info(mac):
+    """One paired device's details from bluetoothctl."""
+    if not MAC.fullmatch(mac) or not shutil.which('bluetoothctl'):
+        return {}
+    text = cmd('bluetoothctl', 'info', mac) or ''
+    info = {}
+    for key in ('Name', 'Alias', 'Class', 'Icon', 'Trusted', 'Paired', 'Connected'):
+        m = re.search(rf'(?m)^\s*{key}:\s*(.+)$', text)
+        if m:
+            info[key.lower()] = m[1].strip()
+    m = re.search(r'Battery Percentage: \S+ \((\d+)\)', text)
+    if m:
+        info['battery'] = int(m[1])
+    m = re.search(r'\bRSSI:\s*(-?\d+)', text) or re.search(r'\bRSSI:\s*(?:0x[0-9a-f]+\s*)?\(?(-?\d+)', text)
+    if m:
+        info['rssi'] = int(m[1])
+    return info
+
+
+def bt_trust(mac, on=True):
+    return bool(MAC.fullmatch(mac)) and bool(shutil.which('bluetoothctl')) and \
+        cmd('bluetoothctl', 'trust' if on else 'untrust', mac, timeout=6) is not None
+
+
+def battery_details(root=Path('/sys/class/power_supply')):
+    """Charge, health, cycles, rate and model of the first internal battery, and AC state."""
+    root = Path(root)
+    bats = batteries(root)
+    ac = False
+    for p in sorted(root.glob('*')):
+        if p not in bats and read(p/'type') in ('Mains', 'USB') and read(p/'online') == '1':
+            ac = True
+    if not bats:
+        return {'present': False, 'plugged': ac}
+    p = bats[0]
+    def val(name):
+        return number(p/name)
+    status = read(p/'status')
+    pct = val('capacity')
+    raw_now, raw_full, raw_design = val('energy_now'), val('energy_full'), val('energy_full_design')
+    is_energy = bool(raw_full)
+    if not is_energy:
+        raw_now, raw_full, raw_design = val('charge_now'), val('charge_full'), val('charge_full_design')
+    energy = raw_now if is_energy else None
+    energy_full, energy_design = raw_full, raw_design
+    power = val('power_now')
+    if power is None:
+        current, voltage = val('current_now'), val('voltage_now')
+        if current is not None and voltage is not None:
+            power = abs(current) * abs(voltage)  # microamp x microvolt = microwatt
+    health = round(energy_full * 100 / energy_design) if energy_full and energy_design else None
+    watts = round(power / 1_000_000, 2) if isinstance(power, int) and power >= 0 else None
+    return {'present': True, 'pct': pct, 'status': status or 'Unknown',
+            'plugged': ac or status in ('Charging', 'Full', 'Not charging'),
+            'charging': status == 'Charging', 'health': health, 'cycles': val('cycle_count'),
+            'watts': watts, 'energy_wh': round(energy / 1_000_000, 1) if is_energy and energy is not None else None,
+            'model': read(p/'model_name') or read(p/'model') or '',
+            'manufacturer': read(p/'manufacturer') or '', 'technology': read(p/'technology') or ''}
+
+
+def wifi_link():
+    """Details of the active Wi-Fi link, or None when Wi-Fi is not connected."""
+    devs = cmd('nmcli', '-t', '-f', 'DEVICE,TYPE,STATE', 'device', timeout=3) or ''
+    dev = next((fields(line)[0] for line in devs.splitlines()
+                if len(fields(line)) == 3 and fields(line)[1] == 'wifi' and fields(line)[2].startswith('connected')), None)
+    if not dev:
+        return None
+    raw = cmd('nmcli', '-t', 'device', 'show', dev, timeout=3) or ''
+    got, vals = {}, {}
+    for line in raw.splitlines():
+        if ':' not in line:
+            continue
+        key, value = line.split(':', 1)
+        if key.startswith('IP4.ADDRESS'):
+            vals.setdefault('ipv4', []).append(value.split('/')[0])
+        elif key.startswith('IP6.ADDRESS'):
+            vals.setdefault('ipv6', []).append(value.split('/')[0])
+        elif key.startswith('IP4.DNS'):
+            vals.setdefault('dns', []).append(value)
+        elif key in ('GENERAL.HWADDR', 'GENERAL.CONNECTION', 'IP4.GATEWAY', 'IP6.GATEWAY'):
+            got[key] = value
+    ssid = bssid = security = ''
+    rows = cmd('nmcli', '-t', '-f', 'IN-USE,SSID,BSSID,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'no', timeout=3) or ''
+    for line in rows.splitlines():
+        cells = fields(line)
+        if len(cells) == 5 and cells[0] == '*':
+            ssid, bssid, security = cells[1], cells[2], cells[4]
+            break
+    return {'device': dev, 'interface': dev, 'ssid': ssid, 'bssid': bssid, 'security': security,
+            'mac': got.get('GENERAL.HWADDR', ''), 'connection': got.get('GENERAL.CONNECTION', ssid),
+            'ipv4': vals.get('ipv4', []), 'ipv6': [a for a in vals.get('ipv6', []) if a],
+            'gateway': got.get('IP4.GATEWAY', ''), 'dns': vals.get('dns', [])}
+
+
+def wifi_secret(connection):
+    """The saved passphrase of a Wi-Fi connection, when NetworkManager lets this user read it."""
+    if not connection:
+        return ''
+    return cmd('nmcli', '-s', '-g', '802-11-wireless-security.psk', 'connection', 'show', 'id', connection, timeout=5) or ''
+
+
+def wifi_saved():
+    """Saved Wi-Fi connection profile names."""
+    text = cmd('nmcli', '-t', '-f', 'NAME,TYPE', 'connection', 'show', timeout=3) or ''
+    out = []
+    for line in text.splitlines():
+        cells = fields(line)
+        if len(cells) == 2 and cells[1] == '802-11-wireless' and cells[0] not in out:
+            out.append(cells[0])
+    return out
+
+
+def ethernet_details():
+    """Wired adapters with link speed, MAC, addresses, gateway, DNS and saved profiles."""
+    text = cmd('nmcli', '-t', 'device', 'show', timeout=3)
+    if text is None:
+        return None
+    profiles = []
+    conn = cmd('nmcli', '-t', '-f', 'NAME,TYPE', 'connection', 'show', timeout=3) or ''
+    for line in conn.splitlines():
+        cells = fields(line)
+        if len(cells) == 2 and cells[1] == '802-3-ethernet':
+            profiles.append(cells[0])
+    blocks, cur = [], {}
+    for line in text.splitlines() + ['']:
+        if not line.strip():
+            if cur.get('type') == 'ethernet':
+                blocks.append(cur)
+            cur = {}
+            continue
+        if ':' not in line:
+            continue
+        key, value = line.split(':', 1)
+        if key == 'GENERAL.DEVICE':
+            cur['device'] = value
+        elif key == 'GENERAL.TYPE':
+            cur['type'] = value
+        elif key == 'GENERAL.STATE':
+            cur['state'] = re.sub(r'^\d+\s*', '', value).strip('() ')
+        elif key == 'GENERAL.CONNECTION':
+            cur['connection'] = value
+        elif key == 'GENERAL.HWADDR':
+            cur['mac'] = value
+        elif key == 'GENERAL.SPEED':
+            cur['speed'] = value
+        elif key.startswith('IP4.ADDRESS'):
+            cur.setdefault('ipv4', []).append(value.split('/')[0])
+        elif key.startswith('IP6.ADDRESS'):
+            cur.setdefault('ipv6', []).append(value.split('/')[0])
+        elif key == 'IP4.GATEWAY':
+            cur['gateway'] = value
+        elif key.startswith('IP4.DNS'):
+            cur.setdefault('dns', []).append(value)
+    return blocks, profiles
+
+
+def ethernet_connect(device, on=True):
+    return bool(shutil.which('nmcli')) and cmd('nmcli', 'device', 'connect' if on else 'disconnect', device, timeout=20) is not None
+
+
+def ethernet_activate(profile):
+    return bool(shutil.which('nmcli') and profile) and cmd('nmcli', 'connection', 'up', 'id', profile, timeout=20) is not None
+
+
+def _gvariant_str(s):
+    return "'" + str(s).replace('\\', '\\\\').replace("'", "\\'").replace('\n', ' ') + "'"
+
+
+def _gvariant_field(text, key):
+    m = re.search(rf"'{re.escape(key)}': <'((?:[^'\\]|\\.)*)'>", text)
+    if not m:
+        m = re.search(rf"'{re.escape(key)}': <(?:uint32 |uint64 )?(\d+)>", text)
+        return int(m[1]) if m else None
+    return m[1].replace("\\'", "'").replace('\\\\', '\\')
+
+
+def account_info():
+    """Current local account: name, email, home, role and username (AccountsService when present)."""
+    import pwd
+    import socket
+    pw = pwd.getpwuid(os.getuid())
+    import grp
+    groups = {g.gr_name for g in grp.getgrall() if pw.pw_name in g.gr_mem}
+    admin = bool(groups & {'wheel', 'sudo', 'admin', 'root'})
+    info = {'username': pw.pw_name, 'full_name': (pw.pw_gecos or '').split(',')[0] or pw.pw_name,
+            'email': '', 'home': pw.pw_dir, 'shell': pw.pw_shell, 'admin': admin,
+            'hostname': socket.gethostname()}
+    path = None
+    if shutil.which('gdbus'):
+        out = cmd('gdbus', 'call', '--system', '--dest', 'org.freedesktop.Accounts', '--object-path',
+                  '/org/freedesktop/Accounts', '--method', 'org.freedesktop.Accounts.FindUserById', str(os.getuid()), timeout=2)
+        m = re.search(r"objectpath '([^']+)'", out or '')
+        path = m[1] if m else None
+        if path:
+            props = cmd('gdbus', 'call', '--system', '--dest', 'org.freedesktop.Accounts', '--object-path', path,
+                        '--method', 'org.freedesktop.DBus.Properties.GetAll', 'org.freedesktop.Accounts.User', timeout=2) or ''
+            for key, name in (('RealName', 'full_name'), ('Email', 'email'), ('HomeDirectory', 'home'), ('UserName', 'username')):
+                value = _gvariant_field(props, key)
+                if isinstance(value, str) and value:
+                    info[name] = value
+            kind = _gvariant_field(props, 'AccountType')
+            if isinstance(kind, int):
+                info['admin'] = kind == 1
+    prefs = __import__('awmlib').prefs()
+    if isinstance(prefs.get('account_name'), str) and prefs['account_name'].strip():
+        info['full_name'] = prefs['account_name'].strip()
+    if isinstance(prefs.get('account_email'), str):
+        info['email'] = prefs['account_email'].strip()
+    info['account_path'] = path
+    return info
+
+
+def set_account(name, email):
+    """Save display name and email; try AccountsService, and keep them for AsciiWm in all cases."""
+    import awmlib
+    name, email = (name or '').strip(), (email or '').strip()
+    awmlib.set_pref('account_name', name)
+    awmlib.set_pref('account_email', email)
+    ok = True
+    if shutil.which('gdbus'):
+        out = cmd('gdbus', 'call', '--system', '--dest', 'org.freedesktop.Accounts', '--object-path',
+                  '/org/freedesktop/Accounts', '--method', 'org.freedesktop.Accounts.FindUserById', str(os.getuid()), timeout=2)
+        m = re.search(r"objectpath '([^']+)'", out or '')
+        if m:
+            if name:
+                ok = cmd('gdbus', 'call', '--system', '--dest', 'org.freedesktop.Accounts', '--object-path', m[1],
+                         '--method', 'org.freedesktop.Accounts.User.SetRealName', _gvariant_str(name), timeout=8) is not None and ok
+            ok = cmd('gdbus', 'call', '--system', '--dest', 'org.freedesktop.Accounts', '--object-path', m[1],
+                     '--method', 'org.freedesktop.Accounts.User.SetEmail', _gvariant_str(email), timeout=8) is not None and ok
+    return ok
+
+
+def system_info():
+    """Small read-only facts about this computer for the General page."""
+    import platform
+    import socket
+    vals = {}
+    try:
+        for line in Path('/etc/os-release').read_text().splitlines():
+            if line.startswith('PRETTY_NAME='):
+                vals['os'] = line.split('=', 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    vals.update(hostname=socket.gethostname(), kernel=platform.release(), machine=platform.machine(),
+                python=platform.python_version())
+    return vals
 
 
 AWAKE = ('systemd-inhibit' if shutil.which('systemd-inhibit') else 'elogind-inhibit', '--what=idle:sleep', '--who=AsciiWm', '--why=Keep awake')

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 import tomllib
 from importlib.machinery import SourceFileLoader
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'lib'))
@@ -64,6 +65,44 @@ class SetConfigValue(unittest.TestCase):
         self.assertIn('animation_scale = 1.0', out)
         self.assertIsInstance(tomllib.loads(out)['effects']['animation_scale'], float)
 
+    def test_a_waiting_setting_is_replaced_once_not_added_twice(self):
+        text = '[effects]\nanimation_speed = 0.5\n'
+        out = dl.set_pending_value(text, 'effects', 'open_animation', 'fold')
+        self.assertIn('#next open_animation = "fold"', out)
+        self.assertNotIn('open_animation', tomllib.loads(out).get('effects', {}))
+        again = dl.set_pending_value(out, 'effects', 'open_animation', 'genie')
+        self.assertEqual(again.count('#next open_animation'), 1)
+        self.assertIn('#next open_animation = "genie"', again)
+
+
+class PendingAnimation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.config = self.root / 'config.toml'
+        self.config.write_text('[effects]\nanimation_speed = 0.5\n')
+        binary = self.root / 'asciiwm'
+        binary.write_text('#!/bin/sh\n! grep -q "^open_animation" "$2"\n')
+        binary.chmod(0o755)
+        patch = mock.patch.dict(os.environ, AWM_ROOT=str(self.root), XDG_STATE_HOME=str(self.root / 'state'))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_key_the_running_compositor_lacks_waits_for_the_next_one(self):
+        with mock.patch.object(dl, 'canvas_msg') as msg:
+            self.assertTrue(dl.tune({('effects', 'open_animation'): 'genie'}, wait=True))
+            msg.assert_not_called()
+        text = self.config.read_text()
+        self.assertIn('#next open_animation = "genie"', text)
+        self.assertNotIn('open_animation', tomllib.loads(text)['effects'])
+        self.assertEqual(dl.pending_value('effects', 'open_animation'), 'genie')
+        self.assertTrue(dl.tune({('effects', 'open_animation'): 'shatter'}, wait=True))
+        text = self.config.read_text()
+        self.assertEqual(text.count('#next open_animation'), 1)
+        self.assertEqual(dl.pending_value('effects', 'open_animation'), 'shatter')
+        self.assertFalse(dl.tune({('effects', 'open_animation'): 'fold'}))
+
 
     def test_the_top_of_the_file_is_editable_without_touching_tables(self):
         text = 'focus_follows_mouse = true  # hover\n\n[zoom]\nstep = 1.3\n'
@@ -82,8 +121,8 @@ class RenderCarryOver(unittest.TestCase):
 
     def tuned_install(self):
         text = self.template.read_text().replace('__AWM_ROOT__', str(self.root))
-        text = text.replace('camera_speed = 0.42', 'camera_speed = 0.25')
-        text = text.replace('animation_speed = 0.60', 'animation_speed = 0.35')
+        text = text.replace('camera_speed = 0.72', 'camera_speed = 0.25')
+        text = text.replace('animation_speed = 0.5', 'animation_speed = 0.35')
         text = text.replace('[background]', '[effects]\nblur_radius = 7\n\n[background]')
         (self.root / 'config.toml').write_text(text)
 
@@ -136,13 +175,13 @@ class RenderCarryOver(unittest.TestCase):
 
     def test_an_older_compositor_gets_a_config_it_can_read(self):
         binary = self.root / 'asciiwm'
-        for answer, young in ((1, None), (0, 'ascii')):
+        for answer, young in ((1, None), (0, 'plain')):
             binary.write_text(f'#!/bin/sh\nexit {answer}\n')
             binary.chmod(0o755)
             out = load_render().render(self.src, self.root)
             data = tomllib.loads(out)
             self.assertEqual(data['decorations'].get('app_background'), young)
-            self.assertEqual('\n#next app_background = "ascii"' in out, young is None)
+            self.assertEqual('\n#next app_background = "plain"' in out, young is None)
             own = [r for r in data['window_rules'] if r['app_id'] == 'awm-*']
             self.assertEqual([r.get('app_background') for r in own], ['plain' if young else None])
 
@@ -151,7 +190,7 @@ class RenderCarryOver(unittest.TestCase):
         binary.write_text('#!/bin/sh\n! grep -q title_bar_glow "$2"\n')
         binary.chmod(0o755)
         out = load_render().render(self.src, self.root)
-        self.assertEqual(tomllib.loads(out)['decorations']['app_background'], 'ascii')
+        self.assertEqual(tomllib.loads(out)['decorations']['app_background'], 'plain')
         self.assertIn('\n#next title_bar_glow = ', out)
 
     def test_title_bars_take_the_colour_of_the_scene_unless_they_keep_still(self):
@@ -174,14 +213,14 @@ class RenderCarryOver(unittest.TestCase):
     def test_reset_restores_the_shipped_speeds(self):
         self.tuned_install()
         out = load_render().render(self.src, self.root, keep=False)
-        self.assertIn('camera_speed = 0.42', out)
-        self.assertIn('animation_speed = 0.60', out)
+        self.assertIn('camera_speed = 0.72', out)
+        self.assertIn('animation_speed = 0.5', out)
         self.assertNotIn('blur_radius = 7', out)
 
     def test_a_fresh_install_needs_no_current_config(self):
         out = load_render().render(self.src, self.root)
-        self.assertIn('camera_speed = 0.42', out)
-        self.assertIn('animation_speed = 0.60', out)
+        self.assertIn('camera_speed = 0.72', out)
+        self.assertIn('animation_speed = 0.5', out)
 
     def test_a_fresh_install_passes_its_own_check(self):
         first = load_render().render(self.src, self.root)

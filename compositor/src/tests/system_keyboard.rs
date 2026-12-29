@@ -6,7 +6,7 @@ use asciiwm::config::{BTN_LEFT, KeyboardLayout};
 use super::client::{ClientId, KeyboardEvent};
 use super::input_backend::{FakeDevice, key_press, key_release, press, release};
 use super::session_lock::confirm_lock;
-use super::virtual_keyboard::compile_keymap;
+use super::keymap::compile_keymap;
 use super::{Fixture, config, map_window, window_by_app_id};
 use crate::ipc::dispatch;
 use crate::ipc::protocol::{Request, Response};

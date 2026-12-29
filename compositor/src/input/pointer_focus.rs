@@ -577,16 +577,17 @@ impl AsciiWm {
                 let icon = edge.map_or(CursorIcon::Pointer, crate::input::pointer::resize_cursor);
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status = CursorImageStatus::Named(icon);
-                self.clear_all_close_hovered();
+                self.clear_all_button_hovered();
                 return;
             }
             if self.cursor.decoration_cursor {
                 self.cursor.decoration_cursor = false;
                 self.cursor.cursor_status = CursorImageStatus::default_named();
-                self.clear_all_close_hovered();
+                self.clear_all_button_hovered();
             }
         }
         if self.pointer_over.is_layer() {
+            self.clear_all_button_hovered();
             return;
         }
         let screen_pos = asciiwm::canvas::canvas_to_screen(
@@ -612,21 +613,29 @@ impl AsciiWm {
                 }
             };
         match hit {
-            Some((key, DecorationHit::CloseButton)) => {
+            Some((
+                key,
+                h @ (DecorationHit::CloseButton
+                | DecorationHit::PinButton
+                | DecorationHit::MinimizeButton),
+            )) => {
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status = CursorImageStatus::Named(CursorIcon::Pointer);
-                self.set_close_hovered_key(&key, true);
+                let close = matches!(h, DecorationHit::CloseButton);
+                let pin = matches!(h, DecorationHit::PinButton);
+                let minimize = matches!(h, DecorationHit::MinimizeButton);
+                self.set_button_hovered_key(&key, close, pin, minimize);
             }
             Some((key, DecorationHit::ResizeBorder(edge) | DecorationHit::Border(Some(edge)))) => {
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status =
                     CursorImageStatus::Named(crate::input::pointer::resize_cursor(edge));
-                self.set_close_hovered_key(&key, false);
+                self.set_button_hovered_key(&key, false, false, false);
             }
             Some((key, DecorationHit::Label)) => {
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status = CursorImageStatus::Named(CursorIcon::Pointer);
-                self.set_close_hovered_key(&key, false);
+                self.set_button_hovered_key(&key, false, false, false);
             }
             Some((
                 key,
@@ -634,33 +643,41 @@ impl AsciiWm {
             )) => {
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status = CursorImageStatus::default_named();
-                self.set_close_hovered_key(&key, false);
+                self.set_button_hovered_key(&key, false, false, false);
             }
             None => {
                 if self.cursor.decoration_cursor {
                     self.cursor.decoration_cursor = false;
                     self.cursor.cursor_status = CursorImageStatus::default_named();
-                    self.clear_all_close_hovered();
+                    self.clear_all_button_hovered();
                 }
             }
         }
     }
 
-    fn set_close_hovered_key(&mut self, key: &DecorationKey, hovered: bool) {
-        if let Some(deco) = self.decorations.get_mut(key)
-            && deco.close_hovered != hovered
-        {
-            deco.close_hovered = hovered;
-            deco.redraw(&self.config.decorations);
+    fn set_button_hovered_key(
+        &mut self,
+        key: &DecorationKey,
+        close: bool,
+        pin: bool,
+        minimize: bool,
+    ) {
+        let config = &self.config.decorations;
+        for (k, deco) in self.decorations.iter_mut() {
+            let on_key = k == key;
+            deco.set_button_hovered(
+                on_key && close,
+                on_key && pin,
+                on_key && minimize,
+                config,
+            );
         }
     }
 
-    fn clear_all_close_hovered(&mut self) {
+    fn clear_all_button_hovered(&mut self) {
+        let config = &self.config.decorations;
         for deco in self.decorations.values_mut() {
-            if deco.close_hovered {
-                deco.close_hovered = false;
-                deco.redraw(&self.config.decorations);
-            }
+            deco.set_button_hovered(false, false, false, config);
         }
     }
 }

@@ -232,7 +232,7 @@ How many times per second the blur follows a background that moves by itself, su
 
 ## Animations
 
-<!-- settings: effects.animation_speed, effects.animation_scale -->
+<!-- settings: effects.animation_speed, effects.animation_scale, effects.open_animation, effects.close_animation -->
 
 In `[effects]`:
 
@@ -247,5 +247,17 @@ How fast the animations of windows are, above 0 and up to 1, which is at once.
 Default: `0.95`
 
 The size from which a window grows when it opens, and to which it shrinks when it closes. 1 only fades.
+
+### `open_animation`
+
+Default: `"pop"`
+
+How a window arrives: "pop", "fade", "fold" (paper folding open), "burn" (fire), "genie", "drop" (water drop) or "shatter" (shattered glass).
+
+### `close_animation`
+
+Default: `"pop"`
+
+How a window leaves: "pop", "fade", "fold" (paper folding shut), "burn" (burning away), "genie", "drop" (water drop) or "shatter" (shattered glass).
 
 <!-- /settings -->

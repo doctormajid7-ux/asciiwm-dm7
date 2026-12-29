@@ -634,6 +634,50 @@ pub enum TitleBarStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WindowAnimationStyle {
+    #[default]
+    Pop,
+    Fade,
+    Fold,
+    Burn,
+    Genie,
+    Drop,
+    Shatter,
+}
+
+impl WindowAnimationStyle {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "pop" => Some(Self::Pop),
+            "fade" => Some(Self::Fade),
+            "fold" | "paper" | "paper-fold" | "paper_fold" => Some(Self::Fold),
+            "burn" | "fire" => Some(Self::Burn),
+            "genie" | "lamp" => Some(Self::Genie),
+            "drop" | "water" | "water-drop" | "water_drop" | "waterdrop" => Some(Self::Drop),
+            "shatter" | "glass" | "shattered" | "shattered-glass" | "shattered_glass"
+            | "broken" => Some(Self::Shatter),
+            _ => None,
+        }
+    }
+
+    /// These styles redraw a baked picture of the window through the effect shader.
+    pub fn uses_snapshot(self) -> bool {
+        !matches!(self, Self::Pop | Self::Fade)
+    }
+
+    pub fn fx_index(self) -> f32 {
+        match self {
+            Self::Fold => 0.0,
+            Self::Burn => 1.0,
+            Self::Genie => 2.0,
+            Self::Drop => 3.0,
+            Self::Shatter => 4.0,
+            Self::Pop | Self::Fade => 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppBackground {
     #[default]
     Plain,
@@ -1041,6 +1085,8 @@ pub struct EffectsConfig {
     pub animate_blur_fps: u32,
     pub animation_speed: f64,
     pub animation_scale: f64,
+    pub open_animation: WindowAnimationStyle,
+    pub close_animation: WindowAnimationStyle,
 }
 
 impl Default for EffectsConfig {
@@ -1051,6 +1097,8 @@ impl Default for EffectsConfig {
             animate_blur_fps: 20,
             animation_speed: 0.5,
             animation_scale: 0.95,
+            open_animation: WindowAnimationStyle::Pop,
+            close_animation: WindowAnimationStyle::Pop,
         }
     }
 }

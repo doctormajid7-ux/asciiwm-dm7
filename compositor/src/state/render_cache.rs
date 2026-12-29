@@ -23,6 +23,7 @@ pub struct RenderCache {
     pub fill_shader: Option<GlesPixelProgram>,
     pub corner_clip_shader: Option<GlesTexProgram>,
     pub ascii_clip_shader: Option<GlesTexProgram>,
+    pub window_fx_shader: Option<GlesTexProgram>,
     pub background_shader: Option<GlesPixelProgram>,
     pub background_shader_period: Option<Size<f64, Logical>>,
     pub background_is_animated: bool,
@@ -65,6 +66,7 @@ impl RenderCache {
             fill_shader: None,
             corner_clip_shader: None,
             ascii_clip_shader: None,
+            window_fx_shader: None,
             background_shader: None,
             background_shader_period: None,
             background_is_animated: false,
@@ -104,6 +106,7 @@ impl RenderCache {
         self.border_shader = crate::render::compile_border_shader(renderer);
         self.fill_shader = crate::render::compile_fill_shader(renderer);
         self.corner_clip_shader = crate::render::compile_corner_clip_shader(renderer);
+        self.window_fx_shader = crate::render::compile_window_fx_shader(renderer);
         self.ascii_clip_shader = if renderer.is_software()
             && std::env::var_os("AWM_SOFTWARE_CHARACTERS").is_none()
         {

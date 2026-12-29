@@ -1,5 +1,5 @@
 #define NG 95
-static unsigned char font[NG][CH][CW];
+static unsigned char font[NG][MAX_CH][MAX_CW];
 static int GW, GH, PW, PH, dmg[4];
 static uint32_t *cells;
 static float *grain, *field[8];
@@ -29,16 +29,17 @@ static void init_cells(int w, int h) {
         exit(1);
     for (size_t i = 0; i < n; i++)
         grain[i] = rand1(i * 2654435761u + 77);
+    float base = roundf(CH * 10.f / 12.f);
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, CW, CH);
     cairo_t *cr = cairo_create(s);
     cairo_select_font_face(cr, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 11);
+    cairo_set_font_size(cr, FONT_PX);
     for (int k = 0; k < NG; k++) {
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
         cairo_paint(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
         cairo_set_source_rgb(cr, 1, 1, 1);
-        cairo_move_to(cr, 0, 10);
+        cairo_move_to(cr, 0, base);
         cairo_show_text(cr, (char[]){k + 32, 0});
         cairo_surface_flush(s);
         for (int j = 0; j < CH; j++)
@@ -79,7 +80,7 @@ static void blit(struct slot *s) {
             s->cells[j * GW + i] = k;
             unsigned r = k >> 16 & 255, g = k >> 8 & 255, b = k & 255;
             int rows = MIN(CH, s->h - j * CH), cols = MIN(CW, s->w - i * CW);
-            const unsigned char(*bits)[CW] = font[(k >> 24) - 32];
+            const unsigned char(*bits)[MAX_CW] = font[(k >> 24) - 32];
             for (int y = 0; y < rows; y++) {
                 uint32_t *out = s->ptr + (j * CH + y) * s->w + i * CW;
                 for (int x = 0; x < cols; x++) {
@@ -748,6 +749,9 @@ static void knot(bool first) {
 #include "eagle.h"
 #include "manta.h"
 #include "tiger.h"
+#include "terminator.h"
+#include "gengar.h"
+#include "psyduck.h"
 static void cells_render(struct slot *s) {
     static int64_t born, painted;
     int64_t t = now();
@@ -951,6 +955,15 @@ static void cells_render(struct slot *s) {
         break;
     case TIGER:
         tiger(first);
+        break;
+    case TERMINATOR:
+        terminator_scene(first);
+        break;
+    case GENGAR:
+        gengar_scene(first);
+        break;
+    case PSYDUCK:
+        psyduck_scene(first);
         break;
     case BLOOM:
         bloom(first);

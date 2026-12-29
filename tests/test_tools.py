@@ -57,18 +57,93 @@ class Stored(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def test_damaged_files_fall_back(self):
-        for text in ('[]', 'nope', '{"bar_hide": "x"}'):
+        for text in ('[]', 'nope'):
             dl.prefs_path().write_text(text)
-            self.assertEqual(dl.bar_hidden(), set())
+            self.assertEqual(dl.bar_hidden(), set(dl.BAR_DEFAULT_HIDE))
+        dl.prefs_path().write_text('{"bar_hide": "x"}')
+        self.assertEqual(dl.bar_hidden(), set())
+        dl.set_pref('bar_hide', [])
+        self.assertEqual(dl.bar_hidden(), set())
         dl.set_pref('bar_hide', ['date', 'unknown'])
         self.assertEqual(dl.bar_hidden(), {'date'})
         self.assertEqual(dl.bar_side(), 'top')
+        self.assertEqual(dl.bar_mode(), 'reserve')
+        self.assertEqual(dl.ui_scale(), 1.15)
+        self.assertEqual(dl.bar_scale(), 1.15)
+        dl.set_pref('bar_scale', 100)
         for side, room in (('left', (70, 0, 0, 0)), ('right', (0, 0, 70, 0)), ('bottom', (0, 0, 0, 58)),
                            ('middle', (0, 58, 0, 0)), ([], (0, 58, 0, 0))):
             dl.set_pref('bar_side', side)
             self.assertEqual(dl.bar_room(), room)
             self.assertEqual(dl.bar_room({'layers': ['asciiwm-bar']}), room)
             self.assertEqual(dl.bar_room({'layers': ['awm-eye']}), (0, 0, 0, 0))
+        dl.set_pref('bar_mode', 'behind')
+        self.assertEqual(dl.bar_room(), (0, 0, 0, 0))
+        dl.set_pref('bar_mode', 'reserve')
+        dl.set_pref('bar_scale', 140)
+        dl.set_pref('bar_side', 'top')
+        self.assertEqual(dl.bar_room(), (0, round(58 * 1.4), 0, 0))
+        self.assertTrue(dl.apply_bar_profile('Focus'))
+        self.assertEqual(dl.bar_mode(), 'behind')
+        self.assertIn('Custom', dl.save_bar_profile('Custom'))
+        pos_l, size_l = dl.tile_rect('left', (1920, 1080), (0, 60, 0, 0), (0, 0), 1.0, gap=10)
+        pos_r, size_r = dl.tile_rect('right', (1920, 1080), (0, 60, 0, 0), (0, 0), 1.0, gap=10)
+        self.assertEqual(size_l, size_r)
+        self.assertLess(pos_l[0], pos_r[0])
+        self.assertEqual(size_l[1], 1080 - 60 - 20)
+        self.assertIn('terminator', dl.BACKDROPS)
+        self.assertIn('gengar', dl.BACKDROPS)
+        self.assertIn('psyduck', dl.BACKDROPS)
+        self.assertEqual(dl.bg_ascii_size(), 11)
+        dl.set_pref('bg_ascii_size', 16)
+        self.assertEqual(dl.bg_ascii_size(), 16)
+        dl.set_pref('bg_ascii_size', 99)
+        self.assertEqual(dl.bg_ascii_size(), 24)
+        fake_st = {'outputs': [{'active': True, 'size': [1920, 1080]}], 'camera': [0, 0], 'zoom': 1.0,
+                   'windows': [{'id': 7, 'app_id': 'firefox', 'position': [100, 200], 'size': [800, 600],
+                                'mode': 'fit', 'is_focused': True}]}
+        hidden_st = {'outputs': [{'active': True, 'size': [1920, 1080]}], 'camera': [0, 0], 'zoom': 1.0,
+                     'windows': [{'id': 7, 'app_id': 'firefox', 'position': [100, -9000], 'size': [800, 600],
+                                  'is_focused': False}]}
+        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked:
+            self.assertTrue(dl.minimize_window(7, fake_st))
+            calls = [call.args for call in mocked.call_args_list]
+            self.assertFalse([c for c in calls if c and c[0] == 'focus'])
+            self.assertTrue([c for c in calls if c[:3] == ('move', '--id', '7')])
+            self.assertEqual(dl.minimized_map(), {'7': {'pos': [100, 200], 'maximized': True, 'fullscreen': False}})
+            self.assertFalse(dl.is_minimized(fake_st['windows'][0], fake_st))
+            self.assertTrue(dl.is_minimized(hidden_st['windows'][0], hidden_st))
+            self.assertTrue(dl.restore_window(None, hidden_st))
+            self.assertEqual(dl.minimized_map(), {})
+            self.assertGreaterEqual(mocked.call_count, 4)
+        fs_saved = {'7': {'pos': [100, 200], 'maximized': False, 'fullscreen': True}}
+        dl.write_json(dl.minimized_path(), fs_saved)
+        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked, mock.patch.object(dl, 'state', return_value=None):
+            self.assertTrue(dl.restore_window(None, hidden_st))
+            self.assertIn(('action', 'toggle-fullscreen'), [c.args for c in mocked.call_args_list])
+            self.assertEqual(dl.minimized_map(), {})
+        dl.write_json(dl.minimized_path(), fs_saved)
+        with mock.patch.object(dl, 'msg_ok', return_value=False), mock.patch.object(dl, 'state', return_value=None):
+            self.assertFalse(dl.restore_window(None, hidden_st))
+            self.assertEqual(dl.minimized_map(), fs_saved)
+        dl.write_json(dl.minimized_path(), {})
+        self.assertEqual(dl.screen_off_after(), 10)
+        dl.set_pref('screen_off_after', 15)
+        self.assertEqual(dl.screen_off_after(), 15)
+        self.assertEqual(dl.color_scheme(), 'dark')
+        dl.set_pref('color_scheme', 'light')
+        self.assertEqual(dl.color_scheme(), 'light')
+        self.assertTrue(dl.thumb_cache_dir().is_dir())
+        self.assertEqual(dl.menu_style(), 'split')
+        dl.set_pref('menu_style', 'list')
+        self.assertEqual(dl.menu_style(), 'list')
+        dl.set_pref('menu_style', 'invalid')
+        self.assertEqual(dl.menu_style(), 'split')
+        self.assertEqual(dl.menu_size(), (860, 540))
+        dl.set_pref('menu_size', [1024, 680])
+        self.assertEqual(dl.menu_size(), (1024, 680))
+        dl.set_pref('menu_size', [100, 9999])
+        self.assertEqual(dl.menu_size(), (520, 1600))
         (dl.awm_state()/'places.json').write_text('{"a": {"camera": [1]}, "b": {"camera": [1, 2], "zoom": 0.5}}')
         self.assertEqual(list(dl.places()), ['b'])
 
@@ -519,6 +594,165 @@ class KeySheet(unittest.TestCase):
                                           ('Alt + C C', 'Tap twice: maximize, and back'),
                                           ('Alt + `', 'Show or hide the status bar')])
         self.assertEqual(rows['mouse'], [('Alt + middle click', 'Maximize with snapped neighbours — window')])
+
+
+class Themes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.root.joinpath('themes.json').write_text((ROOT / 'compositor/themes.json').read_text())
+        patch = mock.patch.dict(os.environ, XDG_STATE_HOME=str(self.root / 'state'), AWM_ROOT=str(self.root))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_themes_have_bar_windows_and_accent(self):
+        names = dl.theme_names()
+        for wanted in ('midnight', 'lickintosh', 'lickintosh-dark', 'sakura', 'forest', 'amber'):
+            self.assertIn(wanted, names)
+        for name in names:
+            theme = dl.themes()[name]
+            self.assertRegex(theme['accent'], r'^#[0-9a-fA-F]{6}$')
+            for key in ('bg', 'raised', 'text', 'dim', 'line'):
+                self.assertRegex(theme['bar'][key], r'^#[0-9a-fA-F]{6}$', (name, key))
+            for key in ('bg_color', 'fg_color', 'border_color', 'border_color_focused', 'title_bar_style'):
+                self.assertIsInstance(theme['windows'][key], str, (name, key))
+            for key in ('corner_radius', 'border_width'):
+                self.assertIsInstance(theme['windows'][key], int, (name, key))
+            self.assertIsInstance(theme['windows']['shadow'], bool)
+        self.assertEqual([key for key, _ in dl.ANIMATION_STYLES],
+                         ['pop', 'fade', 'fold', 'burn', 'genie', 'drop', 'shatter'])
+        self.assertEqual([text for _, text in dl.ANIMATION_STYLES][4:],
+                         ['Genie', 'Water drop', 'Shattered glass'])
+
+    def test_applying_a_theme_sets_windows_palette_and_accent(self):
+        with mock.patch.object(dl, 'tune', return_value=True) as tune:
+            self.assertTrue(dl.apply_theme('lickintosh'))
+        changes = tune.call_args[0][0]
+        windows = dl.themes()['lickintosh']['windows']
+        for key in ('bg_color', 'fg_color', 'corner_radius', 'title_bar_style', 'border_width',
+                    'border_color', 'border_color_focused', 'shadow'):
+            self.assertEqual(changes[('decorations', key)], windows[key])
+        self.assertEqual(dl.current_theme_name(), 'lickintosh')
+        self.assertEqual(dl.theme_accent(), dl.themes()['lickintosh']['accent'])
+        self.assertEqual(dl.shell_palette(), dl.themes()['lickintosh']['bar'])
+        with mock.patch.object(dl, 'tune', return_value=True) as tune:
+            self.assertTrue(dl.apply_theme(''))
+        reset = tune.call_args[0][0]
+        for key, value in dl.DEFAULT_WINDOWS.items():
+            self.assertEqual(reset[('decorations', key)], value)
+        self.assertEqual(dl.current_theme_name(), '')
+        self.assertEqual(dl.theme_accent(), dl.STILL_ACCENT)
+        self.assertEqual(dl.shell_palette()['bg'], '#0f1522')
+        with mock.patch.object(dl, 'tune', return_value=True) as tune:
+            self.assertTrue(dl.save_custom_theme({'accent': '#ff8800', 'bg': '#101820', 'text': '#f0f0e8'}))
+        self.assertEqual(dl.current_theme_name(), 'custom')
+        self.assertEqual(dl.theme_accent(), '#ff8800')
+        self.assertEqual(dl.shell_palette()['bg'], '#101820')
+        self.assertEqual(dl.custom_theme()['text'], '#f0f0e8')
+        self.assertEqual(tune.call_args[0][0][('decorations', 'border_color_focused')], '#ff8800')
+        with mock.patch.object(dl, 'tune', return_value=True):
+            self.assertTrue(dl.apply_theme(''))
+
+    def test_unknown_or_failed_theme_keeps_the_current_one(self):
+        self.assertFalse(dl.apply_theme('nope'))
+        self.assertEqual(dl.current_theme_name(), '')
+        with mock.patch.object(dl, 'tune', return_value=False):
+            self.assertFalse(dl.apply_theme('forest'))
+        self.assertEqual(dl.current_theme_name(), '')
+
+    def test_shipped_themes_cover_the_planned_families(self):
+        shipped = {
+            'midnight': ('dark', 'dotmatrix'), 'lickintosh': ('light', 'dotmatrix'),
+            'lickintosh-dark': ('dark', 'dotmatrix'), 'sakura': ('light', 'dotmatrix'),
+            'forest': ('dark', 'dotmatrix'), 'amber': ('dark', 'dotmatrix'),
+            'paper': ('light', 'paper'), 'ink': ('dark', 'paper'),
+            'slate': ('light', 'slate'), 'graphite': ('dark', 'slate'),
+            'phosphor-green': ('dark', 'phosphor'), 'amber-crt': ('dark', 'phosphor'),
+            'paper-crt': ('light', 'phosphor'),
+            'brutal': ('light', 'brutal'), 'brutal-ink': ('dark', 'brutal'),
+        }
+        themes = dl.themes()
+        for key, (mode, style) in shipped.items():
+            self.assertIn(key, themes)
+            theme = themes[key]
+            self.assertEqual(theme.get('mode'), mode, key)
+            self.assertEqual(theme.get('style'), style, key)
+            self.assertTrue(theme.get('about'), key)
+            self.assertTrue(theme.get('name'), key)
+            self.assertEqual(dl.theme_mode(theme), mode, key)
+            self.assertEqual(dl.theme_style(key), style, key)
+        for name in dl.theme_names():
+            self.assertIn(dl.themes()[name].get('style'), dl.THEME_STYLES, name)
+        self.assertEqual(dl.theme_style(''), 'dotmatrix')
+        self.assertEqual(dl.theme_style('custom'), 'dotmatrix')
+
+    def test_every_theme_keeps_the_contrast_floors(self):
+        def luma(h):
+            h = h.lstrip('#')
+            c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            c = [v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in c]
+            return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+        def ratio(a, b):
+            la, lb = luma(a), luma(b)
+            return (max(la, lb) + .05) / (min(la, lb) + .05)
+
+        for name, theme in dl.themes().items():
+            bar = theme['bar']
+            self.assertGreaterEqual(ratio(bar['text'], bar['bg']), 10, name)
+            self.assertGreaterEqual(ratio(bar['dim'], bar['bg']), 4, name)
+            self.assertGreaterEqual(ratio(theme['accent'], bar['bg']), 2.4, name)
+
+    def test_theme_styles_reach_every_drawing_token(self):
+        if str(ROOT / 'lib/widgets') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'lib/widgets'))
+        import design
+        for column in ('name', 'about', 'mode', 'style', 'bar', 'accent', 'windows'):
+            for name, theme in dl.themes().items():
+                self.assertIn(column, theme, (name, column))
+        design.apply_style('paper')
+        self.assertIn('Serif', design.FONT_DOT)
+        self.assertEqual((design.RADIUS_PANEL, design.RADIUS_CARD, design.RADIUS_ITEM), (6, 4, 3))
+        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('line', False, False))
+        design.apply_style('slate')
+        self.assertIn('Geist', design.FONT_DOT)
+        self.assertEqual(design.RADIUS_CARD, 8)
+        self.assertEqual(design.ICON_STYLE, 'line')
+        design.apply_style('phosphor')
+        self.assertEqual(design.FONT_UI, design.FONT_MONO)
+        self.assertEqual((design.RADIUS_PANEL, design.CARD_BORDER), (0, 1))
+        self.assertIn('repeating-linear-gradient', design.card_css(1.0))
+        design.apply_style('brutal')
+        self.assertEqual((design.CARD_BORDER, design.ISLAND_BORDER, design.BUTTON_BORDER), (3, 3, 2))
+        self.assertEqual(design.RADIUS_CARD, 0)
+        self.assertEqual(design.ICON_STROKE, 1.3)
+        self.assertNotIn('repeating-linear-gradient', design.card_css(1.0))
+        design.apply_style('dotmatrix')
+        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('dot', True, True))
+        def filled(css, name):
+            for marker in ('{design.', '{px(', '{accent', '{ink', '{text', '{muted', '{dim', '{name', '{key', '{scale'):
+                self.assertNotIn(marker, css, name)
+
+        for name in ('paper', 'ink', 'slate', 'graphite', 'phosphor-green', 'amber-crt', 'paper-crt',
+                     'brutal', 'brutal-ink', 'midnight'):
+            theme = dl.themes()[name]
+            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
+            self.assertEqual(design.STYLE, theme['style'], name)
+            filled(design.card_css(1.0), name)
+            filled(design.buttons_css(1.0) + design.controls_css(1.0), name)
+            self.assertEqual('repeating-linear-gradient' in design.card_css(1.0), theme['style'] == 'phosphor', name)
+        design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'dotmatrix')
+        self.assertEqual(design.STYLE, 'dotmatrix')
+        design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'unknown')
+        self.assertEqual(design.STYLE, 'dotmatrix')
+        import bar_skin
+        for name in ('paper', 'brutal', 'phosphor-green'):
+            theme = dl.themes()[name]
+            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
+            css = bar_skin.css(design.SURFACE, theme['accent'], 1.0)
+            filled(css, name)
+            self.assertIn(f'border-radius: {design.px(design.RADIUS_ISLAND)}px', css, name)
 
 
 if __name__ == '__main__':

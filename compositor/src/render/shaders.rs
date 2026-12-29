@@ -682,6 +682,29 @@ pub(super) const CORNER_CLIP_UNIFORMS: &[UniformName<'static>] = &[
     },
 ];
 
+const WINDOW_FX_SRC: &str = include_str!("../shaders/window_fx.glsl");
+
+const WINDOW_FX_UNIFORMS: &[UniformName<'static>] = &[
+    UniformName {
+        name: Cow::Borrowed("u_progress"),
+        type_: UniformType::_1f,
+    },
+    UniformName {
+        name: Cow::Borrowed("u_style"),
+        type_: UniformType::_1f,
+    },
+];
+
+pub fn compile_window_fx_shader(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
+    match renderer.compile_custom_texture_shader(WINDOW_FX_SRC, WINDOW_FX_UNIFORMS) {
+        Ok(shader) => Some(shader),
+        Err(e) => {
+            tracing::error!("Failed to compile window animation shader: {e}");
+            None
+        }
+    }
+}
+
 pub fn compile_corner_clip_shader(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
     match renderer.compile_custom_texture_shader(CORNER_CLIP_SRC, CORNER_CLIP_UNIFORMS) {
         Ok(shader) => Some(shader),

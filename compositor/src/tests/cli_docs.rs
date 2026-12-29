@@ -113,6 +113,17 @@ const EXAMPLES: &[(&str, &[&str])] = &[
         "asciiwm msg debug-counters",
         &["asciiwm msg debug-counters"],
     ),
+    ("asciiwm msg layers", &["asciiwm msg layers"]),
+    (
+        "asciiwm msg keyboard-layouts",
+        &["asciiwm msg keyboard-layouts"],
+    ),
+    ("asciiwm msg pick-window", &["asciiwm msg pick-window"]),
+    ("asciiwm msg pick-color", &["asciiwm msg pick-color"]),
+    (
+        "asciiwm msg validate",
+        &["asciiwm msg validate", "asciiwm msg validate ~/dev.toml"],
+    ),
 ];
 
 #[test]

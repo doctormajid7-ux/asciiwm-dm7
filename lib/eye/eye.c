@@ -143,7 +143,7 @@ int main(int argc, char **argv) {
     if (!choose(argv[1]))
         return 2;
     if (mode != EYE) {
-        int priority = nice(5);
+        int priority = nice(10);
         (void)priority;
     }
     trace = getenv("EYE_STATS") != NULL;

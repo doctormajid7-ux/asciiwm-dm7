@@ -1,9 +1,9 @@
 #!/usr/bin/python3
 """Shared GTK4 card for the AsciiWm canvas widgets.
 
-One visual language: dark navy card, teal brand line, rounded 18px corners,
-Google Sans Flex where available. Every widget is an undecorated toplevel so
-asciiwm can treat it as a canvas object.
+One visual language: Ferron x dotmatrix. Dark glass card, red LED brand line,
+Doto display numbers, Geist body text. Every widget is an undecorated toplevel
+so asciiwm can treat it as a canvas object.
 """
 import os
 import sys
@@ -19,76 +19,29 @@ from gi.repository import Gtk, Gdk, GLib, Pango  # noqa: E402
 
 import awmlib as dl  # noqa: E402
 import chars  # noqa: E402
+import design  # noqa: E402
 import lang  # noqa: E402
+
+design.apply_palette(dl.shell_palette(), dl.theme_accent() or design.LED)
 
 ASCII = dl.cards_ascii()
 
-BG = '#141b2a'
-BORDER = '#35435a'
-TEXT = '#edf2ff'
-MUTED = '#93a2bd'
-TEAL = '#86e0d1'
-TEAL_DARK = '#0c3136'
-ORANGE = '#ffc27a'
-RED = '#ff8fa3'
-BLUE = '#8fb8ff'
+BG = design.SURFACE
+BORDER = design.BORDER
+TEXT = design.TEXT
+MUTED = design.MUTED
+TEAL = design.LED
+TEAL_DARK = design.LED_DEEP
+ORANGE = design.WARN
+RED = design.LED
+BLUE = '#e7e3d8'
 
-CSS = """
-window { background: transparent; }
-.card { background: #141b2a; border: 1px solid #35435a; border-radius: 18px; }
-.head { padding: 14px 14px 0 18px; }
-.brand { color: #86e0d1; letter-spacing: 2.4px; font-size: 9px; font-weight: 750; }
-.title { color: #edf2ff; font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
-.close { background: transparent; color: #93a2bd; border-radius: 9px;
-         min-width: 25px; min-height: 25px; padding: 0; font-size: 15px; }
-.close:hover { background: #263449; color: #ffffff; }
-.body { padding: 8px 18px 16px; }
-.tiny { font-size: 9px; letter-spacing: 1.2px; color: #8fa0bb; font-weight: 700; }
-.small { font-size: 11px; color: #93a2bd; }
-.dim { color: #93a2bd; }
-.mono { font-family: 'Noto Sans Mono', monospace; }
-.big { font-size: 46px; font-weight: 700; letter-spacing: -1.5px; color: #edf2ff; }
-.mid { font-size: 26px; font-weight: 700; letter-spacing: -.6px; color: #edf2ff; }
-.pill { border-radius: 99px; padding: 1px 8px; font-size: 9px; font-weight: 750; letter-spacing: .7px; }
-.pill.open { background: rgba(134,224,209,.16); color: #9ff0e2; }
-.pill.closed { background: rgba(147,162,189,.14); color: #8b9ab5; }
-.pill.warn { background: rgba(255,194,122,.16); color: #ffc27a; }
-button { background: #1f2c3e; color: #e8eeff; border: 0; border-radius: 10px;
-         min-height: 28px; padding: 1px 12px; font-weight: 600; font-size: 12px; }
-button:hover { background: #2f4058; }
-button.primary { background: #95e5d7; color: #0c3136; }
-button.primary:hover { background: #b4f4e8; }
-button.primary label { color: #0c3136; }
-button.ghost { background: transparent; color: #93a2bd; min-width: 26px; padding: 1px 6px; }
-button.ghost:hover { background: #263449; color: #ffffff; }
-switch { background: #35435a; border: 0; border-radius: 12px; min-height: 20px; min-width: 36px; }
-switch:checked { background: #86e0d1; }
-switch slider { background: #edf2ff; border: 0; box-shadow: none; border-radius: 10px;
-                min-width: 14px; min-height: 14px; margin: 3px; }
-switch:checked slider { background: #0c3136; }
-levelbar block { border: 0; min-height: 5px; border-radius: 3px; }
-levelbar block.empty { background: #35435a; }
-levelbar block.filled { background: #86e0d1; }
-button.primary levelbar block.filled { background: #0c3136; }
-button.primary levelbar block.empty { background: #6cb9ad; }
-label.warn { color: #ffc27a; }
-passwordentry { background: #0f1624; color: #e9eeff; border: 1px solid #2c384d; border-radius: 10px; padding: 5px 9px; }
-button.swatch { padding: 0; background: transparent; }
-button.swatch:hover { background: #ffffff; }
-entry { background: #0f1624; color: #e9eeff; border: 1px solid #2c384d;
-        border-radius: 10px; padding: 5px 9px; }
-entry:focus { border-color: #3f6f68; }
-textview { background: #0f1624; color: #e9eeff; }
-textview text { background: #0f1624; color: #e9eeff; }
-separator { background: #2c384d; }
-progressbar trough { background: #0f1624; border-radius: 99px; min-height: 5px; }
-progressbar progress { background: #86e0d1; border-radius: 99px; min-height: 5px; }
-list { background: transparent; }
-listbox { background: transparent; }
-row { background: transparent; }
-row:selected { background: #22314a; }
-label { color: #edf2ff; }
-"""
+
+def card_css(scale=1.0):
+    return design.card_css(scale)
+
+
+CSS = card_css(1.0)
 
 _provider = None
 
@@ -96,8 +49,9 @@ _provider = None
 def _init_css():
     global _provider
     if _provider is None:
+        design.apply_palette(dl.shell_palette(), dl.theme_accent() or design.LED)
         _provider = Gtk.CssProvider()
-        _provider.load_from_string(CSS + (chars.CARD if ASCII else ''))
+        _provider.load_from_string(card_css(dl.ui_scale()) + (chars.CARD if ASCII else ''))
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), _provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
@@ -127,8 +81,12 @@ class Card:
         self.card.append(self.head)
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         left.set_hexpand(True)
+        left.set_cursor(Gdk.Cursor.new_from_name('grab'))
         left.append(Gtk.Label(label=brand, xalign=0, css_classes=['brand']))
         left.append(Gtk.Label(label=title, xalign=0, css_classes=['title']))
+        drag = Gtk.GestureClick(button=1)
+        drag.connect('pressed', self._begin_move)
+        left.add_controller(drag)
         self.head.append(left)
         self.actions = Gtk.Box(spacing=4, valign=Gtk.Align.START)
         self.head.append(self.actions)
@@ -145,6 +103,13 @@ class Card:
             key.connect('key-pressed', self._escape)
             self.win.add_controller(key)
 
+    def _begin_move(self, gesture, _n, x, y):
+        surf = self.win.get_surface()
+        dev = gesture.get_current_event_device()
+        ev = gesture.get_current_event()
+        if surf and isinstance(surf, Gdk.Toplevel) and dev and ev:
+            surf.begin_move(dev, 1, x, y, ev.get_time())
+
     def _escape(self, _c, keyval, _code, _state):
         if keyval == Gdk.KEY_Escape:
             self.win.close()
@@ -152,9 +117,20 @@ class Card:
         return False
 
     def _quit(self):
+        self.remember_position()
         if self._loop:
             self._loop.quit()
         return False
+
+    def remember_position(self):
+        """Keep this widget's canvas place for the next open."""
+        try:
+            own = dl.widget_running(self.name, dl.state() or {})
+            pos = own.get('position') if own else None
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                dl.remember_widget_position(self.name, pos[0], pos[1])
+        except Exception:
+            pass
 
     def present(self, loop=None):
         self._loop = loop

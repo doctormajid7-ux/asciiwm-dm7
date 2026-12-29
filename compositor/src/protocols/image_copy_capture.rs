@@ -254,6 +254,10 @@ impl ImageCopyCaptureState {
             .map(|(_, session)| session)
     }
 
+    pub fn session_count(&self) -> usize {
+        self.sessions.len()
+    }
+
     pub fn has_parked_toplevel_frame(&self, surface: &WlSurface) -> bool {
         self.sessions.iter().any(|(_, session)| {
             !session.stopped

@@ -77,6 +77,14 @@ pub enum Request {
         scale: f64,
         path: String,
     },
+    Layers,
+    KeyboardLayouts,
+    PickWindow,
+    PickColor,
+    Validate {
+        #[serde(default)]
+        path: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -141,6 +149,11 @@ pub enum Response {
         x: f64,
         y: f64,
     },
+    Layers(Vec<LayerInfo>),
+    KeyboardLayouts(KeyboardLayoutsInfo),
+    PickedWindow(PickedWindowInfo),
+    Color(ColorInfo),
+    Validation(ValidationInfo),
     Ok,
 }
 
@@ -244,6 +257,65 @@ pub struct OutputInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     State(StateInfo),
+    ConfigLoaded {
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    OverviewState {
+        active: bool,
+    },
+    Casts(CastsInfo),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerInfo {
+    pub namespace: String,
+    pub output: String,
+    pub layer: String,
+    pub keyboard: String,
+    pub position: [i32; 2],
+    pub size: [i32; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardLayoutsInfo {
+    pub active: usize,
+    pub layouts: Vec<KeyboardLayoutInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardLayoutInfo {
+    pub index: usize,
+    pub code: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickedWindowInfo {
+    pub id: u64,
+    pub app_id: Option<String>,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorInfo {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationInfo {
+    pub path: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CastsInfo {
+    pub screencopy_frames: usize,
+    pub image_copy_sessions: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -269,6 +341,10 @@ pub struct WindowInfo {
     pub mode: WindowMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    #[serde(default)]
+    pub is_minimized: bool,
+    #[serde(default)]
+    pub is_urgent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -479,6 +555,14 @@ mod tests {
                 scale: 1.0,
                 path: "/tmp/region.png".into(),
             },
+            Request::Layers,
+            Request::KeyboardLayouts,
+            Request::PickWindow,
+            Request::PickColor,
+            Request::Validate { path: None },
+            Request::Validate {
+                path: Some("/tmp/config.toml".into()),
+            },
         ] {
             roundtrip(&r);
         }
@@ -570,6 +654,8 @@ mod tests {
                 suspended: false,
                 mode: WindowMode::Normal,
                 pid: Some(4242),
+                is_minimized: false,
+                is_urgent: false,
             }],
             fullscreen: vec![OutputFullscreen {
                 id: 2,
@@ -684,6 +770,44 @@ mod tests {
             Ok(Response::Bookmarks(
                 [("home".to_string(), [0.0, 0.0])].into_iter().collect(),
             )),
+            Ok(Response::Layers(vec![LayerInfo {
+                namespace: "waybar".into(),
+                output: "DP-1".into(),
+                layer: "top".into(),
+                keyboard: "none".into(),
+                position: [0, 0],
+                size: [1920, 32],
+            }])),
+            Ok(Response::KeyboardLayouts(KeyboardLayoutsInfo {
+                active: 1,
+                layouts: vec![
+                    KeyboardLayoutInfo {
+                        index: 0,
+                        code: "us".into(),
+                        name: "English (US)".into(),
+                    },
+                    KeyboardLayoutInfo {
+                        index: 1,
+                        code: "fr".into(),
+                        name: "French".into(),
+                    },
+                ],
+            })),
+            Ok(Response::PickedWindow(PickedWindowInfo {
+                id: 5,
+                app_id: Some("foot".into()),
+                title: "~".into(),
+            })),
+            Ok(Response::Color(ColorInfo {
+                r: 87,
+                g: 82,
+                b: 121,
+                hex: "#575279".into(),
+            })),
+            Ok(Response::Validation(ValidationInfo {
+                path: "/tmp/config.toml".into(),
+                warnings: vec!["config: unknown key".into()],
+            })),
             Ok(Response::Ok),
             Err("no focused window".into()),
         ];
@@ -697,6 +821,39 @@ mod tests {
     #[test]
     fn event_roundtrip() {
         roundtrip(&Event::State(sample_state()));
+        roundtrip(&Event::ConfigLoaded {
+            ok: true,
+            error: None,
+        });
+        roundtrip(&Event::ConfigLoaded {
+            ok: false,
+            error: Some("config error: bad".into()),
+        });
+        roundtrip(&Event::OverviewState { active: true });
+        roundtrip(&Event::Casts(CastsInfo {
+            screencopy_frames: 1,
+            image_copy_sessions: 2,
+        }));
+    }
+
+    #[test]
+    fn window_flags_wire_contract() {
+        let mut state = sample_state();
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["windows"][0]["is_minimized"], false);
+        assert_eq!(json["windows"][0]["is_urgent"], false);
+        state.windows[0].is_minimized = true;
+        state.windows[0].is_urgent = true;
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["windows"][0]["is_minimized"], true);
+        assert_eq!(json["windows"][0]["is_urgent"], true);
+        let older: WindowInfo = serde_json::from_str(
+            r#"{"id":1,"app_id":"foot","title":"~","position":[0,0],"size":[1,1],
+                "is_focused":false,"is_widget":false}"#,
+        )
+        .unwrap();
+        assert!(!older.is_minimized);
+        assert!(!older.is_urgent);
     }
 
     #[test]

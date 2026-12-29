@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 from kit import Card, GLib, Gtk, Poll, clipped, label, row, dl, scrolling, empty
 import lang
+from dotmatrix import DotBar
 from gadgets import adjust, streams
 
 card = Card('mixer', 'AWM   /   AUDIO', 'App mixer', dl.WIDGET_SIZES['mixer'], close_escape=True)
@@ -25,7 +26,7 @@ def draw(data, ok):
             volume = label('', 'mono')
             line.append(volume)
             items.append(line)
-            bar = Gtk.ProgressBar()
+            bar = DotBar(0.0, height=8)
             items.append(bar)
             line = row(5)
             line.set_homogeneous(True)
@@ -41,7 +42,8 @@ def draw(data, ok):
     for key, (level, muted) in values.items():
         volume, bar, mute = controls[key]
         volume.set_text(('Muted  ' if muted else '')+f'{level}%')
-        bar.set_fraction(min(1, level/100))
+        bar.set_value(level/100)
+        bar.set_warn(muted)
         mute.set_label('Unmute' if muted else 'Mute')
     if ok is False:
         status.set_text('Stream changed or control unavailable')

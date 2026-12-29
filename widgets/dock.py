@@ -53,6 +53,7 @@ os.environ.setdefault('GSK_RENDERER', 'cairo')
 sys.path[:0] = [str(ROOT), str(ROOT / 'widgets')]
 import awmlib as dl  # noqa: E402
 import bar_skin as skin  # noqa: E402
+import design  # noqa: E402
 import lang  # noqa: E402
 
 MARGIN = 8
@@ -62,12 +63,15 @@ APPS = (('terminal', 'TERMINAL', 'Terminal', 'alt+return'), ('folder', 'FILES', 
         ('description', 'EDITOR', 'Text editor', 'alt+m'))
 TOOLS = (('screenshot_region', 'SNIP', 'Screenshot · drag an area, right-click for the whole view', 'snip'),
          ('widgets', 'WIDGETS', 'All widgets · open or hide one', 'widgets'),
-         ('apps', 'LAUNCH', 'Apps · click again to close', 'alt+d'))
+         ('apps', 'LAUNCH', 'Apps · open the app menu', 'alt+d'))
 
 
 class Dock:
     def __init__(self):
-        self.accent, self.colors, self.menus = dl.STILL_ACCENT, dl.shell_palette(), {}
+        self.accent, self.colors, self.menus = dl.theme_accent() or design.LED, dl.shell_palette(), {}
+        self.dot_bright = dl.dot_brightness()
+        self.theme_style = dl.theme_style()
+        design.apply_palette(self.colors, self.accent, self.theme_style)
         win = self.win = Gtk.Window(title='AsciiWm Dock', decorated=False, resizable=False)
         win.connect('close-request', lambda *_: sys.exit(0))
         LS.init_for_window(win)
@@ -132,14 +136,10 @@ class Dock:
         elif token == 'snip':
             self.start(str(ROOT / 'asciiwm'), 'msg', 'action', 'exec', AWM, 'snip')
         elif token in ('widgets', 'alt+d'):
-            old = self.menus.pop(token, None)
+            old = self.menus.get(token)
             if old and old.poll() is None:
-                try:
-                    os.killpg(old.pid, signal.SIGTERM)
-                except OSError:
-                    pass
-            else:
-                self.menus[token] = self.start(*((AWMW, 'pick') if token == 'widgets' else (LAUNCH, token)))
+                return
+            self.menus[token] = self.start(*((AWMW, 'pick') if token == 'widgets' else (LAUNCH, token)))
         else:
             self.start(LAUNCH, token)
 
@@ -156,13 +156,17 @@ class Dock:
         self.margin = max(MARGIN, dl.bar_room()[3] if dl.bar_side() == 'bottom' else 0)
         LS.set_margin(self.win, LS.Edge.BOTTOM, self.margin)
         self.ascii = bool(self.skin) and dl.bar_ascii()
+        self.dock_scale = dl.dock_scale()
         if self.skin:
             self.skin.switch(self.ascii)
         self.restyle()
 
     def restyle(self):
         c = self.colors
-        self.style.load_from_string(skin.css(c, self.accent) + (skin.ascii_css(c, self.accent) if self.ascii else ''))
+        design.apply_palette(c, self.accent, self.theme_style)
+        self.dot_bright = dl.dot_brightness()
+        scale = getattr(self, 'dock_scale', 1.0)
+        self.style.load_from_string(skin.css(c, self.accent, scale) + (skin.ascii_css(c, self.accent, scale) if self.ascii else ''))
         if self.skin:
             self.skin.colours(self.accent, c['text'], c['dim'], c['line'], c['bg'], c['raised'])
             self.skin.touch()
@@ -174,9 +178,10 @@ class Dock:
             GLib.idle_add(self.look, skin.ask(SOCK, 'State'), dl.shell_palette())
 
     def look(self, st, colors):
-        accent = next((SCENES[n] for n in st.get('layers', []) if n in SCENES), dl.STILL_ACCENT) if st else self.accent
-        if (accent, colors) != (self.accent, self.colors):
-            self.accent, self.colors = accent, colors
+        accent = dl.theme_accent() or design.LED
+        style = dl.theme_style()
+        if (accent, colors, dl.dot_brightness(), style) != (self.accent, self.colors, self.dot_bright, self.theme_style):
+            self.accent, self.colors, self.theme_style = accent, colors, style
             self.restyle()
         return False
 

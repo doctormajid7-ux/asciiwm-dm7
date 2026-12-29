@@ -10,13 +10,15 @@ use smithay::wayland::shell::wlr_layer::Layer as WlrLayer;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-use super::{AsciiWm, FocusTarget, output_state};
+use super::{AsciiWm, FocusTarget, StageWindow, output_state};
 use crate::input::actions::ZoomStepKind;
 use crate::input::constraint::{ConstraintKind, deactivate_constraint, find_constraint};
 
 pub(crate) const MOMENTUM_LAUNCH_DELAY: Duration = Duration::from_millis(50);
 
 const EDGE_PAN_PX_PER_SEC_PER_UNIT: f64 = 180.0;
+
+const CENTER_SNAP_RADIUS: f64 = 96.0;
 
 const FLIGHT_EASE_IN: Duration = Duration::from_millis(160);
 const FLIGHT_FAR_ZOOM: f64 = 1.5;
@@ -29,6 +31,7 @@ impl AsciiWm {
             os.camera_target = None;
             os.zoom_target = None;
             os.zoom_animation_anchor = None;
+            os.center_snap_pending = false;
             os.momentum.stop();
         }
         self.disarm_momentum_launch_on(&output.name());
@@ -347,6 +350,9 @@ impl AsciiWm {
             let moved = os.camera - before;
             os.momentum
                 .accumulate(if bounded { moved } else { delta }, time_ms);
+            if moved.x != 0.0 || moved.y != 0.0 {
+                os.center_snap_pending = true;
+            }
             moved
         };
         self.update_output_from_camera();
@@ -461,6 +467,7 @@ impl AsciiWm {
             let flight_dt = self.flight_dt(output, dt);
             self.tick_zoom_animation_on(output, is_active, flight_dt);
             self.tick_camera_animation_on(output, is_active, flight_dt);
+            self.try_magnetic_center_on(output);
 
             if view_of(output) != view_before {
                 self.redraws_needed.insert(output.clone());
@@ -468,6 +475,82 @@ impl AsciiWm {
         }
 
         self.update_output_from_camera();
+    }
+
+    fn try_magnetic_center_on(&mut self, output: &Output) {
+        let ready = {
+            let os = output_state(output);
+            os.center_snap_pending
+                && !os.panning
+                && !os.momentum.coasting
+                && os.momentum.velocity == Point::from((0.0, 0.0))
+                && os.camera_target.is_none()
+                && os.zoom_target.is_none()
+                && os.overview_return.is_none()
+                && !os.touch_hand_on
+        };
+        if !ready {
+            return;
+        }
+        if self
+            .momentum_deadline
+            .as_ref()
+            .is_some_and(|(_, name)| *name == output.name())
+        {
+            return;
+        }
+        output_state(output).center_snap_pending = false;
+        if !self.config.center_snap || self.is_output_fullscreen(output) {
+            return;
+        }
+        let Some(target) = self.magnetic_center_target_on(output) else {
+            return;
+        };
+        let (camera, zoom) = {
+            let os = output_state(output);
+            (os.camera, os.zoom)
+        };
+        let target = self.hand_camera_on(output, (camera, zoom), target, zoom);
+        let (dx, dy) = ((target.x - camera.x) * zoom, (target.y - camera.y) * zoom);
+        if dx * dx + dy * dy < 0.25 {
+            return;
+        }
+        output_state(output).camera_target = Some(target);
+    }
+
+    fn magnetic_center_target_on(&self, output: &Output) -> Option<Point<f64, Logical>> {
+        let (camera, zoom) = {
+            let os = output_state(output);
+            (os.camera, os.zoom)
+        };
+        let windows: Vec<StageWindow> = self.stage.windows().cloned().collect();
+        let mut best: Option<(f64, Point<f64, Logical>)> = None;
+        for window in &windows {
+            if !self.is_canvas_window(window) || self.stage.position_of(window).is_none() {
+                continue;
+            }
+            let center = self.nav_center(window);
+            let align = self.align_point_on(
+                output,
+                self.element_chrome(window),
+                window.geometry().size,
+                zoom,
+            );
+            let dx = (center.x - camera.x) * zoom - align.x;
+            let dy = (center.y - camera.y) * zoom - align.y;
+            if dx.abs() > CENTER_SNAP_RADIUS || dy.abs() > CENTER_SNAP_RADIUS {
+                continue;
+            }
+            let distance = dx * dx + dy * dy;
+            if best.is_none_or(|(nearest, _)| distance < nearest) {
+                let target = Point::from((
+                    center.x - align.x / zoom,
+                    center.y - align.y / zoom,
+                ));
+                best = Some((distance, target));
+            }
+        }
+        best.map(|(_, target)| target)
     }
 
     fn tick_scroll_momentum_on(&mut self, output: &Output, is_active: bool, dt: Duration) {

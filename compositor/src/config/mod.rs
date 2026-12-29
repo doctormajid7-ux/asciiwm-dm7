@@ -236,6 +236,7 @@ pub struct Config {
     pub camera_speed: f64,
     pub auto_navigate_on_close: bool,
     pub auto_navigate_on_click: bool,
+    pub center_snap: bool,
     pub cycle_hold: Modifiers,
     pub zoom_step: f64,
     pub zoom_touch_speed: f64,
@@ -1160,7 +1161,7 @@ impl Config {
                 &mut errors,
             ),
             repeat_delay: non_negative(
-                raw.input.keyboard.repeat_delay.unwrap_or(200),
+                raw.input.keyboard.repeat_delay.unwrap_or(600),
                 "input.keyboard.repeat_delay",
                 &mut errors,
             ),
@@ -1198,6 +1199,7 @@ impl Config {
             camera_speed,
             auto_navigate_on_close: raw.navigation.auto_navigate_on_close.unwrap_or(true),
             auto_navigate_on_click: raw.navigation.auto_navigate_on_click.unwrap_or(false),
+            center_snap: raw.navigation.center_snap.unwrap_or(true),
             cycle_hold,
             zoom_step: positive_or_default(raw.zoom.step, "zoom.step", 1.1, &mut errors),
             zoom_touch_speed: finite_non_negative(

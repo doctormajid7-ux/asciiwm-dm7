@@ -15,9 +15,11 @@ import gi
 gi.require_version('Gtk', '4.0')
 from gi.repository import GLib, Gtk  # noqa: E402
 
+import design  # noqa: E402
+
 ISLAND, QUIET, BUTTON, GAUGE, BOX, FRAME, CLOCK, PANEL, SLIDER, SWITCH, WORD, RULE, CHECK, RING, DATE, LYRICS = range(16)
 LIT, FLAT, OFF, PICTURE, HELD = 1, 2, 4, 8, 16  # flags of a panel's BUTTON
-WARN = '#ff838b'
+WARN = design.WARN
 FRAME_TIME = 1 / 62
 REST, MOVING = .034, .012
 
@@ -51,53 +53,88 @@ def load(path):
     return lib
 
 
-def css(p, accent):
+def css(p, accent, scale=1.0):
+    """Ferron x dotmatrix bar: compact dark glass islands with red LED states, skinned per style family."""
+    px = design.px
+    ink, text, muted, dim = design.SURFACE, design.TEXT, design.MUTED, design.DIM
+    accent = accent or design.LED
+    island_alpha = 1.0 if design.STYLE in ('paper', 'phosphor', 'brutal') else .93
+    tip_radius = px(min(8, design.RADIUS_FIELD, design.RADIUS_ITEM), scale)
+    swatch_radius = px(min(6, design.RADIUS_ITEM), scale)
+    clock_size = 20 if design.STYLE in ('paper', 'slate') else 21
     return f"""
 window {{ background: transparent; }}
-.island {{ background: alpha({p['bg']}, .90); border: 1px solid alpha({p['line']}, .75);
-          border-radius: 21px; padding: 3px 6px; min-height: 34px; }}
-.island label {{ color: {p['text']}; font-family: 'Google Sans Flex','Inter','Noto Sans',sans-serif; }}
-.island .sub {{ color: {p['dim']}; font-size: 10px; }}
-.island .main {{ font-size: 12px; font-weight: 600; }}
-.island .clock {{ font-size: 15px; font-weight: 700; font-feature-settings: 'tnum'; }}
-.island .glyph {{ font-family: 'Material Symbols Rounded'; font-size: 14px; }}
-.island .word {{ font-size: 7px; font-weight: 800; }}
-.island .num {{ font-size: 9px; font-weight: 700; font-feature-settings: 'tnum'; }}
-.island button {{ background: transparent; border: 0; box-shadow: none; outline: none;
-                 border-radius: 16px; padding: 0 5px; min-height: 32px; min-width: 22px;
-                 transition: background 120ms cubic-bezier(.2,.75,.25,1); }}
-.island button:hover {{ background: alpha({p['text']}, .10); }}
-.island button:active {{ background: alpha({p['text']}, .18); }}
-.island button.lit {{ background: alpha({accent}, .26); }}
-.island button.hot {{ background: alpha({WARN}, .30); }}
+.island {{ background-color: {design.rgba(ink, island_alpha)}; {design.SCANLINE}border: {px(design.ISLAND_BORDER, scale)}px solid {design.rgba(muted, .22)};
+          border-radius: {px(design.RADIUS_ISLAND, scale)}px; padding: {px(3, scale)}px {px(8, scale)}px;
+          min-height: {px(design.BAR_ISLAND_MIN, scale)}px;
+          box-shadow: {design.SHADOW_ISLAND}; }}
+.island label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(12, scale)}px; }}
+.island .sub {{ color: {muted}; font-size: {px(10, scale)}px; }}
+.island .main {{ font-size: {px(13, scale)}px; font-weight: 600; }}
+.island .clock {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(clock_size, scale)}px;
+                 font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: .3px; }}
+.island .clock-date {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(12, scale)}px;
+                       font-weight: {design.TITLE_WEIGHT}; letter-spacing: .2px; }}
+.island .glyph {{ font-family: {design.FONT_ICON}; font-size: {px(18, scale)}px; }}
+.island .word {{ font-family: {design.FONT_UI}; font-size: {px(10, scale)}px; font-weight: {design.BRAND_WEIGHT}; letter-spacing: .7px; }}
+.island .num {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(12, scale)}px; font-weight: {design.DISPLAY_WEIGHT}; }}
+.island .weather {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(14, scale)}px;
+                    font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: .2px; }}
+.island .ring-word {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(8.5, scale)}px;
+                      font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: -.1px; }}
+.island .ring-pct {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(8, scale)}px;
+                     font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: -.2px; }}
+.island button {{ background: transparent; color: {text}; border: {px(design.BUTTON_BORDER, scale)}px solid transparent;
+                 box-shadow: none; outline: none; border-radius: {px(design.RADIUS_ITEM, scale)}px;
+                 padding: 0 {px(6, scale)}px; min-height: {px(28, scale)}px; min-width: {px(28, scale)}px;
+                 transition: background 120ms ease-out, border-color 120ms ease-out; }}
+.island button:hover {{ background: {design.rgba(text, .08)}; border-color: {design.rgba(text, .10)}; }}
+.island button:active {{ background: {design.rgba(text, .15)}; }}
+.island button.lit {{ background: {design.rgba(accent, .17)}; border-color: {design.rgba(accent, .42)}; }}
+.island button.lit label {{ color: {design.LED_SOFT}; }}
+.island button.hot {{ background: {design.rgba(WARN, .18)}; border-color: {design.rgba(WARN, .45)}; }}
 .island button.hot label {{ color: {WARN}; }}
-.island button.tool {{ padding: 0 4px; }}
-.island button.tool .glyph {{ font-size: 18px; }}
-.island button.app.focused {{ background: alpha({accent}, .22); }}
-.dash {{ background: {p['dim']}; border-radius: 2px; min-height: 3px; min-width: 4px;
-        transition: min-width 170ms cubic-bezier(.2,.82,.29,1), background 120ms ease-out; }}
-.focused .dash {{ background: {accent}; min-width: 16px; }}
-.asleep image {{ opacity: .38; }}
-.asleep .dash {{ background: alpha({p['dim']}, .35); }}
-.swatch {{ background: {accent}; border-radius: 99px; min-width: 12px; min-height: 12px; }}
+.island button.tool {{ padding: 0 {px(5, scale)}px; }}
+.island button.tool .glyph {{ font-size: {px(19, scale)}px; }}
+.island button.app {{ padding: 0 {px(6, scale)}px; }}
+.island button.app.focused {{ background: {design.rgba(accent, .15)}; border-color: {design.rgba(accent, .40)}; }}
+.dash {{ background: {design.rgba(text, .32)}; border-radius: {px(design.RADIUS_PILL, scale)}px; min-height: {px(4, scale)}px; min-width: {px(4, scale)}px;
+        transition: min-width 170ms cubic-bezier(.2,.82,.29,1), min-height 170ms ease-out, background 120ms ease-out; }}
+.focused .dash {{ background: {accent}; border-radius: {px(design.RADIUS_PILL, scale)}px; min-width: {px(6, scale)}px; min-height: {px(6, scale)}px; }}
+.asleep image, .asleep .word, .asleep .dash {{ opacity: .38; }}
+.island .count {{ background: {accent}; color: {design.SURFACE}; border-radius: {px(design.RADIUS_PILL, scale)}px;
+                 font-family: {design.FONT_DOT}; min-width: {px(12, scale)}px; min-height: {px(12, scale)}px;
+                 padding: 0 {px(3, scale)}px; font-size: {px(9, scale)}px; font-weight: {design.DISPLAY_WEIGHT}; }}
+.island .mark {{ color: {dim}; }}
+.island .focused .mark {{ color: {accent}; }}
+.swatch {{ background: {accent}; border: {px(design.BUTTON_BORDER, scale)}px solid {design.rgba(text, .35)}; border-radius: {swatch_radius}px;
+           min-width: {px(14, scale)}px; min-height: {px(12, scale)}px; }}
+.tool-icon {{ color: {text}; }}
+.power-icon {{ color: {text}; }}
+tooltip, tooltip.background {{ background: {design.SURFACE_2}; border: {px(design.BUTTON_BORDER, scale)}px solid {design.BORDER};
+                              border-radius: {tip_radius}px; padding: 4px 8px; }}
+tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; }}
 """
 
 
-def ascii_css(p, accent):
+def ascii_css(p, accent, scale=1.0):
     """On top of css(): the characters behind the words replace every surface."""
+    px = lambda n: max(1, round(n * scale))  # noqa: E731
     return f"""
-.island {{ background: transparent; border-color: transparent; }}
-.island label {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; }}
-.island .main {{ font-size: 11px; font-weight: 700; }}
-.island .word {{ font-size: 9px; font-weight: 700; }}
-.island .sub {{ font-size: 9px; }}
-.island .num {{ font-size: 8px; }}
-.island .glyph {{ font-family: 'Material Symbols Rounded'; }}
-.island button {{ border-radius: 4px; }}
+.island {{ background: transparent; border-color: transparent; box-shadow: none; }}
+.island label {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: {px(13)}px; }}
+.island .clock-date, .island .weather, .island .ring-word, .island .ring-pct {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; }}
+.island .main {{ font-size: {px(13)}px; font-weight: 700; }}
+.island .word {{ font-size: {px(11)}px; font-weight: 700; }}
+.island .sub {{ font-size: {px(12)}px; }}
+.island .num {{ font-size: {px(11)}px; }}
+.island .glyph {{ font-family: 'Material Symbols Rounded'; font-size: {px(18)}px; }}
+.island button {{ border: 0; border-radius: 4px; }}
 .island button:hover {{ background: transparent; }}
 .island button:hover label {{ color: mix({accent}, white, .35); }}
 .island button.lit, .island button.app.focused {{ background: alpha({accent}, .16); }}
 .island button.lit label {{ color: {accent}; }}
+.island .count {{ background: transparent; color: {accent}; padding: 0 {px(2)}px; min-width: 0; min-height: 0; font-size: {px(10)}px; }}
 """
 
 

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Point, Size};
 use smithay::wayland::seat::WaylandFocus;
 use std::collections::HashMap;
@@ -153,6 +154,7 @@ impl AsciiWm {
                 let chrome = self.element_chrome(window);
                 let (rx, ry) = asciiwm::canvas::content_to_rule(loc, s.size.get(), chrome);
                 let size = chrome.frame_size(s.size.get());
+                let minimized = self.off_screen(loc, s.size.get());
                 windows.push(WindowInfo {
                     id: self
                         .stage
@@ -168,6 +170,8 @@ impl AsciiWm {
                     suspended: true,
                     mode: self.window_mode(window),
                     pid: None,
+                    is_minimized: minimized,
+                    is_urgent: false,
                 });
                 continue;
             }
@@ -185,6 +189,8 @@ impl AsciiWm {
             let chrome = self.element_chrome(window);
             let (rx, ry) = asciiwm::canvas::content_to_rule(loc, window.geometry().size, chrome);
             let size = chrome.frame_size(window.geometry().size);
+            let minimized = self.off_screen(loc, window.geometry().size);
+            let urgent = self.urgent_windows.contains(&surface.id());
             windows.push(WindowInfo {
                 id: self
                     .stage
@@ -200,6 +206,8 @@ impl AsciiWm {
                 suspended: false,
                 mode: self.window_mode(window),
                 pid: self.client_pid(&surface),
+                is_minimized: minimized,
+                is_urgent: urgent,
             });
         }
         if let Some(idx) = windows.iter().position(|w| w.is_focused) {
@@ -207,6 +215,18 @@ impl AsciiWm {
             windows.insert(0, w);
         }
         windows
+    }
+
+    /// True when no output shows any part of a window with this frame.
+    fn off_screen(&self, loc: asciiwm::canvas::CanvasLoc, size: Size<i32, Logical>) -> bool {
+        let frame = asciiwm::canvas::CanvasRect::new(loc, size).to_f64();
+        !self.space.outputs().any(|output| {
+            let view = crate::state::output_viewport_rect(output).to_f64();
+            frame.loc.x < view.loc.x + view.size.w
+                && view.loc.x < frame.loc.x + frame.size.w
+                && frame.loc.y < view.loc.y + view.size.h
+                && view.loc.y < frame.loc.y + frame.size.h
+        })
     }
 
     pub fn layer_inventory(&self) -> (Vec<String>, Vec<CanvasLayerInfo>) {
@@ -315,6 +335,7 @@ impl AsciiWm {
     }
 
     pub fn write_state_file_if_dirty(&mut self) {
+        crate::ipc::broadcast_casts_if_changed(self);
         let throttle_elapsed = self.state_file.last_write.elapsed() >= STATE_FILE_WRITE_INTERVAL;
         if !throttle_elapsed && self.ipc_subscribers.is_empty() {
             return;
@@ -680,6 +701,8 @@ mod tests {
             suspended: false,
             mode: WindowMode::Normal,
             pid: None,
+            is_minimized: false,
+            is_urgent: false,
         }
     }
 

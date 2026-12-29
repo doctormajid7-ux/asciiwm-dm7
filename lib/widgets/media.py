@@ -5,16 +5,19 @@ import shutil
 from kit import Card, GLib, Gtk, Pango, buttons, clipped, dl, label, row, task
 from gi.repository import Gio
 import lang
+import design
+from dotmatrix import LedIcon
 from desktop_data import playback
 from pulse_track import Tracker
 
 
-CSS = """
-.card label.verse, .card label.current {
-    font-family: 'Inter', 'Noto Sans', sans-serif; font-size: 14px;
-}
-.card label.current { font-size: 18px; font-weight: 700; color: #9ff0e2; }
-.card label.time { font-feature-settings: 'tnum'; font-size: 12px; }
+CSS = f"""
+.card label.verse, .card label.current {{
+    font-family: {design.FONT_UI}; font-size: 14px;
+}}
+.card label.current {{ font-size: 18px; font-weight: 700; color: {design.LED_SOFT}; }}
+.card label.time {{ font-feature-settings: 'tnum'; font-family: {design.FONT_DOT}; font-weight: 900;
+                   color: {design.dot_ink(design.MUTED)}; font-size: 13px; }}
 """
 
 
@@ -53,13 +56,14 @@ class NowPlaying:
         self.has_control = bool(shutil.which('playerctl'))
 
         # Keep the source name literal, even when it happens to be a translated word.
-        source = row()
+        source = row(8)
+        source.append(LedIcon('music', 14, design.LED_SOFT, glow=False))
         self.name = clipped('Looking for players…')
         self.switch = label('Switch player', 'dim')
         self.switch.set_visible(False)
         source.append(self.name)
         source.append(self.switch)
-        self.player = Gtk.Button(child=source, sensitive=False)
+        self.player = Gtk.Button(child=source, sensitive=False, css_classes=['row-item'])
         self.player.connect('clicked', self.choose)
         self.title, self.artist = clipped('Waiting for music', 'title'), clipped('', 'dim')
         self.bar = Gtk.ProgressBar()

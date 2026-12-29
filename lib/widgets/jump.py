@@ -61,24 +61,32 @@ def thumbnail(w, sock, longest=300):
     return None
 
 
-CSS = """
-window { background: transparent; }
-@keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
-.panel { animation: arrive 170ms cubic-bezier(.2,.8,.2,1); }
-.tile { animation: arrive 260ms cubic-bezier(.2,.8,.2,1) both; }
-.panel { background: #101724; border-radius: 22px; border: 1px solid #435167;
-         padding: 18px; color: #ecf3ff; font: 14px Sans; }
-.heading { font-weight: bold; font-size: 19px; }
-.dim { color: #adbed5; font-size: 12px; }
-button { background: #1c273a; color: #edf4ff; border-radius: 12px;
-         border: 1px solid #33445d; box-shadow: none; padding: 9px 12px; }
-button:hover { background: #283c52; border-color: #76dfd0; }
-button:focus { outline: none; }
-.key { color: #10202b; background: #91ebd6; border-radius: 6px;
-       padding: 3px 8px; font-weight: bold; }
-.name { font-weight: bold; }
-.current { color: #91ebd6; font-size: 12px; }
+def jump_css(scale=1.0):
+    px = lambda n: max(1, round(n * scale))  # noqa: E731
+    return f"""
+window {{ background: transparent; }}
+@keyframes arrive {{ from {{ opacity: 0; transform: translateY(10px) scale(.985); }} to {{ opacity: 1; transform: none; }} }}
+.panel {{ animation: arrive 170ms cubic-bezier(.2,.8,.2,1); }}
+.tile {{ animation: arrive 260ms cubic-bezier(.2,.8,.2,1) both; }}
+.panel {{ background: #101724; border-radius: 22px; border: 1px solid #435167;
+         padding: {px(18)}px; color: #ecf3ff; font: {px(14)}px Sans; }}
+.heading {{ font-weight: bold; font-size: {px(20)}px; }}
+.dim {{ color: #adbed5; font-size: {px(13)}px; }}
+button {{ background: #1c273a; color: #edf4ff; border-radius: 12px;
+         border: 1px solid #33445d; box-shadow: none; padding: {px(10)}px {px(13)}px; }}
+button:hover {{ background: #283c52; border-color: #76dfd0; }}
+button:focus {{ outline: none; }}
+.key {{ color: #10202b; background: #91ebd6; border-radius: 6px;
+       padding: {px(3)}px {px(9)}px; font-weight: bold; font-size: {px(13)}px; }}
+.name {{ font-weight: bold; font-size: {px(15)}px; }}
+.current {{ color: #91ebd6; font-size: {px(13)}px; font-weight: bold; }}
+.tile-close {{ background: #1c273a; color: #edf4ff; border-radius: 99px; min-width: {px(24)}px; min-height: {px(24)}px;
+               padding: 0; margin: {px(5)}px; font-weight: bold; border: 1px solid #33445d; font-size: {px(12)}px; }}
+.tile-close:hover {{ background: #c9485b; border-color: #e06579; color: #ffffff; }}
 """
+
+
+CSS = jump_css(1.0)
 
 
 def label(text, style, expand=False):
@@ -100,6 +108,7 @@ class Jump:
         self.chosen = None
         self.loop = GLib.MainLoop()
         width, height = dl.viewport(st)
+        self.width, self.height = width, height
         self.cols, rows = grid_size(width, height, mode == 'mission')
         self.limit = self.cols * rows
         self.pages = max(1, (len(self.items) + self.limit - 1) // self.limit)
@@ -117,14 +126,11 @@ class Jump:
         import chars
         fancy = dl.cards_ascii()
         self.lib = lib = chars.painter() if fancy else None
-        css.load_from_string(CSS + (chars.PANEL if fancy else ''))
+        css.load_from_string(jump_css(dl.ui_scale()) + (chars.PANEL if fancy else ''))
         Gtk.StyleContext.add_provider_for_display(self.win.get_display(), css, 810)
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         panel.add_css_class('panel')
-        if mode == 'mission':
-            panel.set_size_request(int(width - 32), int(height - 32))
-        else:
-            panel.set_size_request(int(min(width-32, max(455, self.cols*278))), -1)
+        self.panel = panel
         top = Gtk.Box(spacing=10)
         word = None
         if lib:
@@ -145,8 +151,7 @@ class Jump:
         top.append(close)
         panel.append(top)
         self.grid = Gtk.Grid(column_spacing=9, row_spacing=9, column_homogeneous=True, row_homogeneous=True)
-        if mode == 'mission':
-            self.grid.set_vexpand(True)
+        self.grid.set_halign(Gtk.Align.CENTER)
         panel.append(self.grid)
         self.hint = label('', 'dim', True)
         panel.append(self.hint)
@@ -196,6 +201,27 @@ class Jump:
                 self.select(KEYS.index(letter))
         return True
 
+    def tile_size(self, count):
+        """Thumbnail size that fits the number of windows and the screen; one window stays small."""
+        if self.mode == 'mission':
+            avail = (self.width - 90 - 9 * (self.cols - 1)) / self.cols
+            cap = 420 if count == 1 else 300 if count <= 4 else 220
+            width = max(150, min(cap, int(avail)))
+        else:
+            width = 300 if count == 1 else 210 if count <= 4 else 160
+        return width, round(width * 0.62)
+
+    def close_item(self, i):
+        """Close one window from its tile cross, then redraw what is left."""
+        if i >= len(self.visible):
+            return
+        win = self.visible[i]
+        self.items = [w for w in self.items if w.get('id') != win.get('id')]
+        self.pages = max(1, (len(self.items) + self.limit - 1) // self.limit)
+        self.page = min(self.page, self.pages - 1)
+        threading.Thread(target=lambda: dl.close_window(win), daemon=True).start()
+        self.draw()
+
     def draw(self):
         self.generation += 1
         start = self.page * self.limit
@@ -213,7 +239,10 @@ class Jump:
             self.hint.set_text('Letter or click to fit   ·   Tab to ' + ('hide' if self.previews else 'show') +
                                ' previews' + ('   ·   ← → pages' if self.pages > 1 else ''))
         if self.mode == 'mission':
-            self.cols = mission_cols(len(self.visible), self.most, *self.space)
+            self.cols = mission_cols(len(self.visible), self.most, self.width - 40, self.height - 120)
+        else:
+            self.cols = min(self.most, max(1, len(self.visible)))
+        tile_w, tile_h = self.tile_size(len(self.visible)) if self.previews else (0, 0)
         jobs = []
         for i, w in enumerate(self.visible):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -226,8 +255,7 @@ class Jump:
             if self.previews:
                 picture = self.picture() if self.lib else Gtk.Picture(can_shrink=True, alternative_text='Window preview')
                 frame = Gtk.Overlay()
-                frame.set_size_request(1, 88)
-                frame.set_vexpand(self.mode == 'mission')
+                frame.set_size_request(tile_w, tile_h)
                 frame.add_overlay(picture)
                 frame.set_clip_overlay(picture, True)
                 card.append(frame)
@@ -235,20 +263,25 @@ class Jump:
             card.append(label(lang.own(' '.join((w.get('title') or '').split())) or 'Untitled', 'dim', True))
             btn = Gtk.Button(child=card, css_classes=['tile', 'primary'] if self.lib and w.get('is_focused') else ['tile'])
             btn.connect('clicked', lambda _, n=i: self.select(n))
-            self.grid.attach(btn, i % self.cols, i // self.cols, 1, 1)
+            holder = Gtk.Overlay(child=btn)
+            close = Gtk.Button(label='×' if not self.lib else '[x]', css_classes=['tile-close'],
+                               valign=Gtk.Align.START, halign=Gtk.Align.END, tooltip_text='Close this window')
+            close.connect('clicked', lambda _b, n=i: self.close_item(n))
+            holder.add_overlay(close)
+            self.grid.attach(holder, i % self.cols, i // self.cols, 1, 1)
         if jobs:
-            threading.Thread(target=self.load, args=(jobs, self.generation), daemon=True).start()
+            threading.Thread(target=self.load, args=(jobs, self.generation, max(160, tile_w * 2)), daemon=True).start()
 
     def picture(self):
         import bar_skin
         import chars
         return bar_skin.Picture(self.lib, chars.COLOURS[4])
 
-    def load(self, jobs, generation):
+    def load(self, jobs, generation, longest):
         for w, picture in jobs:
             if generation != self.generation:
                 break
-            data = thumbnail(w, self.sock, int(self.space[0] / self.cols) if self.mode == 'mission' else 300)
+            data = thumbnail(w, self.sock, longest)
             if data and self.lib:
                 import cairo
                 data = cairo.ImageSurface.create_from_png(io.BytesIO(data))

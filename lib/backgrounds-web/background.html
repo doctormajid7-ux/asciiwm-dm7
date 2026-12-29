@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AsciiWm WebGL background</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #error { position: fixed; inset: 0; display: none; color: #f88; font: 14px monospace; padding: 16px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<pre id="error"></pre>
+<script type="module">
+import { BackgroundFX, BACKGROUNDS } from './src/backgrounds.js';
+
+const canvas = document.getElementById('bg');
+const errorBox = document.getElementById('error');
+const requested = new URLSearchParams(location.search).get('bg');
+const initial = requested && BACKGROUNDS[requested] ? requested : 'midnight';
+
+let fx = null;
+try {
+  fx = new BackgroundFX(canvas, { background: initial });
+} catch (err) {
+  errorBox.style.display = 'block';
+  errorBox.textContent = String(err && err.message ? err.message : err);
+}
+
+function apply(config) {
+  if (!fx || !config || typeof config !== 'object') return 'not ready';
+  if (config.background && BACKGROUNDS[config.background] && config.background !== fx.backgroundId) {
+    fx.setBackground(config.background);
+  }
+  if (config.options && typeof config.options === 'object') {
+    for (const [key, value] of Object.entries(config.options)) {
+      if (typeof value === 'number' && Number.isFinite(value)) fx.setOption(key, value);
+    }
+  }
+  if ('paused' in config) fx.pause(!!config.paused);
+  return 'ok';
+}
+
+window.backgroundFX = fx;
+window.AWM = {
+  apply(config) { return apply(config); },
+  setPointer(x, y) { if (fx) fx.setPointer(x, y); },
+  getOption(key) { return fx ? fx.getOption(key) : null; },
+  backgroundId() { return fx ? fx.backgroundId : null; },
+};
+</script>
+</body>
+</html>

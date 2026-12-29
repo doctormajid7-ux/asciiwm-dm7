@@ -68,7 +68,7 @@ How often a held key repeats, per second.
 
 ### `repeat_delay`
 
-Default: `200`
+Default: `600`
 
 How long to hold a key before it repeats, in ms.
 

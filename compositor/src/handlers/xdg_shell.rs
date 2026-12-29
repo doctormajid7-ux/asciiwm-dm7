@@ -202,6 +202,10 @@ impl XdgShellHandler for AsciiWm {
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
+        let wl_surface = surface.wl_surface().clone();
+        if let Some(window) = self.window_for_surface(&wl_surface) {
+            self.request_minimize(&window);
+        }
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Activated);
         });

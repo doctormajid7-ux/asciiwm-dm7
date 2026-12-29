@@ -575,6 +575,14 @@ impl AsciiWm {
                 });
                 return;
             }
+            PinnedChrome::Hit(window, DecorationHit::MinimizeButton) => {
+                self.request_minimize(&window);
+                return;
+            }
+            PinnedChrome::Hit(window, DecorationHit::PinButton) => {
+                self.toggle_pin_for_window(&window);
+                return;
+            }
             PinnedChrome::Hit(window, DecorationHit::Border(_)) => {
                 self.touch_focus_window(&window, serial);
                 return;
@@ -601,6 +609,15 @@ impl AsciiWm {
                         last_screen: screen_pos,
                         pinned_on: None,
                     });
+                    return;
+                }
+                Some((DecoTarget::Client(window), DecorationHit::MinimizeButton)) => {
+                    self.request_minimize(&window);
+                    return;
+                }
+                Some((DecoTarget::Client(window), DecorationHit::PinButton)) => {
+                    self.touch_focus_window(&window, serial);
+                    self.toggle_pin_for_window(&window);
                     return;
                 }
                 Some((DecoTarget::Suspended(s), hit))

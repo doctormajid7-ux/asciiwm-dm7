@@ -59,6 +59,8 @@ pub(super) struct EffectsFileConfig {
     pub animate_blur_fps: Option<u32>,
     pub animation_speed: Option<f64>,
     pub animation_scale: Option<f64>,
+    pub open_animation: Option<String>,
+    pub close_animation: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -146,6 +148,7 @@ pub(super) struct NavigationConfig {
     pub animation_speed: Option<f64>,
     pub auto_navigate_on_close: Option<bool>,
     pub auto_navigate_on_click: Option<bool>,
+    pub center_snap: Option<bool>,
     pub nudge_step: Option<i32>,
     pub resize_step: Option<i32>,
     pub pan_step: Option<f64>,

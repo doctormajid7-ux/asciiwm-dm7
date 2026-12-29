@@ -203,6 +203,9 @@ impl AsciiWm {
             return;
         }
         self.refresh_pointer_focus();
+        if button_state == ButtonState::Pressed && crate::ipc::handle_pick_press(self, button) {
+            return;
+        }
         self.resolve_held_back_press(button, button_state, time, &mut suppression);
         let serial = SERIAL_COUNTER.next_serial();
         let forward_serial = origin.forward_serial.unwrap_or(serial);
@@ -220,6 +223,9 @@ impl AsciiWm {
             self.touch_young_window_under_pointer();
             self.cancel_click_navigate();
             self.cancel_pick();
+            if !self.pointer_over.is_layer() {
+                self.focus_layer_if_on_demand(None, serial);
+            }
             self.set_last_scroll_pan(None);
             self.with_output_state(|os| os.momentum.stop());
 
@@ -398,11 +404,31 @@ impl AsciiWm {
                     let is_widget = applied.as_ref().is_some_and(|r| r.is_widget());
                     let immovable = applied.as_ref().is_some_and(|r| r.widget_is_immovable());
 
+                    if button == config::BTN_RIGHT
+                        && matches!(hit, DecorationHit::PinButton)
+                    {
+                        self.swallowed_buttons.insert(button);
+                        self.raise_and_focus(&window, serial);
+                        self.scale_window_preset(&window);
+                        return;
+                    }
+
                     if button == config::BTN_LEFT {
                         match hit {
                             DecorationHit::CloseButton => {
                                 self.swallowed_buttons.insert(button);
                                 window.send_close();
+                                return;
+                            }
+                            DecorationHit::MinimizeButton => {
+                                self.swallowed_buttons.insert(button);
+                                self.request_minimize(&window);
+                                return;
+                            }
+                            DecorationHit::PinButton => {
+                                self.swallowed_buttons.insert(button);
+                                self.raise_and_focus(&window, serial);
+                                self.toggle_pin_for_window(&window);
                                 return;
                             }
                             DecorationHit::TitleBar if !immovable => {
@@ -695,7 +721,10 @@ impl AsciiWm {
                         want_cluster,
                     );
                 }
-                DecorationHit::Body | DecorationHit::Border(None) => {
+                DecorationHit::MinimizeButton
+                | DecorationHit::PinButton
+                | DecorationHit::Body
+                | DecorationHit::Border(None) => {
                     self.tear_down_popup_grab();
                     self.focus_and_raise_suspended(id);
                 }
@@ -1170,6 +1199,17 @@ impl AsciiWm {
         }
 
         if !modifier_binding
+            && button == config::BTN_RIGHT
+            && let PinnedChrome::Hit(window, DecorationHit::PinButton) =
+                self.pinned_decoration_under(screen_pos)
+        {
+            self.swallowed_buttons.insert(button);
+            self.raise_and_focus(&window, serial);
+            self.scale_window_preset(&window);
+            return true;
+        }
+
+        if !modifier_binding
             && button == config::BTN_LEFT
             && let PinnedChrome::Hit(window, hit) = self.pinned_decoration_under(screen_pos)
         {
@@ -1180,6 +1220,12 @@ impl AsciiWm {
             self.swallowed_buttons.insert(button);
             match hit {
                 DecorationHit::CloseButton => window.send_close(),
+                DecorationHit::MinimizeButton => {
+                    self.request_minimize(&window);
+                }
+                DecorationHit::PinButton => {
+                    self.toggle_pin_for_window(&window);
+                }
                 DecorationHit::TitleBar if !immovable => {
                     self.raise_and_focus(&window, serial);
                     let window = StageWindow::Client(window);
@@ -1421,6 +1467,24 @@ impl AsciiWm {
                 .map(|v| v / 120.0)
                 .or_else(|| event.amount(Axis::Vertical).map(|v| v / 15.0))
                 .unwrap_or(0.0);
+            if v != 0.0 && !over_layer && !self.pick_mode() {
+                let screen_pos = canvas_to_screen(CanvasPos(pos), self.camera(), self.zoom()).0;
+                let target = match self.pinned_decoration_under(screen_pos) {
+                    PinnedChrome::Hit(window, DecorationHit::PinButton) => Some(window),
+                    PinnedChrome::Miss => self.decoration_under(pos).and_then(|(t, h)| match (t, h) {
+                        (DecoTarget::Client(window), DecorationHit::PinButton) => Some(window),
+                        _ => None,
+                    }),
+                    _ => None,
+                };
+                if let Some(window) = target {
+                    self.scale_window_wheel(&window, v < 0.0);
+                    let frame = AxisFrame::new(Event::time(&event));
+                    pointer.axis(self, frame);
+                    pointer.frame(self);
+                    return;
+                }
+            }
             let notch_context = if over_layer {
                 BindingContext::Anywhere
             } else if self.is_fullscreen() {

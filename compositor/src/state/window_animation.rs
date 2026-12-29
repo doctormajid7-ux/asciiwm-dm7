@@ -11,6 +11,7 @@ const PROGRESS_DONE_EPSILON: f64 = 0.01;
 const TARGET_MOVED_EPSILON: f64 = 0.5;
 pub(crate) const MAX_ENDPOINT_HOLD: Duration = Duration::from_millis(500);
 pub(crate) const MAX_START_HOLD: Duration = Duration::from_millis(300);
+pub(crate) const MAX_OPEN_WAIT: Duration = Duration::from_millis(1000);
 pub(crate) const MIN_ANIMATED_RESIZE: i32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,6 +123,7 @@ pub(crate) type ScopingEntry = (ElementId, Option<(AnimSpace, Rectangle<f64, Log
 enum AnimationKind {
     Open {
         progress: f64,
+        since: Instant,
     },
     Geometry {
         visual: Rectangle<f64, Logical>,
@@ -176,7 +178,10 @@ impl WindowAnimations {
         self.animations.insert(
             id,
             WindowAnimation {
-                kind: AnimationKind::Open { progress: 0.0 },
+                kind: AnimationKind::Open {
+                    progress: 0.0,
+                    since: Instant::now(),
+                },
             },
         );
     }
@@ -293,7 +298,7 @@ impl WindowAnimations {
         matches!(
             self.animations.get(&id),
             Some(WindowAnimation {
-                kind: AnimationKind::Open { progress }
+                kind: AnimationKind::Open { progress, .. }
             }) if *progress == 0.0
         )
     }
@@ -310,7 +315,7 @@ impl WindowAnimations {
     pub fn open_progress(&self, id: ElementId) -> Option<f64> {
         match self.animations.get(&id) {
             Some(WindowAnimation {
-                kind: AnimationKind::Open { progress },
+                kind: AnimationKind::Open { progress, .. },
             }) => Some(*progress),
             Some(WindowAnimation {
                 kind: AnimationKind::Geometry { open_fade, .. },
@@ -551,7 +556,7 @@ impl WindowAnimations {
             };
         };
         match &animation.kind {
-            AnimationKind::Open { progress } => {
+            AnimationKind::Open { progress, .. } => {
                 let p = progress.clamp(0.0, 1.0);
                 let rect = scaled_about_centre(
                     Rectangle::new(target_loc, target_size),
@@ -654,8 +659,15 @@ impl WindowAnimations {
             return false;
         };
         match &mut animation.kind {
-            AnimationKind::Open { progress } => {
+            AnimationKind::Open { progress, since } => {
+                // A window that opens outside the current view is reached by a
+                // camera flight: wait for it to come into view instead of
+                // dropping the animation (bounded, so it can never stay hidden).
                 if !eligible {
+                    if now.saturating_duration_since(*since) < MAX_OPEN_WAIT {
+                        return true;
+                    }
+                    *progress = 1.0;
                     return false;
                 }
                 *progress += (1.0 - *progress) * frame_factor;

@@ -1,0 +1,137 @@
+{
+  "midnight": {
+    "name": "Midnight",
+    "about": "The original navy and teal look",
+    "mode": "dark", "style": "dotmatrix",
+    "bar": {"bg": "#0f1522", "raised": "#212c40", "text": "#edf2ff", "dim": "#9aa8c1", "line": "#33415a"},
+    "accent": "#86e0d1",
+    "windows": {"bg_color": "#202638", "fg_color": "#e5e9f7", "corner_radius": 16, "title_bar_style": "ascii",
+                "border_width": 0, "border_color": "#33415a", "border_color_focused": "#86e0d1", "shadow": true}
+  },
+  "lickintosh": {
+    "name": "Lickintosh",
+    "about": "Clear light glass, soft blue accent and round windows",
+    "mode": "light", "style": "dotmatrix",
+    "bar": {"bg": "#f1f4fa", "raised": "#ffffff", "text": "#1c1f26", "dim": "#5d6a7e", "line": "#c9d3e2"},
+    "accent": "#0a84ff",
+    "windows": {"bg_color": "#f4f6fb", "fg_color": "#1c1f26", "corner_radius": 20, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#c9d3e2", "border_color_focused": "#0a84ff", "shadow": true}
+  },
+  "lickintosh-dark": {
+    "name": "Lickintosh Dark",
+    "about": "Dark glass with the same blue accent",
+    "mode": "dark", "style": "dotmatrix",
+    "bar": {"bg": "#15171d", "raised": "#252932", "text": "#f4f6fb", "dim": "#9aa5b8", "line": "#353b49"},
+    "accent": "#0a84ff",
+    "windows": {"bg_color": "#1c1f26", "fg_color": "#f4f6fb", "corner_radius": 20, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#353b49", "border_color_focused": "#0a84ff", "shadow": true}
+  },
+  "sakura": {
+    "name": "Sakura",
+    "about": "Soft pink light with bright petals",
+    "mode": "light", "style": "dotmatrix",
+    "bar": {"bg": "#fbebf1", "raised": "#fff7fa", "text": "#3b2230", "dim": "#8a6478", "line": "#e8c6d4"},
+    "accent": "#ff5f96",
+    "windows": {"bg_color": "#fceef4", "fg_color": "#3b2230", "corner_radius": 18, "title_bar_style": "ascii",
+                "border_width": 1, "border_color": "#e8c6d4", "border_color_focused": "#ff5f96", "shadow": true}
+  },
+  "forest": {
+    "name": "Forest",
+    "about": "Deep green night with a bright leaf accent",
+    "mode": "dark", "style": "dotmatrix",
+    "bar": {"bg": "#0d1a14", "raised": "#1a2f24", "text": "#e9f7ee", "dim": "#8fb39e", "line": "#2c4a3a"},
+    "accent": "#62d99a",
+    "windows": {"bg_color": "#13261c", "fg_color": "#e9f7ee", "corner_radius": 16, "title_bar_style": "ascii",
+                "border_width": 1, "border_color": "#2c4a3a", "border_color_focused": "#62d99a", "shadow": true}
+  },
+  "amber": {
+    "name": "Amber",
+    "about": "Warm brown with a sunset accent",
+    "mode": "dark", "style": "dotmatrix",
+    "bar": {"bg": "#1c140d", "raised": "#33261a", "text": "#fff1dc", "dim": "#c2a888", "line": "#5a4530"},
+    "accent": "#ffb454",
+    "windows": {"bg_color": "#2a1e14", "fg_color": "#fff1dc", "corner_radius": 14, "title_bar_style": "ascii",
+                "border_width": 1, "border_color": "#5a4530", "border_color_focused": "#ffb454", "shadow": true}
+  },
+  "paper": {
+    "name": "Paper",
+    "about": "Warm matte paper, serif titles, thin rules and square controls",
+    "mode": "light", "style": "paper",
+    "bar": {"bg": "#f4efe4", "raised": "#fcf9f1", "text": "#2a241c", "dim": "#6b6052", "line": "#d6cbb8"},
+    "accent": "#a8431f",
+    "windows": {"bg_color": "#f8f4ea", "fg_color": "#2a241c", "corner_radius": 4, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#d6cbb8", "border_color_focused": "#a8431f", "shadow": true}
+  },
+  "ink": {
+    "name": "Ink",
+    "about": "Charcoal paper twin of Paper with warm serif titles and thin rules",
+    "mode": "dark", "style": "paper",
+    "bar": {"bg": "#1f1b16", "raised": "#2b251f", "text": "#eee6d6", "dim": "#b3a58e", "line": "#4d4235"},
+    "accent": "#d99a4e",
+    "windows": {"bg_color": "#241f1a", "fg_color": "#eee6d6", "corner_radius": 4, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#4d4235", "border_color_focused": "#d99a4e", "shadow": true}
+  },
+  "slate": {
+    "name": "Slate",
+    "about": "Neutral light slate with soft rounded corners and outline icons",
+    "mode": "light", "style": "slate",
+    "bar": {"bg": "#eceef2", "raised": "#ffffff", "text": "#171a1f", "dim": "#5b6472", "line": "#cfd5de"},
+    "accent": "#2f6fde",
+    "windows": {"bg_color": "#f3f4f7", "fg_color": "#171a1f", "corner_radius": 8, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#cfd5de", "border_color_focused": "#2f6fde", "shadow": true}
+  },
+  "graphite": {
+    "name": "Graphite",
+    "about": "Neutral dark graphite twin of Slate with a calm blue accent",
+    "mode": "dark", "style": "slate",
+    "bar": {"bg": "#17191d", "raised": "#22252b", "text": "#eceff3", "dim": "#9aa3b0", "line": "#343a44"},
+    "accent": "#6ea8ff",
+    "windows": {"bg_color": "#1d2025", "fg_color": "#eceff3", "corner_radius": 8, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#343a44", "border_color_focused": "#6ea8ff", "shadow": true}
+  },
+  "phosphor-green": {
+    "name": "Phosphor Green",
+    "about": "Green terminal phosphor with monospace type, scanlines and square frames",
+    "mode": "dark", "style": "phosphor",
+    "bar": {"bg": "#06120a", "raised": "#0c2114", "text": "#b8ffd0", "dim": "#5fae7c", "line": "#1c4a2c"},
+    "accent": "#4dff88",
+    "windows": {"bg_color": "#08170d", "fg_color": "#b8ffd0", "corner_radius": 0, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#1c4a2c", "border_color_focused": "#4dff88", "shadow": false}
+  },
+  "amber-crt": {
+    "name": "Amber CRT",
+    "about": "Amber terminal tube with monospace type, scanlines and square frames",
+    "mode": "dark", "style": "phosphor",
+    "bar": {"bg": "#150d03", "raised": "#261806", "text": "#ffd9a0", "dim": "#c08d4a", "line": "#543414"},
+    "accent": "#ffb000",
+    "windows": {"bg_color": "#1b1104", "fg_color": "#ffd9a0", "corner_radius": 0, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#543414", "border_color_focused": "#ffb000", "shadow": false}
+  },
+  "paper-crt": {
+    "name": "Paper CRT",
+    "about": "Light printout terminal: cream paper, green ink, scanlines and square frames",
+    "mode": "light", "style": "phosphor",
+    "bar": {"bg": "#eef2e6", "raised": "#fafcf5", "text": "#17301f", "dim": "#58705e", "line": "#b9c9b6"},
+    "accent": "#1f8a4c",
+    "windows": {"bg_color": "#f3f7ec", "fg_color": "#17301f", "corner_radius": 0, "title_bar_style": "plain",
+                "border_width": 1, "border_color": "#b9c9b6", "border_color_focused": "#1f8a4c", "shadow": false}
+  },
+  "brutal": {
+    "name": "Brutal",
+    "about": "Thick black borders, hard offset shadows, square corners and bold orange",
+    "mode": "light", "style": "brutal",
+    "bar": {"bg": "#f2efe6", "raised": "#ffffff", "text": "#0d0d0d", "dim": "#3f3f3f", "line": "#0d0d0d"},
+    "accent": "#d92d00",
+    "windows": {"bg_color": "#f7f4ec", "fg_color": "#0d0d0d", "corner_radius": 0, "title_bar_style": "plain",
+                "border_width": 3, "border_color": "#0d0d0d", "border_color_focused": "#d92d00", "shadow": false}
+  },
+  "brutal-ink": {
+    "name": "Brutal Ink",
+    "about": "Black brutal twin with bone borders, hard offset shadows and yellow accent",
+    "mode": "dark", "style": "brutal",
+    "bar": {"bg": "#0d0d0d", "raised": "#1c1c1c", "text": "#f5f2e8", "dim": "#b9b5aa", "line": "#d8d3c6"},
+    "accent": "#ffd400",
+    "windows": {"bg_color": "#141414", "fg_color": "#f5f2e8", "corner_radius": 0, "title_bar_style": "plain",
+                "border_width": 3, "border_color": "#d8d3c6", "border_color_focused": "#ffd400", "shadow": false}
+  }
+}

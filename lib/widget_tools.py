@@ -8,6 +8,7 @@ notes, todo, window picker, zoom, palette.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shlex
 import shutil
@@ -129,13 +130,51 @@ def _wait_window(name: str, timeout: float = 6.0) -> dict | None:
     return None
 
 
-def _place(name: str, wid: int, st: dict) -> None:
-    if name in ('clock', 'sessions', 'sysmon'):
-        x, y = dl.widget_target(name, st)
+def _settled_window(name: str, w: dict, timeout: float = 1.0) -> dict:
+    """Wait for a new widget to finish sizing, so an anchored card hangs from its real height."""
+    last = tuple(w.get('size') or ())
+    stable = 0
+    end = time.time() + timeout
+    while time.time() < end:
+        time.sleep(0.05)
+        cur = dl.widget_running(name)
+        if not cur:
+            return w
+        size = tuple(cur.get('size') or ())
+        if size and size == last:
+            stable += 1
+            if stable >= 2:
+                return cur
+        else:
+            last, stable = size, 0
+        w = cur
+    return w
+
+
+def _place(name: str, wid: int, st: dict, anchor=None, size=None) -> None:
+    """Put a widget under its bar button, or where Settings says: last place, middle or beside a window."""
+    live = {**st, 'windows': [w for w in st.get('windows', []) if w.get('id') != wid]}
+    if size is None:
+        own = next((w for w in st.get('windows', []) if w.get('id') == wid), None)
+        size = own.get('size') if own else None
+    if anchor:
+        side, ax, ay = anchor
+        x, y = dl.widget_anchor_target(name, st, side, ax, ay, size)
     else:
-        live = {**st, 'windows': [w for w in st.get('windows', []) if w.get('id') != wid]}
-        x, y = dl.widget_target(name, live)
+        mode = dl.widget_placement()
+        saved = dl.widget_saved_position(name) if mode == 'previous' else None
+        if saved:
+            x, y = saved
+        elif mode == 'center':
+            x, y = dl.widget_center_target(name, st)
+        elif mode == 'beside':
+            x, y = dl.widget_beside_target(name, live)
+        elif name in ('clock', 'sessions', 'sysmon'):
+            x, y = dl.widget_target(name, st)
+        else:
+            x, y = dl.widget_target(name, live)
     dl.canvas_msg('move', '--id', str(wid), str(int(x)), str(int(y)))
+    dl.remember_widget_position(name, x, y)
 
 
 OVERLAYS = {'hud': 'Small clock · pinned HUD', 'dock': 'Dock · app shortcuts'}
@@ -157,7 +196,24 @@ def wait_layer(name):
     return 1
 
 
-def open_widget(name: str) -> int:
+def _raise_widget(wid: int) -> None:
+    """Bring a placed widget in front, without moving the camera away from the view."""
+    st = dl.state() or {}
+    cur = next((q for q in st.get('windows', []) if q.get('id') == wid), None)
+    if not cur:
+        return
+    x, y = cur['position']
+    ww, wh = cur['size']
+    cx, cy = dl.camera(st)
+    vw, vh = dl.viewport(st)
+    z = max(dl.zoom(st), .01)
+    hw, hh = vw / (2 * z), vh / (2 * z)
+    if (x - ww / 2 >= cx - hw - .5 and x + ww / 2 <= cx + hw + .5 and
+            y - wh / 2 >= cy - hh - .5 and y + wh / 2 <= cy + hh + .5):
+        dl.focus_window(cur)
+
+
+def open_widget(name: str, anchor=None) -> int:
     if name in OVERLAYS:
         return _overlay(name, 'on')
     if name not in dl.WIDGET_NAMES:
@@ -172,6 +228,9 @@ def open_widget(name: str) -> int:
     else:
         w = dl.widget_running(name, st)
         if w:
+            if anchor:
+                _place(name, w['id'], st, anchor=anchor, size=w.get('size'))
+                _raise_widget(w['id'])
             if name in dl.INTERACTIVE:
                 dl.focus_window(w)
                 print(f'{name} is already open — focused #{w["id"]}')
@@ -192,13 +251,19 @@ def open_widget(name: str) -> int:
         if not w:
             print(f'{name} did not map — see {_log(name)}', file=sys.stderr)
             return 1
-        _place(name, w['id'], dl.state() or st)
+        if anchor:
+            w = _settled_window(name, w)
+        _place(name, w['id'], dl.state() or st, anchor=anchor, size=w.get('size'))
+        _raise_widget(w['id'])
         print(f'{name} open #{w["id"]}')
         return 0
     if not ensure_canvas():
         print('canvas is not available', file=sys.stderr)
         return 1
-    dl.canvas_msg('action', 'exec', str(ROOT / 'awmw'), 'open', name)
+    forward = [name]
+    if anchor:
+        forward += ['--anchor', anchor[0], f'{anchor[1]:g}', f'{anchor[2]:g}']
+    dl.canvas_msg('action', 'exec', str(ROOT / 'awmw'), 'open', *forward)
     if name in LAYERS:
         return wait_layer(name)
     w = _wait_window(name)
@@ -218,6 +283,9 @@ def close_widget(name: str) -> int:
     closed = 0
     for w in st.get('windows', []) + st.get('pinned', []):
         if (w.get('app_id') or '') == f'awm-{name}':
+            pos = w.get('position')
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                dl.remember_widget_position(name, pos[0], pos[1])
             closed += dl.close_window(w)
     dl.clear_pid(name)
     print(f'closed {name}' if closed else f'{name} is not running')
@@ -277,7 +345,35 @@ def picker_rows(st):
     return names, rows
 
 
-def toggle_widget(name):
+ANCHOR_SIDES = ('top', 'bottom', 'left', 'right')
+
+
+def widget_args(args):
+    """Read NAME and optional `--anchor SIDE X Y` from open/toggle/restart arguments."""
+    name, anchor, i = None, None, 0
+    while i < len(args):
+        if args[i] == '--anchor':
+            if i + 3 >= len(args) or args[i + 1] not in ANCHOR_SIDES:
+                raise ValueError('bad anchor')
+            try:
+                x, y = float(args[i + 2]), float(args[i + 3])
+            except ValueError:
+                raise ValueError('bad anchor') from None
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise ValueError('bad anchor')
+            anchor = (args[i + 1], x, y)
+            i += 4
+        elif name is None:
+            name = args[i]
+            i += 1
+        else:
+            raise ValueError('unexpected argument')
+    if not name:
+        raise ValueError('missing name')
+    return name, anchor
+
+
+def toggle_widget(name, anchor=None):
     if name not in ALL_NAMES:
         print('unknown widget:', name, file=sys.stderr)
         return 2
@@ -285,7 +381,7 @@ def toggle_widget(name):
         return _overlay(name, 'toggle')
     if name in LAYERS:
         return layer_cmd(name, ['toggle'])
-    return close_widget(name) if dl.widget_running(name) else open_widget(name)
+    return close_widget(name) if dl.widget_running(name) else open_widget(name, anchor)
 
 
 def widget_menu():
@@ -644,8 +740,8 @@ HELP = '''awmw — canvas widgets and quick tools
 
   list                     deployed widgets and whether they run
   pick                     open the widget picker
-  toggle NAME              open or close one widget
-  open NAME                start or focus a widget on the canvas
+  toggle NAME [--anchor top|bottom|left|right X Y]   open under a bar button or close one
+  open NAME [--anchor top|bottom|left|right X Y]     start or focus a widget on the canvas
   close NAME               close one
   restart NAME             close, then start again
   map [on|off|toggle|status]   layer-shell minimap overlay
@@ -670,17 +766,29 @@ def main(argv) -> int:
     if cmd == 'pick':
         return widget_menu()
     if cmd == 'toggle':
-        return toggle_widget(args[0]) if args else 2
+        try:
+            name, anchor = widget_args(args)
+        except ValueError:
+            print('usage: awmw toggle NAME [--anchor top|bottom|left|right X Y]', file=sys.stderr)
+            return 2
+        return toggle_widget(name, anchor)
     if cmd == 'open':
-        return open_widget(args[0]) if args else 2
+        try:
+            name, anchor = widget_args(args)
+        except ValueError:
+            print('usage: awmw open NAME [--anchor top|bottom|left|right X Y]', file=sys.stderr)
+            return 2
+        return open_widget(name, anchor)
     if cmd == 'close':
         return close_widget(args[0]) if args else 2
     if cmd == 'restart':
-        if not args:
+        try:
+            name, anchor = widget_args(args)
+        except ValueError:
             return 2
-        close_widget(args[0])
+        close_widget(name)
         time.sleep(0.4)
-        return open_widget(args[0])
+        return open_widget(name, anchor)
     if cmd == 'list':
         return list_widgets()
     if cmd == 'map':

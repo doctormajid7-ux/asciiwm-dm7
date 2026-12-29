@@ -108,7 +108,7 @@
 
 # remember_layout_per_window = false  # every window keeps the layout last used in it
 # repeat_rate = 25           # how often a held key repeats, per second
-# repeat_delay = 200         # how long to hold a key before it repeats, in ms
+# repeat_delay = 600         # how long to hold a key before it repeats, in ms
 # layout_independent = true  # bindings such as `mod+w` also work in a layout with
                              # other letters, such as Russian, if `layout` has a
                              # Latin one too
@@ -202,6 +202,8 @@
                               # focus
 # auto_navigate_on_click = false  # a click on a window that is partly off the screen
                               # moves it just into view
+# center_snap = true          # when the view comes to rest after a pan, a window near the
+                              # middle of the screen snaps to the exact centre
 # nudge_step = 20             # how far `nudge-window` moves a window, in screen pixels. Also
                               # for `move-to-snap` when there is no stop that way
 # resize_step = 20            # how far `grow-window` and `shrink-window` move an edge, in
@@ -394,6 +396,12 @@
                                  # which is at once
 # animation_scale = 0.95         # the size from which a window grows when it opens, and to
                                  # which it shrinks when it closes. 1 only fades
+# open_animation = "pop"         # how a window arrives: "pop", "fade", "fold" (paper
+                                 # folding open), "burn" (fire), "genie", "drop" (water
+                                 # drop) or "shatter" (shattered glass)
+# close_animation = "pop"        # how a window leaves: "pop", "fade", "fold" (paper
+                                 # folding shut), "burn" (burning away), "genie", "drop"
+                                 # (water drop) or "shatter" (shattered glass)
 
 [background]
 # #   "default"   — the dot grid

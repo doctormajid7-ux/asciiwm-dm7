@@ -4,15 +4,19 @@ import calendar
 from datetime import date
 from kit import Card, GLib, Gtk, dl, label, row
 import lang
+import design
+from dotmatrix import LedIcon
 
 card = Card('calendar', 'AWM   /   DATES', 'Calendar', dl.WIDGET_SIZES['calendar'], close_escape=True)
 today = selected = date.today()
-heading = row()
+heading = row(8)
+heading.append(LedIcon('calendar', 14, design.LED_SOFT, glow=False))
 month = label('', 'title')
 month.set_hexpand(True)
 heading.append(month)
 card.body.append(heading)
-grid = Gtk.Grid(column_homogeneous=True, column_spacing=3, row_spacing=3, row_homogeneous=True, vexpand=True)
+grid = Gtk.Grid(column_homogeneous=True, column_spacing=3, row_spacing=3, row_homogeneous=True, vexpand=True,
+                css_classes=['cal-grid'])
 card.body.append(grid)
 for x, day in enumerate('Mo Tu We Th Fr Sa Su'.split()):
     grid.attach(label(day, 'tiny', .5), x, 0, 1, 1)
@@ -30,7 +34,7 @@ def render():
         button.set_sensitive(active)
         button.set_opacity(1 if active else 0)
         button.set_label(str(day) if active else '')
-        button.set_css_classes(['primary'] if day == selected.day else (['ghost'] if i % 7 >= 5 else []))
+        button.set_css_classes(['lit'] if day == selected.day else (['ghost'] if i % 7 >= 5 else []))
     diff = (selected - today).days
     span = f'{abs(diff)} day' + ('s' if abs(diff) != 1 else '')
     when = ('In ' + span if diff > 0 else span + ' ago') if diff else 'Today'

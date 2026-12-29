@@ -17,8 +17,8 @@ CARD = f"""
 .brand, .title, .tiny, .pill, .close {{ font-family: {MONO}; }}
 .head {{ padding: 19px 17px 0 19px; }}
 .brand {{ letter-spacing: 1.2px; }}
-.title {{ font-size: 16px; letter-spacing: 0; }}
-.close {{ font-size: 12px; font-weight: 700; border-radius: 0; }}
+.title {{ letter-spacing: 0; }}
+.close {{ font-weight: 700; border-radius: 0; }}
 .close:hover {{ background: transparent; color: #ff8fa3; }}
 .pill, button, entry, passwordentry, switch, switch slider {{ border-radius: 0; }}
 levelbar block, progressbar trough, progressbar progress {{ border-radius: 0; }}

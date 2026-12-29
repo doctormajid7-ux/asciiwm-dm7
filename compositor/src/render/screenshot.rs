@@ -60,7 +60,6 @@ pub fn capture_region_to_png(
     })
 }
 
-#[cfg(test)]
 pub(crate) fn render_region(
     state: &mut crate::state::AsciiWm,
     renderer: &mut GlesRenderer,

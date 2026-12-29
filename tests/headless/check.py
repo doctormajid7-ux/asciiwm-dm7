@@ -357,6 +357,9 @@ esac"""}.items():
                 drag(f'click:{gear_x},{top+29}')
                 until(lambda: 'awm-settings' in state()['layers'], 'settings maps')
                 drag(f'click:{gear_x},{top+29}')
+                time.sleep(.6)
+                assert 'awm-settings' in state()['layers'], 'settings stays open on a second click'
+                run(root/'awmw', 'close', 'settings')
                 until(lambda: 'awm-settings' not in state()['layers'], 'settings closes')
                 print(f'Bar: up in {took:.1f}s, centred, scroll zoom, radar flight, map and settings clicks OK')
 

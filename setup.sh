@@ -416,6 +416,7 @@ if ((do_deploy)); then
   AWM_ROOT="$root" quietly 'bar, cards, scenes and tools' "$here/install.sh" "${args[@]}" || die 'The files could not be installed; see above'
   AWM_ROOT="$root" quietly 'checking every file' "$here/verify.sh" "${args[@]}" || die 'verification failed; see above'
   [[ -x $root/eye-render && -f $root/bar-strip.so ]] || warn 'Still backgrounds and a plain bar: cc, wayland-scanner, wayland-protocols, cairo or json-c is missing'
+  [[ -f $root/backgrounds-web/clickthrough.so ]] || warn 'WebGL backgrounds (Midnight Drive, Sahara, Greedy Diamond): install python-gobject, webkit2gtk-4.1 and gtk-layer-shell, then rerun setup.sh'
   [[ -x $root/awm-lock ]] || warn 'No lock screen of its own: the PAM or xkbcommon headers are missing'
 fi
 

@@ -20,7 +20,7 @@ def render(*_):
     rows = [r for r in known.get('rows', []) if isinstance(r, list) and len(r) == 4]
     query = search.get_text().casefold().strip()
     for name, old, new, source in [r for r in rows if query in r[0].casefold()][:120]:
-        line = row(8)
+        line = row(8, 'list-row')
         title = clipped(lang.own(name))
         title.set_tooltip_text(lang.own(f'{name}\n{old} → {new}\n{source}'))
         line.append(title)

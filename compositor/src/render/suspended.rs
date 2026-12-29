@@ -267,7 +267,12 @@ pub(super) fn push_suspended_element<R: AsciiRenderer>(
 
     let deco = decorations
         .entry(stand_in.key().clone())
-        .or_insert_with(|| WindowDecoration::new(size.w, focused, config));
+        .or_insert_with(|| {
+            let mut d = WindowDecoration::new(size.w, focused, config);
+            d.pin_button = false;
+            d.redraw(config);
+            d
+        });
     deco.update(
         size.w,
         focused,
@@ -277,6 +282,7 @@ pub(super) fn push_suspended_element<R: AsciiRenderer>(
         texture_limit,
         "",
         stand_in.drawn().corner_radius,
+        None,
         config,
     );
     push_title_bar(

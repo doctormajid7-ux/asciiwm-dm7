@@ -746,6 +746,144 @@ where
 }
 
 #[derive(Debug)]
+pub struct WindowFxElement<E> {
+    element: E,
+    shader: Option<GlesTexProgram>,
+    uniforms: Vec<Uniform<'static>>,
+}
+
+impl<E> WindowFxElement<E> {
+    pub fn new(element: E, shader: Option<GlesTexProgram>, uniforms: Vec<Uniform<'static>>) -> Self {
+        Self {
+            element,
+            shader,
+            uniforms,
+        }
+    }
+}
+
+impl<E: Element> Element for WindowFxElement<E> {
+    fn id(&self) -> &Id {
+        self.element.id()
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.element.current_commit()
+    }
+    fn location(&self, scale: Scale<f64>) -> Point<i32, Physical> {
+        self.element.location(scale)
+    }
+    fn src(&self) -> Rectangle<f64, smithay::utils::Buffer> {
+        self.element.src()
+    }
+    fn transform(&self) -> Transform {
+        self.element.transform()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.element.geometry(scale)
+    }
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        self.element.damage_since(scale, commit)
+    }
+    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        self.element.opaque_regions(scale)
+    }
+    fn alpha(&self) -> f32 {
+        self.element.alpha()
+    }
+    fn kind(&self) -> Kind {
+        self.element.kind()
+    }
+    fn is_framebuffer_effect(&self) -> bool {
+        self.element.is_framebuffer_effect()
+    }
+}
+
+impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for WindowFxElement<E> {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, smithay::utils::Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&smithay::utils::user_data::UserDataMap>,
+    ) -> Result<(), GlesError> {
+        let Some(shader) = &self.shader else {
+            return self
+                .element
+                .draw(frame, src, dst, damage, opaque_regions, cache);
+        };
+        frame.override_default_tex_program(shader.clone(), self.uniforms.clone());
+        let result = self
+            .element
+            .draw(frame, src, dst, damage, opaque_regions, cache);
+        frame.clear_tex_program_override();
+        result
+    }
+
+    fn underlying_storage(&self, renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        if self.shader.is_some() {
+            return None;
+        }
+        self.element.underlying_storage(renderer)
+    }
+}
+
+impl<'render, E> RenderElement<MultiGpuRenderer<'render>> for WindowFxElement<E>
+where
+    E: RenderElement<GlesRenderer>,
+{
+    fn draw(
+        &self,
+        frame: &mut MultiGpuFrame<'render, '_, '_>,
+        src: Rectangle<f64, smithay::utils::Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&smithay::utils::user_data::UserDataMap>,
+    ) -> Result<(), MultiGpuRendererError<'render>> {
+        crate::render::bridge::record_bridged_damage(frame, dst, damage)?;
+        let frame = frame.as_gles_frame();
+        let Some(shader) = &self.shader else {
+            RenderElement::<GlesRenderer>::draw(
+                &self.element,
+                frame,
+                src,
+                dst,
+                damage,
+                opaque_regions,
+                cache,
+            )?;
+            return Ok(());
+        };
+        frame.override_default_tex_program(shader.clone(), self.uniforms.clone());
+        let result = RenderElement::<GlesRenderer>::draw(
+            &self.element,
+            frame,
+            src,
+            dst,
+            damage,
+            opaque_regions,
+            cache,
+        );
+        frame.clear_tex_program_override();
+        result?;
+        Ok(())
+    }
+
+    fn underlying_storage(
+        &self,
+        _renderer: &mut MultiGpuRenderer<'render>,
+    ) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}
+
+#[derive(Debug)]
 pub struct WindowTransformElement<E> {
     element: E,
     origin: Point<f64, Physical>,
@@ -892,7 +1030,7 @@ awm_render_elements! {
         Chrome = Nudged<GlesBridge<RescaleRenderElement<PixelShaderElement>>>,
         AnimatedChrome = WindowTransformElement<Nudged<GlesBridge<RescaleRenderElement<PixelShaderElement>>>>,
         ClosingWindow = WindowTransformElement<GlesBridge<TextureRenderElement<GlesTexture>>>,
-        ClosingSnapshot = WindowTransformElement<TrimmedElement<GlesBridge<TextureRenderElement<GlesTexture>>>>,
+        ClosingSnapshot = WindowTransformElement<WindowFxElement<TrimmedElement<GlesBridge<TextureRenderElement<GlesTexture>>>>>,
         Layer = WaylandSurfaceRenderElement<R>,
         Cursor = MemoryRenderBufferRenderElement<R>,
         CursorSurface = Wrap<WaylandSurfaceRenderElement<R>>,

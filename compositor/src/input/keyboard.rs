@@ -48,9 +48,6 @@ impl AsciiWm {
         let keycode = event.key_code();
         let keycode_u32: u32 = keycode.into();
 
-        let seat = self.seat.clone();
-        asciiwm::protocols::virtual_keyboard::restore_seat_keymap(self, &seat);
-
         if self.session_lock.is_locked() {
             let keyboard = self.seat.get_keyboard().unwrap();
             let mods_before = keyboard.modifier_state();

@@ -82,7 +82,7 @@ def read_bindings():
 
 LAUNCH = {
     'alt+d': 'App launcher',
-    'alt+return': 'Terminal (foot)',
+    'alt+return': 'Terminal',
     'alt+e': 'File manager (Dolphin)',
     'alt+b': 'Browser (Firefox)',
     'alt+v': 'Code editor (VS Code)',
@@ -219,6 +219,16 @@ def describe(action):
         return ('window', 'Widget picker · open or close a card')
     if a.endswith('/awm widgets toggle bar'):
         return ('window', 'Show or hide the status bar')
+    if a.endswith('/awm minimize restore'):
+        return ('window', 'Restore last minimized window')
+    if a.endswith('/awm minimize'):
+        return ('window', 'Minimize focused window')
+    if '/awm tile ' in a:
+        slot = a.rsplit(' ', 1)[-1]
+        names = {'left': 'Snap window to left half', 'right': 'Snap window to right half',
+                 'top': 'Snap window to top half', 'bottom': 'Snap window to bottom half',
+                 'grid': 'Tile visible windows in a grid'}
+        return ('window', names.get(slot, f'Tile window ({slot})'))
     if a.endswith('/awm widgets toggle'):
         return ('window', 'Show or hide the pinned widgets')
     if a.endswith('/awmw toggle mission'):

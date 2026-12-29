@@ -57,13 +57,14 @@ def flip(_, on):
 
 
 def entry(d, note, verb, action, lit=False):
-    line = row(8)
+    line = row(8, 'list-row')
     text = clipped(lang.own(d['name']))
     text.set_tooltip_text(lang.own(d['name']))
     line.append(text)
     if note:
         line.append(label(note, 'small', 1))
-    b = Gtk.Button(label=verb, css_classes=['primary'] if lit else [])
+    b = Gtk.Button(label=verb, css_classes=['lit'] if lit else ['compact'])
+    b.set_valign(Gtk.Align.CENTER)
     b.connect('clicked', lambda _: action(d))
     line.append(b)
     items.append(line)

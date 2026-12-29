@@ -52,7 +52,7 @@ static void read_detail(void) {
         fclose(f);
     }
     int was = fixed_detail;
-    fixed_detail = !strcmp(word, "full") ? 0 : !strcmp(word, "light") ? 2 : -1;
+    fixed_detail = !strcmp(word, "auto") ? -1 : !strcmp(word, "light") ? 2 : 0;
     if (fixed_detail != was && width)
         set_detail(fixed_detail < 0 ? 0 : fixed_detail);
 }

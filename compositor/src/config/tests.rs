@@ -179,6 +179,60 @@ fn effects_animation_speed_out_of_range_rejects_and_clamps() {
 }
 
 #[test]
+fn effects_window_animations_accept_names_and_warn_on_unknown() {
+    let (config, warnings) = Config::from_toml_collect(
+        r#"
+        [effects]
+        open_animation = "fold"
+        close_animation = "burn"
+    "#,
+    )
+    .unwrap();
+    assert_eq!(config.effects.open_animation, WindowAnimationStyle::Fold);
+    assert_eq!(config.effects.close_animation, WindowAnimationStyle::Burn);
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (extra, warnings) = Config::from_toml_collect(
+        r#"
+        [effects]
+        open_animation = "genie"
+        close_animation = "shattered-glass"
+    "#,
+    )
+    .unwrap();
+    assert_eq!(extra.effects.open_animation, WindowAnimationStyle::Genie);
+    assert_eq!(extra.effects.close_animation, WindowAnimationStyle::Shatter);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(WindowAnimationStyle::from_name("water-drop"), Some(WindowAnimationStyle::Drop));
+    assert_eq!(WindowAnimationStyle::from_name("glass"), Some(WindowAnimationStyle::Shatter));
+    assert_eq!(WindowAnimationStyle::Genie.fx_index(), 2.0);
+    assert_eq!(WindowAnimationStyle::Drop.fx_index(), 3.0);
+    assert_eq!(WindowAnimationStyle::Shatter.fx_index(), 4.0);
+    assert!(WindowAnimationStyle::Genie.uses_snapshot());
+    assert!(WindowAnimationStyle::Drop.uses_snapshot());
+    assert!(WindowAnimationStyle::Shatter.uses_snapshot());
+    assert!(!WindowAnimationStyle::Fade.uses_snapshot());
+
+    let (fallback, warnings) = Config::from_toml_collect(
+        r#"
+        [effects]
+        open_animation = "fireworks"
+    "#,
+    )
+    .unwrap();
+    assert_eq!(fallback.effects.open_animation, WindowAnimationStyle::Pop);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("effects.open_animation"))
+    );
+
+    let (defaults, _) = Config::from_toml_collect("").unwrap();
+    assert_eq!(defaults.effects.open_animation, WindowAnimationStyle::Pop);
+    assert_eq!(defaults.effects.close_animation, WindowAnimationStyle::Pop);
+}
+
+#[test]
 fn effects_animation_scale_out_of_range_rejects_and_clamps() {
     let (zero, warnings) = Config::from_toml_collect(
         r#"

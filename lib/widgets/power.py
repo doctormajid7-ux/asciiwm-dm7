@@ -2,21 +2,33 @@
 """Lock, log out, sleep, restart or shut down. Everything but the lock needs a second click."""
 import time
 
-from kit import Card, GLib, Gtk, Poll, dl, label
+from kit import Card, GLib, Gtk, Poll, dl, label, row
 from desktop_data import leave, terminal_running
+import design
+from dotmatrix import LedIcon
 
 SESSION = dl.is_session()
 card = Card('power', 'AWM   /   SESSION', 'Power', dl.WIDGET_SIZES['power'], close_escape=True)
-CHOICES = (('lock', 'Lock the screen'), ('logout', 'Log out'), ('sleep', 'Sleep'), ('restart', 'Restart the PC'), ('off', 'Shut down'))
+card.body.set_spacing(6)
+CHOICES = (
+    ('lock', 'Lock the screen', 'lock'),
+    ('logout', 'Log out', 'logout'),
+    ('sleep', 'Sleep', 'sleep'),
+    ('restart', 'Restart the PC', 'restart'),
+    ('off', 'Shut down', 'power'),
+)
 armed, shown = None, {}
 note = label('', 'small', wrap=True)
+note.set_margin_top(4)
 
 
 def show():
-    for key, text in CHOICES:
-        sure = armed and armed[0] == key and time.monotonic() < armed[1]
-        shown[key].set_label(f'Click again: {text}' if sure else text)
-        (shown[key].add_css_class if sure else shown[key].remove_css_class)('primary')
+    for key, text, _glyph in CHOICES:
+        btn, lab, icon = shown[key]
+        sure = bool(armed and armed[0] == key and time.monotonic() < armed[1])
+        lab.set_label(f'Click again: {text}' if sure else text)
+        (btn.add_css_class if sure else btn.remove_css_class)('armed')
+        icon.set_color(design.LED_SOFT if sure else design.TEXT)
 
 
 def press(key):
@@ -30,10 +42,20 @@ def press(key):
     poll.tick(lambda: leave(key))
 
 
-for key, text in CHOICES:
-    shown[key] = Gtk.Button(label=text)
-    shown[key].connect('clicked', lambda _, k=key: press(k))
-    card.body.append(shown[key])
+for key, text, glyph in CHOICES:
+    btn = Gtk.Button(css_classes=['row-item'])
+    content = row(10)
+    content.set_hexpand(True)
+    content.set_halign(Gtk.Align.FILL)
+    icon = LedIcon(glyph, 16, design.TEXT)
+    lab = label(text)
+    lab.set_hexpand(True)
+    content.append(icon)
+    content.append(lab)
+    btn.set_child(content)
+    btn.connect('clicked', lambda _, k=key: press(k))
+    card.body.append(btn)
+    shown[key] = btn, lab, icon
 card.body.append(note)
 
 

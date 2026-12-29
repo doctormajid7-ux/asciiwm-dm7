@@ -1403,7 +1403,7 @@ fn a_tap_on_a_pinned_resize_band_does_not_move_the_window_beneath() {
     let window = window_by_app_id(&mut f, "beneath").unwrap();
     give_ssd(&mut f, &window);
     let origin = (
-        (canvas_probe.x - 50.0) as i32,
+        (canvas_probe.x - 10.0) as i32,
         (canvas_probe.y + 12.0) as i32,
     );
     f.state()

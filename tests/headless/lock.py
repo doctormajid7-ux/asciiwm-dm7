@@ -206,7 +206,7 @@ def speaking(lock, picture):
     good = words['AWM_WORDS'].split('\n')
     for bad in ('', 'one line', '\n'.join(good[:-1]), '\n'.join(good + ['more']), '\n'.join(['%s%n%s', *good[1:-1], '']),
                 '\n'.join(['x'*3000, *good[1:]]), '\n'.join(['%n%s{#0}{#0}']*len(good)), b'\xff\xfe'.decode('utf-8', 'surrogateescape')):
-        lock.env = {**plain, 'AWM_LANG': 'ja', 'AWM_WORDS': bad}
+        lock.env = {**plain, 'AWM_LANG': 'ar', 'AWM_WORDS': bad}
         lock.start()
         first = lock.workers()
         for _ in range(2):

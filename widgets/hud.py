@@ -49,6 +49,16 @@ win = Gtk.Window(title='AsciiWm HUD', decorated=False, resizable=False)
 win.connect('close-request', lambda *_: sys.exit(0))
 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['card'])
 card.set_size_request(236, -1)
+card.set_cursor(Gdk.Cursor.new_from_name('grab'))
+_hud_drag = Gtk.GestureClick(button=1)
+def _hud_move(g, _n, x, y):
+    surf = win.get_surface()
+    dev = g.get_current_event_device()
+    ev = g.get_current_event()
+    if surf and isinstance(surf, Gdk.Toplevel) and dev and ev:
+        surf.begin_move(dev, 1, x, y, ev.get_time())
+_hud_drag.connect('pressed', _hud_move)
+card.add_controller(_hud_drag)
 shown = chars.dressed(card) if ASCII else card
 SIDE, (_, _, right, bottom) = awmlib.bar_side(), awmlib.bar_room()
 shown.set_margin_end(right)

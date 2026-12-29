@@ -56,11 +56,13 @@ pub fn install(f: &mut Fixture, mut renderer: GlesRenderer) {
     let fill = crate::render::compile_fill_shader(&mut renderer);
     let corner_clip = crate::render::compile_corner_clip_shader(&mut renderer);
     let ascii_clip = crate::render::compile_ascii_clip_shader(&mut renderer);
+    let window_fx = crate::render::compile_window_fx_shader(&mut renderer);
     assert!(shadow.is_some(), "the shadow shader compiled");
     assert!(border.is_some(), "the border shader compiled");
     assert!(fill.is_some(), "the fill shader compiled");
     assert!(corner_clip.is_some(), "the corner-clip shader compiled");
     assert!(ascii_clip.is_some(), "the ASCII app shader compiled");
+    assert!(window_fx.is_some(), "the window animation shader compiled");
 
     let state = f.state();
     if let Some(limit) = crate::render::max_texture_size(&mut renderer) {
@@ -71,6 +73,7 @@ pub fn install(f: &mut Fixture, mut renderer: GlesRenderer) {
     state.render.fill_shader = fill;
     state.render.corner_clip_shader = corner_clip;
     state.render.ascii_clip_shader = ascii_clip;
+    state.render.window_fx_shader = window_fx;
     state.backend = Some(Backend::Headless(Box::new(renderer)));
 }
 
@@ -81,5 +84,6 @@ pub fn uninstall(f: &mut Fixture) {
     state.render.fill_shader = None;
     state.render.corner_clip_shader = None;
     state.render.ascii_clip_shader = None;
+    state.render.window_fx_shader = None;
     state.backend = None;
 }

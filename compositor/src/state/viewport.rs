@@ -71,8 +71,16 @@ impl AsciiWm {
             .and_then(|o| output_state(&o).overview_return)
     }
     pub fn set_overview_return(&mut self, val: Option<(Point<f64, Logical>, f64)>) {
+        let was_active = self.overview_return().is_some();
         if let Some(o) = self.active_output() {
             output_state(&o).overview_return = val;
+        }
+        let active = self.overview_return().is_some();
+        if was_active != active {
+            crate::ipc::broadcast_event(
+                self,
+                &crate::ipc::protocol::Event::OverviewState { active },
+            );
         }
     }
     #[cfg(test)]
@@ -202,6 +210,7 @@ impl AsciiWm {
         }
         let mut os = crate::state::output_state(output);
         os.overview_return = None;
+        os.center_snap_pending = false;
         os.momentum.stop();
         os.camera_target = Some(target);
         os.zoom_animation_anchor = Some(crate::state::ZoomAnimationAnchor {

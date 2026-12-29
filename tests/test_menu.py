@@ -87,6 +87,9 @@ class MenuTest(unittest.TestCase):
     def test_what_you_open_often_moves_up_and_fades(self):
         used = {'Kate.desktop': [3, NOW], 'Firefox.desktop': [4, NOW - 90*86400]}
         self.assertEqual(self.names('', used)[:2], ['Kate', 'Firefox'])
+        self.assertEqual([a['name'] for a in menu.frequent(APPS, used, NOW)], ['Kate', 'Firefox'])
+        self.assertEqual([a['name'] for a in menu.frequent(APPS, {}, NOW)], [a['name'] for a in APPS])
+        self.assertEqual(menu.CATEGORIES[0][1], 'Most used')
         self.assertAlmostEqual(menu.habit([4, NOW - 30*86400], NOW), 2)
         for broken in (None, 'x', [1], [None, None], {}):
             self.assertEqual(menu.habit(broken, NOW), 0)
@@ -102,6 +105,14 @@ class MenuTest(unittest.TestCase):
                 ('', []), (None, [])):
             self.assertEqual(menu.command(line, 'My App', 'pic', '/x/a.desktop'), want, line)
         self.assertEqual(menu.command('app %i'), ['app'])
+
+    def test_classify_categories(self):
+        self.assertEqual(menu.classify('Network;WebBrowser;'), 'Network')
+        self.assertEqual(menu.classify('Development;IDE;'), 'Development')
+        self.assertEqual(menu.classify('Audio;Video;Player;'), 'AudioVideo')
+        self.assertEqual(menu.classify('Game;ActionGame;'), 'Game')
+        self.assertEqual(menu.classify('Settings;DesktopSettings;'), 'Settings')
+        self.assertEqual(menu.classify(''), 'Other')
 
 
 if __name__ == '__main__':

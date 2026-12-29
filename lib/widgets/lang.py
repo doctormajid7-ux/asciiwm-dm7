@@ -16,15 +16,21 @@ import unicodedata
 
 import awmlib as dl
 
-LANGUAGES = {'en': 'English', 'fr': 'Français', 'ru': 'Русский', 'ar': 'العربية', 'zh': '中文', 'ja': '日本語'}
-SHORT = {'en': 'EN', 'fr': 'FR', 'ru': 'RU', 'ar': 'ع', 'zh': '中', 'ja': '日'}
-SCRIPTS = {'zh': 'zh-cn', 'ja': 'ja', 'ar': 'ar'}
+LANGUAGES = {'en': 'English', 'fr': 'Français', 'ar': 'العربية'}
+SHORT = {'en': 'EN', 'fr': 'FR', 'ar': 'ع'}
+SCRIPTS = {'ar': 'ar'}
+EN_DATES = {
+    'days': 'Mon Tue Wed Thu Fri Sat Sun'.split(),
+    'weekdays': 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(),
+    'short': 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(),
+    'months': 'January February March April May June July August September October November December'.split(),
+}
 HOLE = re.compile(r'\{([#@]?)(\d)\}')
 BREAK = re.compile(r'(\s+·\s+|\n+|\s{3,})')
 LETTER = re.compile(r'[^\W\d_]')
 
 now = 'en'
-exact, folded, shapes, dates, cache = {}, {}, [], {}, {}
+exact, folded, shapes, dates, cache = {}, {}, [], EN_DATES, {}
 gtk = None
 callers = []
 
@@ -60,7 +66,7 @@ def shape(key):
 def load(code):
     """Use this language from now on, in this process."""
     global now, dates
-    words = {}
+    words, dates = {}, EN_DATES
     if code != 'en':
         try:
             module = importlib.import_module('lang_' + code)
@@ -133,8 +139,6 @@ def t(text):
 def strftime(fmt, when=None):
     """A date with the names and the order of the chosen language. when: struct_time or datetime."""
     when = when or time.localtime()
-    if now == 'en':
-        return when.strftime(fmt) if hasattr(when, 'strftime') else time.strftime(fmt, when)
     month, day = (when.month, when.weekday()) if hasattr(when, 'strftime') else (when.tm_mon, when.tm_wday)
     for theirs, ours in dates.get('order', {}).items():
         if theirs in fmt:
@@ -145,7 +149,8 @@ def strftime(fmt, when=None):
              '%B': dates['months_of' if with_day else 'months'][month - 1]}
     for code, name in names.items():
         fmt = fmt.replace(code, name)
-    return Own(when.strftime(fmt) if hasattr(when, 'strftime') else time.strftime(fmt, when))
+    text = when.strftime(fmt) if hasattr(when, 'strftime') else time.strftime(fmt, when)
+    return text if now == 'en' else Own(text)
 
 
 LOCK = ('type your password', 'a key or a click wakes it', 'checking', 'Caps Lock is on', 'That is not it',
@@ -295,12 +300,16 @@ def follow(mirror=True, watch=True):
         plain = cls.__init__
 
         def init(self, *args, **kw):
-            late = {k: kw.pop(k) for k in ('label', 'tooltip_text', 'placeholder_text')
-                    if k in kw and hasattr(self, 'set_' + k)}
+            if 'label' in kw or 'tooltip_text' in kw or 'placeholder_text' in kw:
+                late = {k: kw.pop(k) for k in ('label', 'tooltip_text', 'placeholder_text')
+                        if k in kw and hasattr(self, 'set_' + k)}
+            else:
+                late = None
             plain(self, *args, **kw)
-            for k, text in late.items():
-                if text is not None:
-                    getattr(self, 'set_' + k)(text)
+            if late:
+                for k, text in late.items():
+                    if text is not None:
+                        getattr(self, 'set_' + k)(text)
             if isinstance(self, fixed):
                 self.set_direction(LTR)
         cls.__init__ = init
@@ -319,7 +328,7 @@ def follow(mirror=True, watch=True):
 
 
 def drawn(cr, text):
-    """A Pango layout in the font the context has now: its simple text calls know neither Arabic nor Chinese."""
+    """A Pango layout in the font the context has now: its simple text calls do not know Arabic."""
     import gi
     gi.require_version('PangoCairo', '1.0')
     from gi.repository import Pango, PangoCairo

@@ -307,6 +307,32 @@ pub enum Msg {
         #[arg(short, long, global = true)]
         output: Option<String>,
     },
+    #[doc = " List the layer-shell surfaces on the outputs."]
+    #[doc = ""]
+    #[doc = " `--json` reply: `{\"Ok\":{\"Layers\":[{\"namespace\":\"waybar\",\"output\":\"DP-1\",\"layer\":\"top\",\"keyboard\":\"none\",\"position\":[0,0],\"size\":[1920,32]}]}}`."]
+    Layers,
+    #[doc = " List the keyboard layouts and print the active one with `*`."]
+    #[doc = ""]
+    #[doc = " `--json` reply: `{\"Ok\":{\"KeyboardLayouts\":{\"active\":0,\"layouts\":[{\"index\":0,\"code\":\"us\",\"name\":\"English (US)\"}]}}}`."]
+    KeyboardLayouts,
+    #[doc = " Print the window the next left click lands on."]
+    #[doc = ""]
+    #[doc = " Waits for a click; a right click cancels. `--json` reply:"]
+    #[doc = " `{\"Ok\":{\"PickedWindow\":{\"id\":5,\"app_id\":\"alacritty\",\"title\":\"~\"}}}`."]
+    PickWindow,
+    #[doc = " Print the color under the next left click as `#rrggbb`."]
+    #[doc = ""]
+    #[doc = " Waits for a click; a right click cancels. `--json` reply:"]
+    #[doc = " `{\"Ok\":{\"Color\":{\"r\":87,\"g\":82,\"b\":121,\"hex\":\"#575279\"}}}`."]
+    PickColor,
+    #[doc = " Check a config file (default: the one in use) and print its warnings."]
+    #[doc = ""]
+    #[doc = " Fails when the file can't be read or parsed. `--json` reply:"]
+    #[doc = " `{\"Ok\":{\"Validation\":{\"path\":\"/home/me/.config/asciiwm/config.toml\",\"warnings\":[]}}}`."]
+    Validate {
+        #[doc = " The config file to check. Defaults to the config in use."]
+        path: Option<String>,
+    },
     #[doc = " Print the sizes of internal lists, to look for leaks (names change)."]
     #[doc = ""]
     #[doc = " The names are internal and change between releases, so scripts shouldn't"]
@@ -480,6 +506,11 @@ fn to_request(msg: &Msg) -> Result<Request, String> {
         Msg::Bindings => Request::Bindings,
         Msg::DebugCounters => Request::DebugCounters,
         Msg::Subscribe => Request::Subscribe,
+        Msg::Layers => Request::Layers,
+        Msg::KeyboardLayouts => Request::KeyboardLayouts,
+        Msg::PickWindow => Request::PickWindow,
+        Msg::PickColor => Request::PickColor,
+        Msg::Validate { path } => Request::Validate { path: path.clone() },
         Msg::Focus { app_id, id } => Request::Focus(window_selector(app_id, *id)),
         Msg::Move { x, y, id } => {
             let to = match (x, y) {
@@ -693,9 +724,13 @@ fn stream_events(
         if json {
             writeln!(out, "{trimmed}")?;
         } else {
-            let Event::State(info) = serde_json::from_str::<Event>(trimmed)?;
-            print_state(out, &info)?;
-            writeln!(out)?;
+            match serde_json::from_str::<Event>(trimmed)? {
+                Event::State(info) => {
+                    print_state(out, &info)?;
+                    writeln!(out)?;
+                }
+                other => writeln!(out, "{}", serde_json::to_string(&other)?)?,
+            }
         }
         out.flush()?;
     }
@@ -735,6 +770,47 @@ fn print_response(out: &mut impl Write, response: Response) -> std::io::Result<(
             Ok(())
         }
         Response::Screenshot { path, .. } => writeln!(out, "{path}"),
+        Response::Layers(layers) => {
+            for layer in layers {
+                writeln!(
+                    out,
+                    "{} {} {} {} {}+{}+{}x{}",
+                    layer.output,
+                    layer.layer,
+                    layer.namespace,
+                    layer.keyboard,
+                    layer.position[0],
+                    layer.position[1],
+                    layer.size[0],
+                    layer.size[1]
+                )?;
+            }
+            Ok(())
+        }
+        Response::KeyboardLayouts(info) => {
+            for layout in &info.layouts {
+                let mark = if layout.index == info.active { "*" } else { " " };
+                writeln!(out, "{mark} {} {} {}", layout.index, layout.code, layout.name)?;
+            }
+            Ok(())
+        }
+        Response::PickedWindow(w) => writeln!(
+            out,
+            "#{} {}",
+            w.id,
+            w.app_id.as_deref().unwrap_or("(no app_id)")
+        ),
+        Response::Color(color) => writeln!(out, "{}", color.hex),
+        Response::Validation(info) => {
+            if info.warnings.is_empty() {
+                writeln!(out, "{}: ok", info.path)?;
+            } else {
+                for warning in info.warnings {
+                    writeln!(out, "{warning}")?;
+                }
+            }
+            Ok(())
+        }
         Response::Ok => writeln!(out, "ok"),
         Response::State(info) => print_state(out, &info),
         Response::Bindings(info) => print_bindings(out, &info),
@@ -798,10 +874,24 @@ fn print_state(out: &mut impl Write, info: &StateInfo) -> std::io::Result<()> {
         } else {
             format!("  \"{}\"", w.title)
         };
+        let mut flags = String::new();
+        if w.is_minimized {
+            flags.push_str(" [minimized]");
+        }
+        if w.is_urgent {
+            flags.push_str(" [urgent]");
+        }
         writeln!(
             out,
-            "  {mark} #{} {} [{}, {}] {}x{}{}",
-            w.id, w.app_id, w.position[0], w.position[1], w.size[0], w.size[1], title
+            "  {mark} #{} {} [{}, {}] {}x{}{}{}",
+            w.id,
+            w.app_id,
+            w.position[0],
+            w.position[1],
+            w.size[0],
+            w.size[1],
+            title,
+            flags
         )?;
     }
     writeln!(out, "fullscreen {}", info.fullscreen.len())?;
@@ -1360,6 +1450,8 @@ mod tests {
             suspended: false,
             mode: WindowMode::Normal,
             pid: None,
+            is_minimized: false,
+            is_urgent: false,
         }
     }
 

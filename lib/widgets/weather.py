@@ -4,6 +4,8 @@ import time
 
 from kit import Card, GLib, Gtk, clipped, dl, empty, label, row, task
 import lang
+import design
+from dotmatrix import LedIcon
 from desktop_data import degrees, find_city, forecast, sky
 
 card = Card('weather', 'AWM   /   OUTSIDE', 'Weather', dl.WIDGET_SIZES['weather'], close_escape=True)
@@ -15,7 +17,9 @@ line.append(city)
 unit = Gtk.Button(label='°C', tooltip_text='Celsius or Fahrenheit')
 line.append(unit)
 card.body.append(line)
-top = row(14)
+top = row(10)
+sky_icon = LedIcon('partly_cloudy_day', 34, design.LED_SOFT, glow=False)
+top.append(sky_icon)
 temp = label('', 'big')
 top.append(temp)
 side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=2)
@@ -42,20 +46,25 @@ def render():
     unit.set_label('°' + u)
     empty(days)
     if not data or not place:
+        sky_icon.set_symbol('cloud')
         text.set_text('No city yet')
         status.set_text('Only the city you type is sent, to open-meteo.com')
         return
     now = data['now']
     temp.set_text(degrees(now['temp'], u))
-    text.set_text(sky(now['code'], now['day'])[0])
+    label_text, glyph = sky(now['code'], now['day'])
+    sky_icon.set_symbol(glyph)
+    text.set_text(label_text)
     feels.set_text(f'Feels like {degrees(now["feels"], u)}')
     wind = f'{now["wind"]*.621371:.0f} mph' if u == 'F' else f'{now["wind"]:.0f} km/h'
     air.set_text(f'Wind {wind} · humidity {now["humid"]:.0f}%')
     for i, d in enumerate(data['days']):
         name = 'Today' if i == 0 else lang.strftime('%a', time.strptime(d['date'], '%Y-%m-%d'))
-        what = clipped(sky(d['code'])[0], 'dim')
+        label_day, glyph_day = sky(d['code'])
+        what = clipped(label_day, 'dim')
         rain = f'{d["rain"]:.0f}% wet' if d.get('rain') else ''
-        for x, w in enumerate((label(name), what, label(rain, 'small', 1), label(degrees(d['low'], u), 'dim', 1),
+        icon = LedIcon(glyph_day, 18, design.LED_SOFT if i == 0 else design.MUTED, glow=False)
+        for x, w in enumerate((icon, label(name), what, label(rain, 'small', 1), label(degrees(d['low'], u), 'dim', 1),
                                label(degrees(d['high'], u), None, 1))):
             days.attach(w, x, i, 1, 1)
     status.set_text(lang.own(f'{place["name"]} · {dl.clock_text(time.localtime(known.get("time", 0)))} · open-meteo.com'))

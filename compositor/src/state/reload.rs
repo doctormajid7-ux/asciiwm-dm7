@@ -79,9 +79,14 @@ impl AsciiWm {
                     "Config reload: failed to read {}: {e}",
                     config_path.display()
                 );
-                self.set_error(
-                    ErrorSource::Config,
-                    format!("config: failed to read {}: {e}", config_path.display()),
+                let message = format!("config: failed to read {}: {e}", config_path.display());
+                self.set_error(ErrorSource::Config, message.clone());
+                crate::ipc::broadcast_event(
+                    self,
+                    &crate::ipc::protocol::Event::ConfigLoaded {
+                        ok: false,
+                        error: Some(message),
+                    },
                 );
                 return;
             }
@@ -95,7 +100,15 @@ impl AsciiWm {
                 Ok((c, errs)) => (c, errs),
                 Err(e) => {
                     tracing::error!("Config reload: parse error: {e}");
-                    self.set_error(ErrorSource::Config, format!("config error: {e}"));
+                    let message = format!("config error: {e}");
+                    self.set_error(ErrorSource::Config, message.clone());
+                    crate::ipc::broadcast_event(
+                        self,
+                        &crate::ipc::protocol::Event::ConfigLoaded {
+                            ok: false,
+                            error: Some(message),
+                        },
+                    );
                     return;
                 }
             };
@@ -128,14 +141,11 @@ impl AsciiWm {
                 new_config.keep_keyboard_of(&self.config, self.system_keyboard.as_ref());
             } else {
                 tracing::info!("Config reload: keyboard layout updated");
-                asciiwm::protocols::virtual_keyboard::seat_keymap_changed(self, &keyboard);
                 let mut mods = keyboard.modifier_state();
                 if mods.num_lock != num_lock {
                     mods.num_lock = num_lock;
                     keyboard.set_modifier_state(mods);
                 }
-                let seat = self.seat.clone();
-                asciiwm::protocols::virtual_keyboard::restore_seat_keymap(self, &seat);
                 keyboard.advertise_modifier_state(self);
             }
         }
@@ -289,13 +299,21 @@ impl AsciiWm {
         self.apply_output_rules_after_reload();
         self.reset_canvas_boxes();
 
-        if let Some(msg) = super::errors::summarize_config_errors(&config_errors) {
+        let summary = super::errors::summarize_config_errors(&config_errors);
+        if let Some(msg) = summary.clone() {
             self.set_error(ErrorSource::Config, msg);
         } else {
             self.clear_error(ErrorSource::Config);
         }
         self.mark_all_dirty();
         tracing::info!("Config reloaded");
+        crate::ipc::broadcast_event(
+            self,
+            &crate::ipc::protocol::Event::ConfigLoaded {
+                ok: true,
+                error: summary,
+            },
+        );
     }
 
     fn apply_output_rules_after_reload(&mut self) {

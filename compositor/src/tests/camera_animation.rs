@@ -2624,6 +2624,47 @@ fn long_zoom_flight_eases_in_by_ratio() {
 }
 
 #[test]
+fn a_resting_pan_snaps_a_nearby_window_to_the_centre_unless_turned_off() {
+    for (toml, expect_snap) in [("", true), ("[navigation]\ncenter_snap = false\n", false)] {
+        let mut f = Fixture::with_config(config(toml));
+        let output = f.add_output(1, (1920, 1080));
+        park_view(&mut f, Point::from((0.0, 0.0)), 1.0);
+        let cid = f.add_client();
+        map_window(&mut f, cid, "app", (320, 240));
+        let window = window_by_app_id(&mut f, "app").unwrap();
+        let element = StageWindow::Client(window);
+        f.state().map_window(element.clone(), (900, 300), false);
+
+        let center = f.state().nav_center(&element);
+        let usable = f.state().usable_center_screen_on(&output);
+        let target = Point::from((center.x - usable.x, center.y - usable.y));
+        park_view(&mut f, target + Point::from((50.0, 40.0)), 1.0);
+        f.state().drift_pan(Point::from((-44.0, -34.0)), 0);
+        f.state().launch_momentum_on(&output);
+        f.state().tick_viewports(TICK);
+
+        if expect_snap {
+            assert!(f.state().camera_target().is_some(), "the nearby window arms a snap");
+            settle(&mut f);
+            let camera = f.state().camera();
+            assert!(
+                approx(camera, target, 0.5),
+                "camera {camera:?} did not reach the centring target {target:?}"
+            );
+            let delta = Point::from((
+                (f.state().nav_center(&element).x - camera.x) - usable.x,
+                (f.state().nav_center(&element).y - camera.y) - usable.y,
+            ));
+            assert!(approx(delta, Point::from((0.0, 0.0)), 0.5), "window is off centre by {delta:?}");
+        } else {
+            assert!(f.state().camera_target().is_none(), "center_snap = false keeps the view still");
+            let camera = f.state().camera();
+            assert!(approx(camera, target + Point::from((6.0, 6.0)), 0.5));
+        }
+    }
+}
+
+#[test]
 fn short_pan_starts_at_full_speed() {
     let mut f = Fixture::new();
     f.add_output(1, (1920, 1080));

@@ -37,6 +37,16 @@ if [[ -f $session ]] && pkg-config --exists xkbcommon wayland-cursor &&
 else
   printf '%s\n' 'Lock screen: not built (install the PAM and xkbcommon headers); swaylock, gtklock, waylock or hyprlock is used if present' >&2
 fi
+# Display power helper: turns every output off/on through the compositor.
+if [[ -f $here/wlr-output-power-management-unstable-v1.xml ]]; then
+  wayland-scanner client-header "$here/wlr-output-power-management-unstable-v1.xml" "$t/output-power.h"
+  wayland-scanner private-code "$here/wlr-output-power-management-unstable-v1.xml" "$t/output-power.c"
+  cc "${tune[@]}" -Wall -I"$t" "$here/dpms.c" "$t/output-power.c" "${flags[@]}" -o "$t/awm-dpms"
+  if ! cmp -s "$t/awm-dpms" "$root/awm-dpms"; then
+    chmod 755 "$t/awm-dpms"
+    mv -f "$t/awm-dpms" "$root/awm-dpms"
+  fi
+fi
 if ! cmp -s "$t/bar-strip.so" "$root/bar-strip.so"; then
   mv -f "$t/bar-strip.so" "$root/bar-strip.so"
 fi

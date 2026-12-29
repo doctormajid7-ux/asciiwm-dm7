@@ -22,6 +22,8 @@ class Packaged(unittest.TestCase):
         self.home.mkdir()
         for name in ('bin', 'config', 'hypr', 'lib', 'widgets'):
             shutil.copytree(REPO/name, self.share/name)
+        (self.share/'compositor').mkdir()
+        shutil.copy2(REPO/'compositor/themes.json', self.share/'compositor/themes.json')
         shutil.copy2(REPO/'install.sh', self.share)
         (self.share/'prebuilt').mkdir()
         for name in ('asciiwm', 'eye-render', 'bar-strip.so', 'awm-lock', 'awm-login'):

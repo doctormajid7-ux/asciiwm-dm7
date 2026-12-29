@@ -7,13 +7,23 @@ runtime=Path(os.environ['XDG_RUNTIME_DIR']); argv=sys.argv[1:]
 def peer(path):
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
         s.settimeout(.3); s.connect(str(path)); return struct.unpack('3i',s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[:2]
+def own_exe(pid):
+    try: exe=str(Path(f'/proc/{pid}/exe').resolve())
+    except OSError: return False
+    return Path(exe.removesuffix(' (deleted)'))==root/'asciiwm'
 def msg(sock,*a):
     return sp.check_output([root/'asciiwm','msg',*a],env=dict(os.environ,ASCIIWM_SOCKET=str(sock)),timeout=3,text=True).strip()
+def pref(name,default=None):
+    try:
+        base=Path(os.environ.get('XDG_STATE_HOME',str(Path.home()/'.local/state')))/'awm'/'panel.json'
+        got=json.loads(base.read_text())
+        return got.get(name,default) if isinstance(got,dict) else default
+    except (OSError,ValueError):return default
 if argv[:1]==['--host']:
     keys={'apps':'alt+d','terminal':'alt+return','files':'alt+e','web':'alt+b','editor':'alt+m','code':'alt+v','close':'alt+q','keys':'alt+slash','guide':'--welcome'}
     k=keys[argv[1]]
     main=int(sp.check_output(['systemctl','--user','show','asciiwm.service','-p','MainPID','--value']))
-    if main<=0 or Path(f'/proc/{main}/exe').resolve()!=root/'asciiwm': sys.exit('No canvas')
+    if main<=0 or not own_exe(main): sys.exit('No canvas')
     for sock in (runtime/'asciiwm').glob('ipc-wayland-*.sock'):
         try:
             if peer(sock)!=(main,os.getuid()):continue
@@ -23,9 +33,14 @@ if argv[:1]==['--host']:
         sys.exit(0)
     sys.exit('Canvas IPC unavailable')
 if os.getenv('XDG_CURRENT_DESKTOP')!='asciiwm':sys.exit('Not launched in AsciiWm')
+if not os.environ.get('QT_QPA_PLATFORMTHEME'):
+    if Path('/usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so').exists() or Path('/usr/bin/plasma-apply-colorscheme').exists():
+        os.environ['QT_QPA_PLATFORMTHEME']='kde'
+    elif Path('/usr/bin/qt6ct').exists():
+        os.environ['QT_QPA_PLATFORMTHEME']='qt6ct'
 wl=os.environ['WAYLAND_DISPLAY']; ipc=runtime/'asciiwm'/('ipc-'+wl+'.sock')
 pid,uid=peer(ipc)
-if uid!=os.getuid() or Path(f'/proc/{pid}/exe').resolve()!=root/'asciiwm':sys.exit('Wrong compositor')
+if uid!=os.getuid() or not own_exe(pid):sys.exit('Wrong compositor')
 session=b'--backend\0udev\0' in Path(f'/proc/{pid}/cmdline').read_bytes()
 for name,d,default in [] if session else [('XDG_DATA_DIRS','desktop','/usr/local/share:/usr/share'),('PATH','bin','/usr/bin')]:
     prefix=str(root/d)
@@ -86,7 +101,11 @@ else:
     shortcut={'alt+return':'foot','alt+e':'dolphin','alt+b':'firefox','alt+m':'gnome-text-editor','alt+v':'visual-studio-code-electron'}
     if argv[0] in shortcut:
         import shutil
-        choices={'alt+e':['dolphin','nautilus','thunar','nemo','pcmanfm-qt','pcmanfm','caja','cosmic-files'],
+        terms=['foot','kitty','konsole','alacritty','wezterm','ghostty','gnome-terminal','xfce4-terminal','xterm']
+        pick=pref('terminal')
+        if isinstance(pick,str) and pick in terms:terms.remove(pick);terms.insert(0,pick)
+        choices={'alt+return':terms,
+                 'alt+e':['dolphin','nautilus','thunar','nemo','pcmanfm-qt','pcmanfm','caja','cosmic-files'],
                  'alt+m':['gnome-text-editor','kate','mousepad','gedit','xed','pluma','featherpad'],
                  'alt+b':['firefox','firefox-esr','librewolf','zen-browser','chromium','chromium-browser','google-chrome-stable','google-chrome',
                           'brave','brave-browser','vivaldi-stable','epiphany','falkon'],
@@ -100,6 +119,12 @@ else:
     exe=Path(argv[0]).name
     if Path(argv[0]).parent==root/'bin':argv[0]=exe
     if exe=='code':exe='visual-studio-code-electron'
+    if exe=='foot':
+        try:n=int(pref('terminal_font_size',12))
+        except (TypeError,ValueError):n=12
+        n=max(6,min(32,n))
+        if not any(a in ('-f','--font') or a.startswith('--font=') for a in argv[1:]):
+            argv[1:1]=['--font=monospace:size=%d'%n]
     if session:pass
     elif exe in ('firefox','firefox-bin','firefox-esr'):
         if len(argv)==1:focus({'firefox','firefox-esr','firefox-awm'})

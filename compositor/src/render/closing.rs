@@ -9,7 +9,7 @@ use smithay::backend::renderer::element::memory::{
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
 use smithay::backend::renderer::element::{Element as _, Kind, RenderElement};
 use smithay::backend::renderer::gles::{
-    GlesPixelProgram, GlesRenderer, GlesTexture, Uniform, UniformValue,
+    GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformValue,
 };
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, import_surface};
 use smithay::backend::renderer::{Bind as _, Color32F, Frame as _, Offscreen, Renderer as _};
@@ -19,7 +19,7 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 
 use asciiwm::canvas::{CanvasLoc, round_loc_and_size};
-use asciiwm::config::AsciiInk;
+use asciiwm::config::{AsciiInk, WindowAnimationStyle};
 use asciiwm::stage::ElementId;
 
 use crate::state::SuspendedWindow;
@@ -28,11 +28,27 @@ use super::bridge::GlesBridge;
 use super::renderer::AsciiRenderer;
 use super::shaders::ClipProgram;
 use super::{
-    OutputRenderElements, TrimmedElement, WindowRenderAnimation, WindowTransformElement,
-    painted_rect, shaders,
+    OutputRenderElements, TrimmedElement, WindowFxElement, WindowRenderAnimation,
+    WindowTransformElement, painted_rect, shaders,
 };
 
 const DONE_EPSILON: f64 = 0.01;
+
+fn snapshot_progress_step(progress: f64, frame_factor: f64, reversed: bool) -> f64 {
+    if reversed {
+        progress - progress * frame_factor
+    } else {
+        progress + (1.0 - progress) * frame_factor
+    }
+}
+
+fn snapshot_finished(progress: f64, reversed: bool) -> bool {
+    if reversed {
+        progress <= DONE_EPSILON
+    } else {
+        1.0 - progress <= DONE_EPSILON
+    }
+}
 
 fn fade_out_alpha(progress: f64) -> f32 {
     let p = progress.clamp(0.0, 1.0);
@@ -311,16 +327,30 @@ pub(crate) struct ClosingSnapshot {
     pinned: Option<(String, Rectangle<f64, Logical>)>,
     alpha_only: bool,
     scale_amplitude: f64,
+    style: WindowAnimationStyle,
+    reversed: bool,
+    hide: Option<ElementId>,
     progress: f64,
 }
 
 impl ClosingSnapshot {
     pub fn tick(&mut self, frame_factor: f64) {
-        self.progress += (1.0 - self.progress) * frame_factor;
+        self.progress = snapshot_progress_step(self.progress, frame_factor, self.reversed);
     }
 
     pub fn is_done(&self) -> bool {
-        1.0 - self.progress <= DONE_EPSILON
+        snapshot_finished(self.progress, self.reversed)
+    }
+
+    /// Play an opening animation backward, hiding the live window until it ends.
+    pub fn reverse_for_open(&mut self, id: ElementId) {
+        self.reversed = true;
+        self.progress = 1.0;
+        self.hide = Some(id);
+    }
+
+    pub fn hides(&self, id: ElementId) -> bool {
+        self.hide == Some(id)
     }
 
     pub fn canvas_rect(&self) -> Rectangle<f64, Logical> {
@@ -637,6 +667,7 @@ pub(crate) fn snapshot_canvas(
     flatten_scale: f64,
     scale_amplitude: f64,
     alpha_only: bool,
+    style: WindowAnimationStyle,
     chrome: Option<&CloseChrome<'_>>,
 ) -> Option<ClosingSnapshot> {
     let (buffer, bounds, texels) = flatten(
@@ -654,6 +685,9 @@ pub(crate) fn snapshot_canvas(
         pinned: None,
         alpha_only,
         scale_amplitude,
+        style,
+        reversed: false,
+        hide: None,
         progress: 0.0,
     })
 }
@@ -667,6 +701,7 @@ pub(crate) fn snapshot_screen(
     flatten_scale: f64,
     scale_amplitude: f64,
     alpha_only: bool,
+    style: WindowAnimationStyle,
     chrome: Option<&CloseChrome<'_>>,
 ) -> Option<ClosingSnapshot> {
     let (buffer, bounds, texels) = flatten(
@@ -684,6 +719,9 @@ pub(crate) fn snapshot_screen(
         pinned: Some((output, screen_rect)),
         alpha_only,
         scale_amplitude,
+        style,
+        reversed: false,
+        hide: None,
         progress: 0.0,
     })
 }
@@ -695,9 +733,18 @@ impl ClosingSnapshot {
         camera: Point<f64, Logical>,
         zoom: f64,
         output_scale: f64,
+        fx_shader: Option<&GlesTexProgram>,
     ) -> Option<OutputRenderElements<R>> {
-        let alpha = fade_out_alpha(self.progress);
-        let close_scale = if self.alpha_only {
+        let fx_shader = fx_shader.filter(|_| self.style.uses_snapshot() && !self.alpha_only);
+        let alpha = if fx_shader.is_some() {
+            1.0
+        } else {
+            fade_out_alpha(self.progress)
+        };
+        let close_scale = if self.alpha_only
+            || self.style == WindowAnimationStyle::Fade
+            || fx_shader.is_some()
+        {
             1.0
         } else {
             1.0 - (1.0 - self.scale_amplitude) * self.progress
@@ -742,13 +789,17 @@ impl ClosingSnapshot {
             Rectangle::new(loc_phys, size_phys),
             Scale::from(1.0),
         );
+        let inner = TrimmedElement::from_element(GlesBridge(texture), dst);
+        let fx = WindowFxElement::new(
+            inner,
+            fx_shader.cloned(),
+            vec![
+                Uniform::new("u_progress", self.progress.clamp(0.0, 1.0) as f32),
+                Uniform::new("u_style", self.style.fx_index()),
+            ],
+        );
         Some(OutputRenderElements::ClosingSnapshot(
-            WindowTransformElement::new(
-                TrimmedElement::from_element(GlesBridge(texture), dst),
-                center,
-                Point::default(),
-                Scale::from(close_scale),
-            ),
+            WindowTransformElement::new(fx, center, Point::default(), Scale::from(close_scale)),
         ))
     }
 }
@@ -760,6 +811,7 @@ pub(crate) fn render_snapshots_for_output<R: AsciiRenderer>(
     camera: Point<f64, Logical>,
     zoom: f64,
     output_scale: f64,
+    fx_shader: Option<&GlesTexProgram>,
 ) -> Vec<OutputRenderElements<R>> {
     snapshots
         .iter()
@@ -769,7 +821,7 @@ pub(crate) fn render_snapshots_for_output<R: AsciiRenderer>(
                 |(o, _)| o == output_name,
             )
         })
-        .filter_map(|s| s.render_element(output_name, camera, zoom, output_scale))
+        .filter_map(|s| s.render_element(output_name, camera, zoom, output_scale, fx_shader))
         .collect()
 }
 
@@ -949,6 +1001,36 @@ mod standin_fade_tests {
         assert_eq!(fade(0.95, 0.0).alpha(), 1.0);
         assert_eq!(fade(0.95, 1.0).alpha(), 0.0);
         assert!((fade(0.95, 0.3).alpha() - 0.91).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tick_tests {
+    use super::*;
+
+    #[test]
+    fn closing_advances_toward_one_and_ends() {
+        let mut p = 0.0;
+        while !snapshot_finished(p, false) {
+            p = snapshot_progress_step(p, 0.5, false);
+        }
+        assert!(1.0 - p <= DONE_EPSILON);
+    }
+
+    #[test]
+    fn opening_rewinds_toward_zero_and_ends() {
+        let mut p = 1.0;
+        while !snapshot_finished(p, true) {
+            p = snapshot_progress_step(p, 0.5, true);
+        }
+        assert!(p <= DONE_EPSILON);
+        assert!(p >= 0.0);
+    }
+
+    #[test]
+    fn fresh_opening_snapshot_is_not_done() {
+        assert!(!snapshot_finished(1.0, true));
+        assert!(snapshot_finished(0.0, false) == false);
     }
 }
 

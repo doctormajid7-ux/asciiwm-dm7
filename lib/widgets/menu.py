@@ -25,9 +25,50 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import awmlib as dl
 from extra_models import calculate
 import lang
+import design
 
-WIDTH, ROWS, ROW = 600, 10, 36
+WIDTH, WIDTH_SPLIT, ROWS, ROW = 600, 840, 10, 36
 MONTH = 30 * 86400
+
+CATEGORIES = (
+    ('used',        'Most used',    ('starred-symbolic', 'view-history-symbolic', 'document-open-recent-symbolic')),
+    ('all',         'All apps',     ('view-app-grid-symbolic', 'applications-other')),
+    ('Network',     'Internet',     ('applications-internet', 'network-wireless')),
+    ('Development', 'Development',  ('applications-development', 'utilities-terminal')),
+    ('Utility',     'Utilities',    ('applications-utilities', 'accessories-calculator')),
+    ('System',      'System',       ('applications-system', 'utilities-system-monitor')),
+    ('Office',      'Office',       ('applications-office', 'x-office-document')),
+    ('Graphics',    'Graphics',     ('applications-graphics', 'image-x-generic')),
+    ('AudioVideo',  'Multimedia',   ('applications-multimedia', 'audio-x-generic')),
+    ('Game',        'Games',        ('applications-games', 'input-gaming')),
+    ('Settings',    'Settings',     ('preferences-system', 'applications-system')),
+    ('Other',       'Other',        ('applications-other', 'application-x-executable')),
+)
+
+_CAT_ALIASES = {
+    'Audio': 'AudioVideo', 'Video': 'AudioVideo', 'AudioVideo': 'AudioVideo',
+    'Network': 'Network', 'WebBrowser': 'Network', 'Email': 'Network', 'InstantMessaging': 'Network',
+    'Development': 'Development', 'IDE': 'Development', 'Programming': 'Development',
+    'Game': 'Game',
+    'Graphics': 'Graphics', '2DGraphics': 'Graphics', '3DGraphics': 'Graphics', 'Photography': 'Graphics',
+    'Office': 'Office', 'Education': 'Office', 'Science': 'Office',
+    'Settings': 'Settings', 'DesktopSettings': 'Settings', 'HardwareSettings': 'Settings',
+    'System': 'System', 'TerminalEmulator': 'System', 'FileManager': 'System', 'Monitor': 'System',
+    'Utility': 'Utility', 'Archiving': 'Utility', 'Calculator': 'Utility', 'TextEditor': 'Utility',
+}
+
+
+def classify(categories_str: str) -> str:
+    """Map a Freedesktop Categories= string to one primary launcher category."""
+    tokens = [t.strip() for t in (categories_str or '').split(';') if t.strip()]
+    for preferred in ('Game', 'AudioVideo', 'Audio', 'Video', 'Graphics', 'Development',
+                      'Network', 'Office', 'Settings', 'System', 'Utility'):
+        if preferred in tokens:
+            return _CAT_ALIASES[preferred]
+    for tok in tokens:
+        if tok in _CAT_ALIASES:
+            return _CAT_ALIASES[tok]
+    return 'Other'
 
 
 def plain(text):
@@ -60,6 +101,12 @@ def habit(used, now):
         return count * .5 ** (max(0, now - last) / MONTH)
     except (TypeError, ValueError):
         return 0
+
+
+def frequent(apps, used, now):
+    """Apps opened before, most used first; until any app is used, all apps."""
+    hits = [a for a in apps if habit(used.get(a['id']), now) > 0]
+    return sorted(hits, key=lambda a: -habit(used.get(a['id']), now)) if hits else list(apps)
 
 
 def search(apps, text, used, now):
@@ -105,6 +152,7 @@ def installed(infos):
                          info.get_categories() or '', *info.get_keywords()])
         apps.append({'id': info.get_id() or name, 'name': name, 'about': ' '.join(about.split()),
                      'plain': plain(name), 'more': plain(more), 'info': info,
+                     'cat': classify(info.get_categories() or ''),
                      'foreign': not info.should_show()})
     return apps
 
@@ -140,9 +188,9 @@ def everything(st):
     for name, title in widget_tools.WIDGET_TITLES.items():
         title, _, about = title.partition(' · ')
         is_open = widget_tools.is_open(name, st)
-        found.append(entry('card', name, title, 'close card' if is_open else 'open card',
+        found.append(entry('card', name, title, 'card is open' if is_open else 'open card',
                            '[x]' if is_open else '[ ]', f'{name} {about} widget', less=4,
-                           action=f'exec {tools} toggle {name}'))
+                           action=f'exec {tools} open {name}'))
     for name in dl.BACKDROPS:
         found.append(entry('scene', name, name.capitalize(), 'show scene', '~', 'background', less=6,
                            action=f'exec {commands} bg set {name}'))
@@ -200,20 +248,97 @@ def open_app(app, env):
              stdout=sp.DEVNULL, stderr=sp.DEVNULL, cwd=where if where and Path(where).is_dir() else Path.home())
 
 
-def css(p, accent):
+def css(p, accent, scale=1.0, split=False):
+    """Ferron x dotmatrix launcher: dark glass panel, Doto titles, red LED selection."""
+    px = lambda n: design.px(n, scale)  # noqa: E731
+    accent = accent or design.LED
+    rows = f"""
+.app-row .name {{ font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 500; color: {design.TEXT}; }}
+.app-row .about {{ font-family: {design.FONT_UI}; font-size: {px(12)}px; color: {design.MUTED}; }}
+.app-row.lit .name {{ color: {design.TEXT}; font-weight: 700; }}
+"""
+    if split:
+        return f"""
+window {{ background: transparent; }}
+.panel {{ background-color: {design.rgba(design.SURFACE, .985)}; {design.SCANLINE}color: {design.TEXT};
+          border: {px(design.CARD_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_PANEL)}px;
+          box-shadow: {design.SHADOW_PANEL}; }}
+.sidebar {{ background: {design.rgba(design.SURFACE_2, .72)}; border-right: 1px solid {design.BORDER_SOFT};
+            padding: {px(14)}px {px(10)}px; }}
+.content-head {{ padding: {px(12)}px {px(14)}px {px(10)}px {px(20)}px; border-bottom: 1px solid {design.BORDER_SOFT}; }}
+.panel label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
+.panel .brand {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_BRAND}; font-size: {px(9)}px; font-weight: {design.BRAND_WEIGHT};
+                letter-spacing: {px(1.6)}px; }}
+.panel .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(21)}px; font-weight: {design.TITLE_WEIGHT};
+                letter-spacing: .3px; }}
+.panel .dim, .panel .about {{ color: {design.MUTED}; font-size: {px(12)}px; }}
+.panel .counter {{ color: {design.dot_ink(design.DIM)}; font-family: {design.FONT_DOT}; font-weight: {design.DISPLAY_WEIGHT}; font-size: {px(12)}px;
+                  letter-spacing: .4px; }}
+.panel .mark {{ color: {accent}; font-weight: 700; font-family: {design.FONT_MONO}; }}
+.panel entry.search {{ background: {design.FIELD}; color: {design.TEXT}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER};
+                      border-radius: {px(design.RADIUS_FIELD)}px; padding: {px(5)}px {px(10)}px;
+                      font-family: {design.FONT_UI}; font-size: {px(13)}px; min-height: {px(30)}px;
+                      caret-color: {accent}; }}
+.panel entry.search:focus {{ border-color: {accent}; }}
+.panel entry.search placeholder {{ color: {design.DIM}; }}
+.panel entry.search selection {{ background: {design.rgba(accent, .35)}; }}
+.panel button {{ background: transparent; border: {px(design.BUTTON_BORDER)}px solid transparent; box-shadow: none; outline: none;
+                border-radius: {px(design.RADIUS_ITEM)}px; padding: {px(4)}px {px(9)}px;
+                min-height: {px(32)}px; color: {design.TEXT}; transition: background 120ms ease, border-color 120ms ease; }}
+.panel button:hover {{ background: {design.rgba(design.TEXT, .06)}; border-color: {design.rgba(design.TEXT, .08)}; }}
+.panel button.quiet {{ min-height: {px(28)}px; min-width: {px(28)}px; padding: 0; border-radius: {px(design.RADIUS_PILL)}px;
+                      color: {design.MUTED}; font-family: {design.FONT_UI}; font-size: {px(15)}px; }}
+.panel button.quiet:hover {{ background: {design.rgba(design.TEXT, .08)}; color: {design.TEXT}; }}
+.panel button.nav {{ padding: {px(5)}px {px(8)}px; }}
+.panel button.nav image {{ color: {design.MUTED}; opacity: .85; }}
+.panel button.nav.lit {{ background: {design.rgba(accent, .16)}; border-color: {design.rgba(accent, .42)}; }}
+.panel button.nav.lit image {{ color: {accent}; opacity: 1; }}
+.panel .cat-name {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 500; }}
+.panel button.nav.lit .cat-name {{ color: {design.LED_SOFT}; font-weight: 700; }}
+.panel .cat-count {{ color: {design.dot_ink(design.DIM)}; font-family: {design.FONT_DOT}; font-size: {px(11)}px; font-weight: {design.DISPLAY_WEIGHT}; }}
+.panel button.app-row {{ min-height: {px(ROW)}px; padding: 0 {px(12)}px; }}
+.panel button.app-row:hover {{ background: {design.rgba(design.TEXT, .06)}; border-color: transparent; }}
+.panel button.app-row.lit {{ background: {design.rgba(accent, .13)}; border-color: {design.rgba(accent, .34)};
+                             box-shadow: inset 2px 0 0 {accent}; }}
+{rows}
+.panel .app-list {{ padding: {px(8)}px {px(10)}px; }}
+.panel .foot {{ padding: {px(6)}px {px(12)}px {px(8)}px {px(16)}px; border-top: 1px solid {design.BORDER_SOFT}; }}
+.panel .foot .dim {{ color: {design.MUTED}; font-size: {px(11)}px; }}
+.panel .grip {{ color: {design.DIM}; font-size: {px(13)}px; padding: 0 {px(4)}px; }}
+.panel .grip:hover {{ color: {accent}; }}
+scrollbar slider {{ background: {design.BORDER_HOVER}; border-radius: {px(design.RADIUS_PILL)}px; min-width: 4px; min-height: 4px; }}
+"""
     return f"""
 window {{ background: transparent; }}
-.menu {{ padding: 14px 18px 12px; }}
-.menu label, .menu entry {{ color: {p['text']}; font-family: {chars.MONO}; font-size: 13px; }}
-.menu .dim, .menu .about {{ color: {p['dim']}; font-size: 11px; }}
-.menu .prompt, .menu .mark {{ color: {accent}; font-weight: 700; }}
-.menu entry, .menu entry:focus-within {{ background: transparent; border: 0; box-shadow: none; outline: none;
-    min-height: 30px; padding: 0; caret-color: {accent}; font-size: 14px; }}
-.menu entry placeholder {{ color: {p['dim']}; }}
-.menu entry selection {{ background: alpha({accent}, .35); }}
-.menu button {{ background: transparent; border: 0; box-shadow: none; outline: none; border-radius: 0;
-    min-height: {ROW}px; padding: 0 10px; }}
-.menu button.lit .name {{ color: mix({accent}, white, .45); font-weight: 700; }}
+.menu {{ background-color: {design.rgba(design.SURFACE, .985)}; {design.SCANLINE}color: {design.TEXT};
+         border: {px(design.CARD_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_PANEL)}px;
+         padding: {px(14)}px {px(16)}px {px(10)}px; box-shadow: {design.SHADOW_PANEL}; }}
+.menu label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
+.menu .brand {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_BRAND}; font-size: {px(9)}px; font-weight: {design.BRAND_WEIGHT};
+               letter-spacing: {px(1.6)}px; }}
+.menu .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(22)}px; font-weight: {design.TITLE_WEIGHT};
+               letter-spacing: .3px; }}
+.menu .dim, .menu .about {{ color: {design.MUTED}; font-size: {px(12)}px; }}
+.menu .counter {{ color: {design.dot_ink(design.DIM)}; font-family: {design.FONT_DOT}; font-weight: {design.DISPLAY_WEIGHT}; font-size: {px(12)}px;
+                 letter-spacing: .4px; }}
+.menu .mark {{ color: {accent}; font-weight: 700; font-family: {design.FONT_MONO}; }}
+.menu .line {{ background: {design.FIELD}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_FIELD)}px; }}
+.menu .line:focus-within {{ border-color: {accent}; }}
+.menu .prompt {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_DOT}; font-size: {px(14)}px; font-weight: {design.DISPLAY_WEIGHT}; }}
+.menu entry, .menu entry:focus-within {{ background: transparent; color: {design.TEXT}; border: 0; box-shadow: none;
+    outline: none; min-height: {px(32)}px; padding: 0; caret-color: {accent}; font-family: {design.FONT_UI};
+    font-size: {px(14)}px; }}
+.menu entry placeholder {{ color: {design.DIM}; }}
+.menu entry selection {{ background: {design.rgba(accent, .35)}; }}
+.menu button {{ background: transparent; border: {px(design.BUTTON_BORDER)}px solid transparent; box-shadow: none; outline: none;
+    border-radius: {px(design.RADIUS_ITEM)}px; min-height: {px(ROW)}px; padding: 0 {px(10)}px;
+    transition: background 120ms ease, border-color 120ms ease; }}
+.menu button:hover {{ background: {design.rgba(design.TEXT, .06)}; border-color: transparent; }}
+.menu button.app-row {{ padding: 0 {px(10)}px; }}
+.menu button.app-row.lit {{ background: {design.rgba(accent, .13)}; border-color: {design.rgba(accent, .34)};
+                            box-shadow: inset 2px 0 0 {accent}; }}
+.menu .hint {{ color: {design.DIM}; font-size: {px(11)}px; }}
+{rows}
 """
 
 
@@ -222,7 +347,7 @@ def label(text='', cls='', **kw):
 
 
 class Menu:
-    def __init__(self, lib, sock, spec=None):
+    def __init__(self, sock, spec=None):
         self.loop, self.chosen = GLib.MainLoop(), None
         self.spec, self.others = spec, []
         self.name = (spec or {}).get('title', 'APPS')
@@ -232,11 +357,23 @@ class Menu:
         self.apps, self.found, self.at, self.top, self.mouse = [], [], 0, 0, None
         st = self.state = dl.state() or {}
         wide, high = dl.viewport(st)
-        colours = dl.shell_palette()
-        self.ink = skin.rgb(colours['text'])
-        self.accent = next((accent for layer, accent in dl.BACKDROPS.values() if layer in st.get('layers', [])),
-                           dl.STILL_ACCENT)
-        self.count = max(3, min(ROWS, int((high - 170) // ROW)))
+        self.accent = dl.theme_accent() or design.LED
+        scale = dl.ui_scale()
+        self.scale = scale
+        self.view_size = (wide, high)
+        self.split = (not spec) and dl.menu_style() == 'split'
+        self.cat = 'used'
+        self.cat_buttons = {}
+        self.cat_order = []
+        self.cat_titles = {k: t for k, t, _ in CATEGORIES}
+        self.win_w, self.win_h = dl.menu_size()
+        self.win_w = min(self.win_w, max(520, int(wide - 32)))
+        self.win_h = min(self.win_h, max(340, int(high - 48)))
+        self.row_h = design.px(ROW, scale) + 2
+        if self.split:
+            self.count = max(4, int((self.win_h - round(110 * scale)) // (self.row_h + 2)))
+        else:
+            self.count = max(3, min(ROWS, int((high - 170) // (self.row_h + 2))))
         if spec:
             self.count = min(self.count, len(spec.get('rows') or []))
 
@@ -246,37 +383,92 @@ class Menu:
         LS.set_namespace(win, 'launcher')
         LS.set_layer(win, LS.Layer.OVERLAY)
         LS.set_exclusive_zone(win, -1)
-        LS.set_keyboard_mode(win, LS.KeyboardMode.EXCLUSIVE)
+        # On demand, not exclusive: a click on any window or the canvas takes the keyboard away,
+        # which closes this menu through focus_changed, as the settings panel does.
+        LS.set_keyboard_mode(win, LS.KeyboardMode.ON_DEMAND)
         style = Gtk.CssProvider()
-        style.load_from_string(css(colours, self.accent))
+        design.apply_palette(dl.shell_palette(), self.accent)
+        style.load_from_string(css(dl.shell_palette(), self.accent, scale, split=self.split))
         Gtk.StyleContext.add_provider_for_display(win.get_display(), style, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
-        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, css_classes=['menu'])
-        self.box.set_size_request(min(WIDTH, int(wide - 24)), -1)
-        head = Gtk.Box(spacing=8, margin_bottom=8)
-        self.title = chars.heading(self.name, lib, colours['text'])
-        head.append(self.title)
-        self.counter = label('', 'dim', xalign=1, hexpand=True)
-        head.append(self.counter)
-        self.box.append(head)
-        self.line = Gtk.Box(spacing=9, margin_bottom=8)
-        self.line.append(label('>', 'prompt', margin_start=12))
-        self.entry = Gtk.Entry(placeholder_text=spec['prompt'] if spec else 'Apps, windows, cards, scenes, shortcuts, sums', hexpand=True, has_frame=False, margin_end=10)
-        self.entry.connect('changed', self.typed)
-        self.line.append(self.entry)
-        self.box.append(self.line)
-        self.rows = [self.row(n) for n in range(self.count)]
-        self.hint = label('Enter save   Esc close' if self.asks else '↑ ↓ choose   Enter open   Esc close', 'dim', margin_top=8, xalign=.5)
-        self.box.append(self.hint)
+        if self.split:
+            self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0, css_classes=['panel'])
+            self.box.set_overflow(Gtk.Overflow.HIDDEN)
+            self.box.set_size_request(self.win_w, self.win_h)
+            sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['sidebar'])
+            sidebar.set_size_request(round(205 * max(1.0, scale)), -1)
+            sidebar.append(label('AWM   /   LAUNCH', 'brand', margin_bottom=2, margin_start=2))
+            self.title = label('Apps', 'title', margin_bottom=6, margin_start=2)
+            sidebar.append(self.title)
+            self.entry = Gtk.Entry(placeholder_text='Search…', css_classes=['search'], margin_bottom=6)
+            self.entry.connect('changed', self.typed)
+            sidebar.append(self.entry)
+            self.line = self.entry
+            cat_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+            self.cat_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cat_scroll.set_child(self.cat_box)
+            sidebar.append(cat_scroll)
+            self.box.append(sidebar)
 
-        self.skin = skin.Skin(lib, sock, self.layout_items, 1/40)
-        self.skin.origin = lambda: ((wide - self.skin.get_width()) / 2, (high - self.skin.get_height()) / 2)
-        self.skin.colours(self.accent, *(colours[k] for k in ('text', 'dim', 'line', 'bg', 'raised')))
-        self.skin.switch(True)
-        stack = Gtk.Overlay(child=self.skin)
-        stack.add_overlay(self.box)
-        stack.set_measure_overlay(self.box, True)
-        win.set_child(stack)
+            right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, hexpand=True)
+            rhead = Gtk.Box(spacing=8, css_classes=['content-head'])
+            self.cat_heading = label('Most used', 'title', hexpand=True)
+            rhead.append(self.cat_heading)
+            self.counter = label('', 'dim counter', xalign=1)
+            rhead.append(self.counter)
+            close_b = Gtk.Button(child=label('✕', xalign=.5), css_classes=['quiet'],
+                                 focusable=False, focus_on_click=False, tooltip_text='Close · Esc')
+            close_b.connect('clicked', lambda *_: self.quit())
+            rhead.append(close_b)
+            right.append(rhead)
+
+            self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=['app-list'],
+                                    hexpand=True, vexpand=True)
+            right.append(self.list_box)
+
+            foot = Gtk.Box(spacing=8, css_classes=['foot'])
+            self.hint = label('← → categories   ↑ ↓ choose   Enter open   Esc close', 'dim', hexpand=True)
+            foot.append(self.hint)
+            grip = label('◢', 'grip', xalign=1, tooltip_text='Drag to resize')
+            grip.set_cursor(Gdk.Cursor.new_from_name('se-resize'))
+            drag = Gtk.GestureDrag()
+            self._drag_start = (self.win_w, self.win_h)
+            drag.connect('drag-begin', self._resize_begin)
+            drag.connect('drag-update', self._resize_update)
+            drag.connect('drag-end', self._resize_end)
+            grip.add_controller(drag)
+            foot.append(grip)
+            right.append(foot)
+            self.box.append(right)
+            self.rows = [self.row(n) for n in range(self.count)]
+            win.set_child(self.box)
+            target_widget = self.box
+        else:
+            self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, css_classes=['menu'])
+            self.box.set_size_request(min(round(WIDTH * max(1.0, scale)), int(wide - 24)), -1)
+            head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_bottom=10)
+            head.append(label('AWM   /   LIST', 'brand'))
+            title_row = Gtk.Box(spacing=8)
+            self.title = label(self.name.upper(), 'title', hexpand=True)
+            title_row.append(self.title)
+            self.counter = label('', 'dim counter', xalign=1)
+            title_row.append(self.counter)
+            head.append(title_row)
+            self.box.append(head)
+            self.line = Gtk.Box(spacing=9, margin_bottom=10, css_classes=['line'])
+            self.line.append(label('>', 'prompt', margin_start=12))
+            self.entry = Gtk.Entry(placeholder_text=spec['prompt'] if spec else 'Apps, windows, cards, scenes, shortcuts, sums', hexpand=True, has_frame=False, margin_end=10)
+            self.entry.connect('changed', self.typed)
+            self.line.append(self.entry)
+            self.box.append(self.line)
+            self.cat_box = None
+            self.cat_heading = None
+            self.list_box = self.box
+            self.rows = [self.row(n) for n in range(self.count)]
+            self.hint = label('Enter save   Esc close' if self.asks else '↑ ↓ choose   Enter open   Esc close', 'hint', margin_top=8, xalign=.5)
+            self.box.append(self.hint)
+            win.set_child(self.box)
+            target_widget = self.box
 
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect('key-pressed', self.key)
@@ -284,11 +476,11 @@ class Menu:
         motion = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         motion.connect('enter', self.moved)
         motion.connect('motion', self.moved)
-        stack.add_controller(motion)
+        target_widget.add_controller(motion)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL |
                                           Gtk.EventControllerScrollFlags.DISCRETE)
         wheel.connect('scroll', lambda _c, _x, y: self.scroll(round(y)) or True)
-        stack.add_controller(wheel)
+        target_widget.add_controller(wheel)
         win.connect('close-request', lambda *_: self.quit())
         win.connect('notify::is-active', self.focus_changed)
         self.focused = False
@@ -303,46 +495,96 @@ class Menu:
         line = Gtk.Box(spacing=12)
         for part in (icon, name, about):
             line.append(part)
-        b = Gtk.Button(child=line, focusable=False, focus_on_click=False)
+        b = Gtk.Button(child=line, css_classes=['app-row'], focusable=False, focus_on_click=False)
         b.connect('clicked', lambda *_: self.open(self.top + n))
         b.parts = icon, name, about
-        self.box.append(b)
+        self.list_box.append(b)
         return b
 
-    def layout_items(self, area):
-        Item, found = skin.Item, [skin.Item(skin.PANEL, 0, 0, 0, area.get_width(), area.get_height())]
+    def _resize_begin(self, *_):
+        self._drag_start = (self.win_w, self.win_h)
 
-        def bounds(w):
-            _ok, b = w.compute_bounds(area)
-            return b.get_x(), b.get_y(), b.get_width(), b.get_height()
-        if self.title.dots:
-            found.append(Item(skin.WORD, 0, *bounds(self.title), 0, self.ink, self.name.encode()[:8]))
-        x, y, w, h = bounds(self.line)
-        found += [Item(skin.QUIET, 0, x, y, w, h, .12), Item(skin.BUTTON, 0, x, y, w, h)]
-        for n, b in enumerate(self.rows):
-            if self.top + n >= len(self.found):
-                break
-            box = bounds(b)
-            found.append(Item(skin.QUIET, 0, *box, .55))
-            found.append(Item(skin.BUTTON, skin.LIT | skin.HELD if self.top + n == self.at else skin.FLAT, *box))
-            self.calm(found, bounds, b.parts[0], 26)
-            self.calm(found, bounds, b.parts[1])
-            self.calm(found, bounds, b.parts[2])
-        self.calm(found, bounds, self.hint)
-        self.calm(found, bounds, self.counter)
-        return found
+    def _resize_update(self, _g, dx, dy):
+        max_w = max(560, int(self.view_size[0] - 32))
+        max_h = max(360, int(self.view_size[1] - 48))
+        w = max(520, min(max_w, round(self._drag_start[0] + dx)))
+        h = max(340, min(max_h, round(self._drag_start[1] + dy)))
+        if (w, h) == (self.win_w, self.win_h):
+            return
+        self.win_w, self.win_h = w, h
+        self.box.set_size_request(w, h)
+        self.win.set_default_size(w, h)
+        want = max(4, int((h - round(110 * self.scale)) // (self.row_h + 2)))
+        if want != self.count:
+            while len(self.rows) > want:
+                self.list_box.remove(self.rows.pop())
+            while len(self.rows) < want:
+                self.rows.append(self.row(len(self.rows)))
+            self.count = want
+            self.top = max(0, min(self.top, max(0, len(self.found) - self.count)))
+            self.show()
 
-    @staticmethod
-    def calm(found, bounds, w, words=0):
-        """Only the words need a quiet background, not the whole width of their label."""
-        x, y, wide, high = bounds(w)
-        words = min(wide, words or w.get_layout().get_pixel_size()[0])
-        left = x + (wide - words) * (skin.side(w) if isinstance(w, Gtk.Label) else .5)
-        if words > 0:
-            found.append(skin.Item(skin.QUIET, 0, left, y, words, high, .08))
+    def _resize_end(self, *_):
+        dl.set_pref('menu_size', [self.win_w, self.win_h])
+
+    def build_categories(self):
+        if not self.split:
+            return
+        while child := self.cat_box.get_first_child():
+            self.cat_box.remove(child)
+        self.cat_buttons = {}
+        self.cat_order = []
+        counts = {}
+        for app in self.apps:
+            c = app.get('cat', 'Other')
+            counts[c] = counts.get(c, 0) + 1
+        px = max(18, round(20 * self.scale))
+        for key, title, icons in CATEGORIES:
+            if key == 'all':
+                cnt = len(self.apps)
+            elif key == 'used':
+                cnt = len(frequent(self.apps, self.used, time.time()))
+            else:
+                cnt = counts.get(key, 0)
+            if key != 'all' and cnt == 0:
+                continue
+            img = Gtk.Image.new_from_gicon(Gio.ThemedIcon.new_from_names(list(icons)))
+            img.set_pixel_size(px)
+            name_lbl = label(title, 'cat-name', hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+            cnt_lbl = label(str(cnt), 'cat-count', xalign=1)
+            row = Gtk.Box(spacing=9)
+            row.append(img)
+            row.append(name_lbl)
+            row.append(cnt_lbl)
+            b = Gtk.Button(child=row, css_classes=['nav'], focusable=False, focus_on_click=False)
+            b.connect('clicked', lambda *_, k=key: self.select_category(k))
+            self.cat_box.append(b)
+            self.cat_buttons[key] = b
+            self.cat_order.append(key)
+        self.mark_categories()
+
+    def select_category(self, key):
+        if key not in self.cat_buttons:
+            return
+        self.cat = key
+        if self.cat_heading:
+            self.cat_heading.set_text(self.cat_titles.get(key, key))
+        self.mark_categories()
+        self.typed()
+
+    def step_category(self, delta):
+        if not self.cat_order:
+            return
+        idx = self.cat_order.index(self.cat) if self.cat in self.cat_order else 0
+        self.select_category(self.cat_order[(idx + delta) % len(self.cat_order)])
+
+    def mark_categories(self):
+        for key, b in self.cat_buttons.items():
+            (b.add_css_class if key == self.cat else b.remove_css_class)('lit')
 
     def fill(self, apps):
         self.apps = apps
+        self.build_categories()
         self.typed()
 
     def more(self, future):
@@ -356,7 +598,15 @@ class Menu:
 
     def typed(self, *_):
         text = self.entry.get_text()
-        self.found = search(self.apps + self.others, text, self.used, time.time())
+        now = time.time()
+        if self.split and not text.strip() and self.cat != 'all':
+            if self.cat == 'used':
+                pool = frequent(self.apps, self.used, now)
+            else:
+                pool = [a for a in self.apps if a.get('cat') == self.cat]
+        else:
+            pool = self.apps + self.others
+        self.found = search(pool, text, self.used, now)
         if not self.spec:
             self.found = total(text) + self.found
         self.at = self.top = 0
@@ -368,7 +618,6 @@ class Menu:
             (b.add_css_class if here else b.remove_css_class)('lit')
         if self.apps or self.spec and not self.asks:
             self.counter.set_text(f'{self.at + 1} / {len(self.found)}' if self.found else 'nothing found')
-        self.skin.touch(.1)
 
     def show(self):
         for n, b in enumerate(self.rows):
@@ -411,8 +660,11 @@ class Menu:
         if before is None or before == (x, y):
             return
         for n, b in enumerate(self.rows):
-            ok, box = b.compute_bounds(self.skin)
-            if ok and box.get_y() <= y < box.get_y() + box.get_height() and self.top + n < len(self.found):
+            ref = self.box
+            ok, box = b.compute_bounds(ref)
+            if (ok and box.get_x() <= x < box.get_x() + box.get_width()
+                    and box.get_y() <= y < box.get_y() + box.get_height()
+                    and self.top + n < len(self.found)):
                 if self.top + n != self.at:
                     self.choose(self.top + n)
                 return
@@ -431,6 +683,10 @@ class Menu:
             self.choose(self.at + self.count)
         elif val == Gdk.KEY_Page_Up:
             self.choose(self.at - self.count)
+        elif self.split and val == Gdk.KEY_Left and (ctrl or not self.entry.get_text()):
+            self.step_category(-1)
+        elif self.split and val == Gdk.KEY_Right and (ctrl or not self.entry.get_text()):
+            self.step_category(1)
         else:
             return False
         return True
@@ -532,16 +788,13 @@ if __name__ == '__main__':
                 from gi.repository import Gio
                 infos = None if spec else pool.submit(Gio.AppInfo.get_all)
                 from gi.repository import Gtk4LayerShell as LS, Gtk, Gdk, GLib, Pango
-                import bar_skin as skin
-                import chars
-                painter = skin.load(dl.root()/'bar-strip.so')
                 GLib.set_prgname('awm-menu')
-                ready = bool(painter and sock and Gtk.init_check() and LS.is_supported())
+                ready = bool(sock and Gtk.init_check() and LS.is_supported())
             except (ImportError, ValueError):
                 pass
             if ready:
                 lang.follow()
-                picked = Menu(painter, sock, spec).run(infos, pool)
+                picked = Menu(sock, spec).run(infos, pool)
         finally:
             if dl.read_pid('menu') == os.getpid():
                 dl.clear_pid('menu')

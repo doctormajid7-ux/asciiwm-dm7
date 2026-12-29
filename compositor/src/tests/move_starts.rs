@@ -1,4 +1,4 @@
-use asciiwm::config::BTN_LEFT;
+use asciiwm::config::{BTN_LEFT, BTN_RIGHT};
 use smithay::backend::input::{ButtonState, InputTime};
 use smithay::desktop::Window;
 use smithay::input::pointer::{ButtonEvent, MotionEvent};
@@ -10,12 +10,12 @@ use crate::state::{ClusterMember, FocusTarget, StageWindow};
 
 use super::client::ClientId;
 use super::input_backend::{
-    FakeDevice, key_press, key_release, pointer_relative_motion, pointer_to, press, touch_down,
-    touch_motion, touch_up, trackpad_swipe,
+    FakeDevice, key_press, key_release, pointer_relative_motion, pointer_to, press, release,
+    touch_down, touch_motion, touch_up, trackpad_swipe, wheel_notch_down,
 };
 use super::{
-    Fixture, config, give_ssd, map_window, park_view, server_surface, tick_until_settled,
-    window_by_app_id,
+    Fixture, adopt_last_configure, config, give_ssd, map_window, park_view, server_surface,
+    tick_until_settled, window_by_app_id,
 };
 
 type Surface = wayland_client::protocol::wl_surface::WlSurface;
@@ -445,4 +445,142 @@ fn a_touch_gesture_move_raises_and_focuses_what_it_moves() {
             touch_up(&mut s.f, slot);
         }
     }
+}
+
+#[test]
+fn pin_button_toggles_pin_and_wheel_scales_it() {
+    let mut s = scene(1.0);
+    let a = s.a.clone();
+    let bar = s.f.state().config.decorations.title_bar_height;
+    let m = mouse();
+    let loc = s.f.state().stage.position_of(&a).unwrap().to_f64();
+    let rect = crate::decorations::pin_button_rect(loc, a.geometry().size.w, bar);
+    let at = pt(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    );
+    pointer_to(&mut s.f, &m, at);
+    use smithay::reexports::wayland_server::Resource;
+    let key = crate::decorations::DecorationKey::Surface(server_surface(&a).id());
+    let deco = s.f.state().decorations.get(&key).unwrap();
+    assert!(deco.pin_hovered, "hovering the pin button marks it hovered");
+    assert_eq!(s.f.state().window_scale_percent(&a), 100);
+    press(&mut s.f, &m, BTN_LEFT);
+    release(&mut s.f, &m, BTN_LEFT);
+    assert!(s.f.state().is_pinned(&a), "left click on the pin button pins");
+
+    pointer_to(&mut s.f, &m, at);
+    press(&mut s.f, &m, BTN_RIGHT);
+    release(&mut s.f, &m, BTN_RIGHT);
+    s.f.double_roundtrip(s.id);
+    adopt_last_configure(&mut s.f, s.id, &s.a_surface);
+    assert_eq!(a.geometry().size, Size::from((300, 225)), "right click cycles to 75%");
+    assert_eq!(s.f.state().window_scale_percent(&a), 75);
+    let site = s.f.state().stage.pin_of(&a).unwrap().clone();
+    assert_eq!(
+        site.screen_pos,
+        Point::from((loc.x as i32 + 100, loc.y as i32)),
+        "scaling from the pin button keeps the top-right corner fixed"
+    );
+    let rect = crate::decorations::pin_button_rect(
+        site.screen_pos.to_f64(),
+        a.geometry().size.w,
+        bar,
+    );
+    let cursor = pt(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    );
+    assert_eq!(cursor, at, "the pin button stays under the pointer");
+
+    wheel_notch_down(&mut s.f, &m);
+    s.f.double_roundtrip(s.id);
+    adopt_last_configure(&mut s.f, s.id, &s.a_surface);
+    assert_eq!(a.geometry().size, Size::from((280, 210)), "wheel steps by 10%");
+    assert_eq!(s.f.state().window_scale_percent(&a), 70);
+    let site = s.f.state().stage.pin_of(&a).unwrap().clone();
+    assert_eq!(
+        crate::decorations::pin_button_rect(site.screen_pos.to_f64(), a.geometry().size.w, bar),
+        rect,
+        "repeated scaling keeps the pin button under the pointer"
+    );
+
+    press(&mut s.f, &m, BTN_LEFT);
+    release(&mut s.f, &m, BTN_LEFT);
+    assert!(!s.f.state().is_pinned(&a), "left click on the pin button unpins");
+}
+
+#[test]
+fn minimize_button_spawns_awm_minimize_for_normal_and_pinned_windows() {
+    use smithay::reexports::wayland_server::Resource;
+    let mut s = scene(1.0);
+    let a = s.a.clone();
+    let bar = s.f.state().config.decorations.title_bar_height;
+    let m = mouse();
+    let _spawns = crate::state::capture_spawns();
+    let key = crate::decorations::DecorationKey::Surface(server_surface(&a).id());
+
+    let loc = s.f.state().stage.position_of(&a).unwrap().to_f64();
+    let rect = crate::decorations::minimize_button_rect(loc, a.geometry().size.w, bar);
+    let at = pt(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    );
+    pointer_to(&mut s.f, &m, at);
+    assert!(
+        s.f.state().decorations.get(&key).unwrap().minimize_hovered,
+        "hovering the minimize button marks it hovered"
+    );
+    press(&mut s.f, &m, BTN_LEFT);
+    release(&mut s.f, &m, BTN_LEFT);
+    let spawned = crate::state::take_captured_spawns();
+    assert_eq!(spawned.len(), 1, "minimize click spawns one command");
+    assert!(spawned[0].contains("minimize --id "), "ran {:?}", spawned[0]);
+
+    let rect = crate::decorations::pin_button_rect(loc, a.geometry().size.w, bar);
+    let at = pt(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    );
+    pointer_to(&mut s.f, &m, at);
+    press(&mut s.f, &m, BTN_LEFT);
+    release(&mut s.f, &m, BTN_LEFT);
+    assert!(s.f.state().is_pinned(&a));
+    let site = s.f.state().stage.pin_of(&a).unwrap().clone();
+    let rect = crate::decorations::minimize_button_rect(
+        site.screen_pos.to_f64(),
+        a.geometry().size.w,
+        bar,
+    );
+    let at = pt(
+        rect.loc.x + rect.size.w / 2.0,
+        rect.loc.y + rect.size.h / 2.0,
+    );
+    pointer_to(&mut s.f, &m, at);
+    press(&mut s.f, &m, BTN_LEFT);
+    release(&mut s.f, &m, BTN_LEFT);
+    assert!(!s.f.state().is_pinned(&a), "minimizing a pinned window unpins it");
+    let spawned = crate::state::take_captured_spawns();
+    assert_eq!(spawned.len(), 1, "pinned minimize click spawns one command");
+    assert!(spawned[0].contains("minimize --id "), "ran {:?}", spawned[0]);
+}
+
+#[test]
+fn a_client_minimize_button_spawns_awm_minimize_for_its_window() {
+    let mut s = scene(1.0);
+    let id = s.f.state().stage.id_of(&s.a).unwrap().0;
+    let _spawns = crate::state::capture_spawns();
+    s.f.client(s.id).window(&s.a_surface).set_minimized();
+    s.f.roundtrip(s.id);
+    let spawned = crate::state::take_captured_spawns();
+    assert_eq!(
+        spawned.len(),
+        1,
+        "a client-side minimize button spawns one command: {spawned:?}"
+    );
+    assert!(
+        spawned[0].ends_with(&format!(" minimize --id {id}")),
+        "the command targets that window: {:?}",
+        spawned[0]
+    );
 }

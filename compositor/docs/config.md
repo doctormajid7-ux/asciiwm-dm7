@@ -40,7 +40,7 @@ See [Starting programs](autostart.md#environment-variables).
 | --- | --- |
 | <a id="remember_layout_per_window"></a>[`remember_layout_per_window`](input.md#remember_layout_per_window) | `false` |
 | <a id="repeat_rate"></a>[`repeat_rate`](input.md#repeat_rate) | `25` |
-| <a id="repeat_delay"></a>[`repeat_delay`](input.md#repeat_delay) | `200` |
+| <a id="repeat_delay"></a>[`repeat_delay`](input.md#repeat_delay) | `600` |
 | <a id="layout_independent"></a>[`layout_independent`](input.md#layout_independent) | `true` |
 | <a id="num_lock"></a>[`num_lock`](input.md#num_lock) | `true` |
 | <a id="caps_lock"></a>[`caps_lock`](input.md#caps_lock) | `false` |
@@ -204,6 +204,8 @@ See [Home and bookmarks](bookmarks.md#bookmarks).
 | <a id="animate_blur_fps"></a>[`animate_blur_fps`](appearance.md#animate_blur_fps) | `20` |
 | <a id="animation_speed"></a>[`animation_speed`](appearance.md#animation_speed) | `0.5` |
 | <a id="animation_scale"></a>[`animation_scale`](appearance.md#animation_scale) | `0.95` |
+| <a id="open_animation"></a>[`open_animation`](appearance.md#open_animation) | `"pop"` |
+| <a id="close_animation"></a>[`close_animation`](appearance.md#close_animation) | `"pop"` |
 
 ## `[background]`
 

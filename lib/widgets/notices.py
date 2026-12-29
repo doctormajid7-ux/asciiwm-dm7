@@ -11,7 +11,9 @@ import io
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
+import subprocess
 import sys
 import time
 from urllib.parse import unquote, urlparse
@@ -142,6 +144,27 @@ def main():
     lib = chars.painter() if kit.ASCII else None
     stack, loop = Stack(), GLib.MainLoop()
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    def dnd():
+        return dl.prefs().get('dnd') is True
+
+    def chime():
+        if dl.prefs().get('notice_chime') is not True or dnd():
+            return
+        sound = Path('/usr/share/sounds/freedesktop/stereo/message-new-instant.oga')
+        if shutil.which('canberra-gtk-play'):
+            cmd = ['canberra-gtk-play', '-i', 'message-new-instant']
+        elif shutil.which('paplay') and sound.is_file():
+            cmd = ['paplay', str(sound)]
+        elif shutil.which('pw-play') and sound.is_file():
+            cmd = ['pw-play', str(sound)]
+        else:
+            return
+        try:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
     signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(loop.quit))
 
     win = Gtk.Window(title='AsciiWm · Notices', decorated=False, resizable=False)
@@ -307,6 +330,16 @@ def main():
             end(notice.id, DISMISSED, draw=False)
         show()
 
+    def prefs_changed(*_):
+        if dnd():
+            clear()
+        return False
+
+    prefs_monitor = Gio.File.new_for_path(str(dl.prefs_path())).monitor_file(
+        Gio.FileMonitorFlags.WATCH_MOVES, None)
+    prefs_monitor.connect('changed', prefs_changed)
+    clock['monitor'] = prefs_monitor
+
     def act(number, key):
         notice = next((n for n in stack.items if n.id == number), None)
         if not notice:
@@ -334,7 +367,11 @@ def main():
         elif method == 'Notify':
             app, replaces, icon, title, text, actions, hints, wait = args.unpack()
             notice = stack.add(replaces, app, icon, title, text, actions, hints, wait, sender)
-            show()
+            if dnd():
+                end(notice.id, DISMISSED, draw=False)
+            else:
+                show()
+                chime()
             reply = GLib.Variant('(u)', (notice.id,))
         elif method == 'CloseNotification':
             end(args.unpack()[0], CLOSED)

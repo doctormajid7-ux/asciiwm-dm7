@@ -123,7 +123,7 @@ def render():
         inner.append(clipped(lang.own(n['ssid'])))
         inner.append(label('connected' if n['active'] else 'saved' if n['ssid'] in known else
                            'password' if n['secure'] else 'open', 'small', 1))
-        b = Gtk.Button(child=inner, css_classes=['primary'] if n['active'] else [],
+        b = Gtk.Button(child=inner, css_classes=['row-item', 'lit'] if n['active'] else ['row-item'],
                        tooltip_text=f'{n["ssid"]} · signal {n["signal"]}%' + ('' if n['active'] else ' · click to connect'))
         b.connect('clicked', lambda _, n=n: pick(n))
         items.append(b)

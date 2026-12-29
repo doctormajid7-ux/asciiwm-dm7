@@ -25,6 +25,17 @@ flock -n 7 || die 'already running'
   echo 'AsciiWm: the update could not be used, starting the version before it' >&2
 
 export XDG_CURRENT_DESKTOP=asciiwm XDG_SESSION_DESKTOP=asciiwm XDG_SESSION_TYPE=wayland
+if [[ -z ${QT_QPA_PLATFORMTHEME:-} ]]; then
+  if command -v plasma-apply-colorscheme >/dev/null || [[ -e /usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so ]]; then
+    export QT_QPA_PLATFORMTHEME=kde
+  elif command -v qt6ct >/dev/null; then
+    export QT_QPA_PLATFORMTHEME=qt6ct
+  fi
+fi
+if command -v gnome-keyring-daemon >/dev/null; then
+  eval "$(gnome-keyring-daemon --start --components=secrets,pkcs11,ssh 2>/dev/null || true)"
+  export SSH_AUTH_SOCK GNOME_KEYRING_CONTROL 2>/dev/null || true
+fi
 unit=asciiwm-session.service
 run=("$root/asciiwm" --backend udev --config "$root/config.toml")
 icons=$root/icons:${XCURSOR_PATH:-${XDG_DATA_HOME:-$HOME/.local/share}/icons:$HOME/.icons:/usr/share/icons:/usr/share/pixmaps}

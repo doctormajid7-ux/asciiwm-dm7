@@ -11,6 +11,7 @@ import cairo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit import ASCII, Card, chars, figure, label, row, cairo_rgba, TEAL, ORANGE, MUTED  # noqa: E402
+import design  # noqa: E402
 from gi.repository import GLib, Gtk, Gdk  # noqa: E402
 
 SOUND = '/usr/share/sounds/freedesktop/stereo/complete.oga'
@@ -101,7 +102,7 @@ def main():
         frac = 0.0 if total <= 0 else 1.0 - max(0.0, state['remaining']) / total
         cr.set_line_width(8)
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_source_rgba(*cairo_rgba('#2c384d', 0.85))
+        cr.set_source_rgba(*cairo_rgba(design.BORDER, 0.95))
         cr.arc(cx, cy, r, 0, 2 * math.pi)
         cr.stroke()
         color = TEAL if state['mode'] == 'work' else ORANGE

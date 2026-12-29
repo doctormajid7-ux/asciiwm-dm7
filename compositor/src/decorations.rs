@@ -12,9 +12,13 @@ pub struct WindowDecoration {
     pub width: i32,
     pub focused: bool,
     pub close_hovered: bool,
+    pub minimize_hovered: bool,
+    pub pin_hovered: bool,
     pub scale: i32,
+    pub scale_percent: Option<u32>,
     pub title: String,
     pub pinned: bool,
+    pub pin_button: bool,
     pub corner_radius: i32,
     glow: Option<TitleGlow>,
     fonts_ready: bool,
@@ -23,6 +27,8 @@ pub struct WindowDecoration {
 #[derive(Debug, Clone, Copy)]
 pub enum DecorationHit {
     TitleBar,
+    MinimizeButton,
+    PinButton,
     CloseButton,
     ResizeBorder(xdg_toplevel::ResizeEdge),
     Border(Option<xdg_toplevel::ResizeEdge>),
@@ -58,6 +64,7 @@ impl WindowDecoration {
             scale,
             "",
             false,
+            true,
             corner_radius,
             config,
             None,
@@ -68,9 +75,13 @@ impl WindowDecoration {
             width,
             focused,
             close_hovered: false,
+            minimize_hovered: false,
+            pin_hovered: false,
             scale,
+            scale_percent: Some(100),
             title: String::new(),
             pinned: false,
+            pin_button: true,
             corner_radius,
             fonts_ready: asciiwm::text::fonts_ready(),
         }
@@ -87,6 +98,7 @@ impl WindowDecoration {
         texture_limit: i32,
         title: &str,
         corner_radius: i32,
+        pin_percent: Option<u32>,
         config: &DecorationConfig,
     ) -> bool {
         let scale = bounded_scale(width, scale, floor, texture_limit);
@@ -97,6 +109,7 @@ impl WindowDecoration {
             && scale == self.scale
             && title == self.title
             && corner_radius == self.corner_radius
+            && pin_percent == self.scale_percent
             && fonts_ready == self.fonts_ready
         {
             return false;
@@ -106,6 +119,7 @@ impl WindowDecoration {
         self.pinned = pinned;
         self.scale = scale;
         self.corner_radius = corner_radius;
+        self.scale_percent = pin_percent;
         self.fonts_ready = fonts_ready;
         self.title.clear();
         self.title.push_str(title);
@@ -114,16 +128,45 @@ impl WindowDecoration {
     }
 
     pub fn redraw(&mut self, config: &DecorationConfig) {
+        let title = self.shown_title();
         (self.title_bar, self.glow) = draw_title_bar(
             self.width,
             self.focused,
             self.scale,
-            &self.title,
+            &title,
             self.pinned,
+            self.pin_button,
             self.corner_radius,
             config,
             self.glow.as_ref(),
         );
+    }
+
+    pub fn shown_title(&self) -> String {
+        if self.pin_hovered
+            && let Some(percent) = self.scale_percent
+        {
+            return format!("{percent}%");
+        }
+        self.title.clone()
+    }
+
+    pub fn set_button_hovered(
+        &mut self,
+        close: bool,
+        pin: bool,
+        minimize: bool,
+        config: &DecorationConfig,
+    ) {
+        if self.close_hovered != close
+            || self.pin_hovered != pin
+            || self.minimize_hovered != minimize
+        {
+            self.close_hovered = close;
+            self.pin_hovered = pin;
+            self.minimize_hovered = minimize;
+            self.redraw(config);
+        }
     }
 
     pub fn follow(&mut self, at: Point<f64, Logical>, zoom: f64, stir: f32, dt: f32) -> bool {
@@ -206,6 +249,60 @@ pub fn title_bar_contains(
         && y >= bar_top
         && y < bar_bottom
         && !close_button_contains(pos, window_loc, width, bar_height)
+        && !pin_button_contains(pos, window_loc, width, bar_height)
+        && !minimize_button_contains(pos, window_loc, width, bar_height)
+}
+
+pub fn pin_button_rect(
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> Rectangle<f64, Logical> {
+    let btn_size = f64::from(bar_height);
+    let close = close_button_rect(window_loc, width, bar_height);
+    Rectangle::new(
+        Point::from((close.loc.x - btn_size, close.loc.y)),
+        Size::from((btn_size, btn_size)),
+    )
+}
+
+pub fn pin_button_contains(
+    pos: Point<f64, Logical>,
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> bool {
+    let rect = pin_button_rect(window_loc, width, bar_height);
+    pos.x >= rect.loc.x
+        && pos.x < rect.loc.x + rect.size.w
+        && pos.y >= rect.loc.y
+        && pos.y < rect.loc.y + rect.size.h
+}
+
+pub fn minimize_button_rect(
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> Rectangle<f64, Logical> {
+    let btn_size = f64::from(bar_height);
+    let pin = pin_button_rect(window_loc, width, bar_height);
+    Rectangle::new(
+        Point::from((pin.loc.x - btn_size, pin.loc.y)),
+        Size::from((btn_size, btn_size)),
+    )
+}
+
+pub fn minimize_button_contains(
+    pos: Point<f64, Logical>,
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> bool {
+    let rect = minimize_button_rect(window_loc, width, bar_height);
+    pos.x >= rect.loc.x
+        && pos.x < rect.loc.x + rect.size.w
+        && pos.y >= rect.loc.y
+        && pos.y < rect.loc.y + rect.size.h
 }
 
 pub fn close_button_contains(
@@ -320,6 +417,7 @@ fn draw_title_bar(
     scale: i32,
     title: &str,
     pinned: bool,
+    show_pin: bool,
     corner_radius: i32,
     config: &DecorationConfig,
     before: Option<&TitleGlow>,
@@ -340,7 +438,7 @@ fn draw_title_bar(
     }
 
     if config.title_bar_style == TitleBarStyle::Ascii && asciiwm::text::fonts_ready() {
-        let parts = ascii_line(w, h, s, focused, title, pinned, config);
+        let parts = ascii_line(w, h, s, focused, title, pinned, show_pin, config);
         let mut glow = TitleGlow::new((w, h), s, corner_radius, &parts, config);
         if let Some(glow) = &mut glow {
             if let Some(before) = before {
@@ -385,6 +483,35 @@ fn draw_title_bar(
     draw_line(&mut pixels, w, x0, y0, x1, y1, fg, line_w);
     draw_line(&mut pixels, w, x0, y1, x1, y0, fg, line_w);
 
+    if show_pin {
+        let pin_x = btn_x - btn_size;
+        let pm = (btn_size as f64 * 0.28).round().max(1.0) as i32;
+        let lw = line_w * 0.65;
+        let px0 = pin_x + pm;
+        let py0 = pm;
+        let px1 = pin_x + btn_size - pm;
+        let py1 = h - pm;
+        draw_line(&mut pixels, w, px0, py0, px1, py0, fg, lw);
+        draw_line(&mut pixels, w, px0, py1, px1, py1, fg, lw);
+        draw_line(&mut pixels, w, px0, py0, px0, py1, fg, lw);
+        draw_line(&mut pixels, w, px1, py0, px1, py1, fg, lw);
+        if pinned {
+            let r = (h as f64 * 0.14).round().max(1.5);
+            draw_filled_circle(
+                &mut pixels,
+                w,
+                (pin_x + btn_size / 2) as f64,
+                h as f64 / 2.0,
+                r,
+                fg,
+            );
+        }
+        let min_x = pin_x - btn_size;
+        let mx0 = min_x + pm;
+        let mx1 = min_x + btn_size - pm;
+        draw_line(&mut pixels, w, mx0, h / 2, mx1, h / 2, fg, lw);
+    }
+
     let base_left_pad = CLOSE_BTN_RIGHT_PAD * s + margin;
     let left_pad = if pinned {
         let r = (h as f64 * 0.16).round().max(2.0);
@@ -395,7 +522,11 @@ fn draw_title_bar(
     } else {
         base_left_pad
     };
-    let right_limit = btn_x - TITLE_TEXT_GAP * s;
+    let right_limit = if show_pin {
+        btn_x - 2 * btn_size - TITLE_TEXT_GAP * s
+    } else {
+        btn_x - TITLE_TEXT_GAP * s
+    };
     let available = right_limit - left_pad;
     if available > 0 && !title.is_empty() {
         let font_px = (config.font_size as f32 * PT_TO_PX * s as f32).max(1.0);
@@ -463,6 +594,7 @@ fn ascii_line(
     focused: bool,
     title: &str,
     pinned: bool,
+    show_pin: bool,
     config: &DecorationConfig,
 ) -> Vec<TitlePart> {
     let font_px = title_font_px(config, s);
@@ -483,16 +615,28 @@ fn ascii_line(
 
     let btn_x = w - h - CLOSE_BTN_RIGHT_PAD * s;
     put("[x]", btn_x + (h - measure("[x]")) / 2, fg, false);
+    let pin_x = btn_x - h;
+    let min_x = pin_x - h;
+    if show_pin {
+        let pin_text = if pinned { "[*]" } else { "[p]" };
+        put(
+            pin_text,
+            pin_x + (h - measure(pin_text)) / 2,
+            fg,
+            false,
+        );
+        put("[_]", min_x + (h - measure("[_]")) / 2, fg, false);
+    }
 
     let dash = if focused { "=" } else { "-" };
     let step = (f64::from(measure(&dash.repeat(32))) / 32.0).max(1.0);
     let rule = |from: i32, to: i32| dash.repeat((f64::from(to - from) / step).max(0.0) as usize);
     let left = 2 * CLOSE_BTN_RIGHT_PAD * s;
-    let right = btn_x;
+    let right = if show_pin { min_x } else { btn_x };
     if right <= left {
         return parts;
     }
-    let lead = format!("+{}{}", dash.repeat(2), if pinned { "[*]" } else { "" });
+    let lead = format!("+{}", dash.repeat(2));
     let start = left + measure(&lead);
     let (text, text_w) = asciiwm::text::fit_text(
         title,
@@ -664,7 +808,7 @@ mod tests {
     fn title_bar_for_a_window_past_the_buffer_cap_stays_within_it() {
         let config = DecorationConfig::default();
         let s = 2;
-        let mut bar = draw_title_bar(30_000_000, true, s, "title", false, 8, &config, None).0;
+        let mut bar = draw_title_bar(30_000_000, true, s, "title", false, true, 8, &config, None).0;
         let h = (config.title_bar_height * s) as usize;
         assert_eq!(byte_len(&mut bar), MAX_BUFFER_EXTENT as usize * h * 4);
     }
@@ -672,15 +816,80 @@ mod tests {
     #[test]
     fn title_bar_with_zero_corner_radius_has_opaque_top_left_pixel() {
         let config = DecorationConfig::default();
-        let mut bar = draw_title_bar(200, true, 1, "", false, 0, &config, None).0;
+        let mut bar = draw_title_bar(200, true, 1, "", false, true, 0, &config, None).0;
         assert_eq!(pixel_at(&mut bar, 0, 0, 200)[3], config.bg_color[3]);
     }
 
     #[test]
     fn title_bar_with_rounded_corners_has_transparent_top_left_pixel() {
         let config = DecorationConfig::default();
-        let mut bar = draw_title_bar(200, true, 1, "", false, 16, &config, None).0;
+        let mut bar = draw_title_bar(200, true, 1, "", false, true, 16, &config, None).0;
         assert_eq!(pixel_at(&mut bar, 0, 0, 200)[3], 0);
+    }
+
+    #[test]
+    fn minimize_button_sits_left_of_pin_and_takes_its_own_hit_area() {
+        let loc = loc(0, 100);
+        let minimize = minimize_button_rect(loc, 400, 25);
+        let pin = pin_button_rect(loc, 400, 25);
+        let close = close_button_rect(loc, 400, 25);
+        assert_eq!(minimize.loc.x + minimize.size.w, pin.loc.x);
+        assert_eq!(pin.loc.x + pin.size.w, close.loc.x);
+        let inside = pt(
+            minimize.loc.x + minimize.size.w / 2.0,
+            minimize.loc.y + minimize.size.h / 2.0,
+        );
+        assert!(minimize_button_contains(inside, loc, 400, 25));
+        assert!(!pin_button_contains(inside, loc, 400, 25));
+        assert!(!close_button_contains(inside, loc, 400, 25));
+        assert!(!title_bar_contains(inside, loc, 400, 25));
+    }
+
+    #[test]
+    fn hovering_the_pin_button_shows_the_scale_percentage() {
+        let config = DecorationConfig::default();
+        let mut deco = WindowDecoration::new(300, true, &config);
+        deco.update(
+            300,
+            true,
+            false,
+            1,
+            1,
+            MAX_BUFFER_EXTENT,
+            "Notes",
+            8,
+            Some(100),
+            &config,
+        );
+        deco.set_button_hovered(false, true, false, &config);
+        assert_eq!(deco.shown_title(), "100%");
+        assert!(deco.update(
+            270,
+            true,
+            false,
+            1,
+            1,
+            MAX_BUFFER_EXTENT,
+            "Notes",
+            8,
+            Some(90),
+            &config,
+        ));
+        assert_eq!(deco.shown_title(), "90%");
+        assert!(!deco.update(
+            270,
+            true,
+            false,
+            1,
+            1,
+            MAX_BUFFER_EXTENT,
+            "Notes",
+            8,
+            Some(90),
+            &config,
+        ));
+        deco.set_button_hovered(false, false, false, &config);
+        assert_eq!(deco.shown_title(), "Notes");
     }
 
     #[test]
@@ -696,6 +905,7 @@ mod tests {
             MAX_BUFFER_EXTENT,
             "",
             config.corner_radius,
+            None,
             &config,
         );
         assert!(!deco.update(
@@ -707,9 +917,21 @@ mod tests {
             MAX_BUFFER_EXTENT,
             "",
             config.corner_radius,
+            None,
             &config
         ));
-        assert!(deco.update(200, true, false, 1, 1, MAX_BUFFER_EXTENT, "", 0, &config));
+        assert!(deco.update(
+            200,
+            true,
+            false,
+            1,
+            1,
+            MAX_BUFFER_EXTENT,
+            "",
+            0,
+            None,
+            &config
+        ));
         assert_eq!(deco.corner_radius, 0);
     }
 
@@ -724,8 +946,30 @@ mod tests {
             .expect("the font scan finishes");
         let config = DecorationConfig::default();
         let mut deco = WindowDecoration::new(5000, true, &config);
-        deco.update(5000, true, false, 4, 1, MAX_BUFFER_EXTENT, "", 8, &config);
-        let redrawn = deco.update(5000, true, false, 4, 1, MAX_BUFFER_EXTENT, "", 8, &config);
+        deco.update(
+            5000,
+            true,
+            false,
+            4,
+            1,
+            MAX_BUFFER_EXTENT,
+            "",
+            8,
+            None,
+            &config,
+        );
+        let redrawn = deco.update(
+            5000,
+            true,
+            false,
+            4,
+            1,
+            MAX_BUFFER_EXTENT,
+            "",
+            8,
+            None,
+            &config,
+        );
 
         let h = (config.title_bar_height * 3) as usize;
         assert_eq!(
@@ -753,7 +997,18 @@ mod tests {
     fn a_title_bar_too_wide_at_its_floor_is_drawn_clamped_at_the_floor() {
         let config = DecorationConfig::default();
         let mut deco = WindowDecoration::new(20_000, true, &config);
-        deco.update(20_000, true, false, 4, 2, MAX_BUFFER_EXTENT, "", 8, &config);
+        deco.update(
+            20_000,
+            true,
+            false,
+            4,
+            2,
+            MAX_BUFFER_EXTENT,
+            "",
+            8,
+            None,
+            &config,
+        );
 
         let h = (config.title_bar_height * 2) as usize;
         assert_eq!(
@@ -834,6 +1089,20 @@ mod tests {
     fn title_bar_contains_point_in_right_pad_strip_returns_true() {
         let strip = 400.0 - PAD as f64 / 2.0;
         assert!(title_bar_contains(pt(strip, 80.0), loc(0, 100), 400, 25));
+    }
+
+    #[test]
+    fn pin_button_sits_left_of_close_and_takes_its_own_hit_area() {
+        let loc = loc(0, 100);
+        let pin = pin_button_rect(loc, 400, 25);
+        let close = close_button_rect(loc, 400, 25);
+        assert_eq!(pin.size.w, 25.0);
+        assert_eq!(pin.size.h, 25.0);
+        assert_eq!(pin.loc.x + pin.size.w, close.loc.x);
+        let inside = pt(pin.loc.x + 1.0, pin.loc.y + 1.0);
+        assert!(pin_button_contains(inside, loc, 400, 25));
+        assert!(!title_bar_contains(inside, loc, 400, 25));
+        assert!(!close_button_contains(inside, loc, 400, 25));
     }
 
     #[test]

@@ -808,6 +808,7 @@ mod tests {
             wheel_zoom_flight: None,
             momentum: MomentumState::new(0.96),
             panning: false,
+            center_snap_pending: false,
             edge_pan_velocity: None,
             edge_pan_screen_pos: None,
             edge_pan_delay: None,

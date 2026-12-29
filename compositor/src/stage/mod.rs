@@ -90,6 +90,7 @@ struct Entry<W> {
     position: CanvasLoc,
     placement: Placement,
     pinned: Option<PinnedSite>,
+    scale_base: Option<Size<i32, Logical>>,
 }
 
 pub struct StageEntry<'a, W> {
@@ -161,6 +162,7 @@ impl<W: StageElement> Stage<W> {
                 position,
                 placement: Placement::default(),
                 pinned: None,
+                scale_base: None,
             });
         }
     }
@@ -187,6 +189,7 @@ impl<W: StageElement> Stage<W> {
             e.position = position.into();
             e.placement = Placement::default();
             e.pinned = None;
+            e.scale_base = None;
         }
         self.replace(window, stand_in);
     }
@@ -694,7 +697,27 @@ impl<W: StageElement> Stage<W> {
     where
         W: PartialEq<Q>,
     {
-        self.entry_mut(window).and_then(|e| e.pinned.take())
+        if let Some(e) = self.entry_mut(window) {
+            e.scale_base = None;
+            return e.pinned.take();
+        }
+        None
+    }
+
+    pub fn scale_base<Q>(&self, window: &Q) -> Option<Size<i32, Logical>>
+    where
+        W: PartialEq<Q>,
+    {
+        self.entry(window).and_then(|e| e.scale_base)
+    }
+
+    pub fn set_scale_base<Q>(&mut self, window: &Q, base: Size<i32, Logical>)
+    where
+        W: PartialEq<Q>,
+    {
+        if let Some(e) = self.entry_mut(window) {
+            e.scale_base = Some(base);
+        }
     }
 
     pub fn pin_of<Q>(&self, window: &Q) -> Option<&PinnedSite>

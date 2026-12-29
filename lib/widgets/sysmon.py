@@ -6,7 +6,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit import ASCII, Card, chars, figure, label, row, rounded_rect, cairo_rgba, TEAL, ORANGE, BLUE  # noqa: E402
+from kit import ASCII, Card, chars, figure, label, row  # noqa: E402
+import design  # noqa: E402
+from dotmatrix import DotBar, LedIcon, draw_dot_sparkline  # noqa: E402
 from desktop_data import batteries  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
 
@@ -68,24 +70,14 @@ def spark(cr, w, h, values, color, peak=None):
     if ASCII:
         chars.plot(cr, w, h, values, color, peak)
         return
-    cr.set_source_rgba(*cairo_rgba(color, 0.10))
-    cr.rectangle(0, 0, w, h)
-    cr.fill()
-    if len(values) < 2:
-        return
-    peak = peak or max(max(values), 1e-9)
-    step = w / max(1, len(values) - 1)
-    cr.move_to(0, h - (values[0] / peak) * (h - 2))
-    for i, v in enumerate(values[1:], 1):
-        cr.line_to(i * step, h - (v / peak) * (h - 2))
-    cr.set_source_rgba(*cairo_rgba(color, 1))
-    cr.set_line_width(1.5)
-    cr.stroke()
-    cr.line_to(w, h)
-    cr.line_to(0, h)
-    cr.close_path()
-    cr.set_source_rgba(*cairo_rgba(color, 0.13))
-    cr.fill()
+    draw_dot_sparkline(cr, w, h, values, color, peak=peak)
+
+
+def tag(symbol, text):
+    box = row(4)
+    box.append(LedIcon(symbol, 11, design.LED_SOFT, glow=False))
+    box.append(label(text, 'tiny'))
+    return box
 
 
 def main():
@@ -95,11 +87,11 @@ def main():
     card.body.append(cpu_line)
     cpu_v = figure('—', 50)
     cpu_line.append(cpu_v)
-    cpu_tag = label('CPU', 'tiny')
+    cpu_tag = tag('cpu', 'CPU')
     cpu_tag.set_valign(Gtk.Align.END)
-    cpu_tag.set_margin_bottom(9)
+    cpu_tag.set_halign(Gtk.Align.END)
     cpu_tag.set_hexpand(True)
-    cpu_tag.set_xalign(1)
+    cpu_tag.set_margin_bottom(9)
     cpu_line.append(cpu_tag)
 
     cpu_area = Gtk.DrawingArea()
@@ -109,8 +101,8 @@ def main():
 
     mem_head = row(spacing=8)
     card.body.append(mem_head)
-    mem_tag = label('MEM', 'tiny')
-    mem_tag.set_size_request(34, -1)
+    mem_tag = tag('ram', 'MEM')
+    mem_tag.set_size_request(44, -1)
     mem_head.append(mem_tag)
     mem_l = label('', 'small')
     mem_l.set_hexpand(True)
@@ -118,15 +110,13 @@ def main():
     mem_head.append(mem_l)
     mem_pct = label('', 'small')
     mem_head.append(mem_pct)
-    mem_bar = Gtk.ProgressBar()
-    mem_bar.set_show_text(False)
-    mem_bar.set_size_request(-1, 5)
+    mem_bar = DotBar(0.0, height=9)
     card.body.append(mem_bar)
 
     net_head = row(spacing=8)
     card.body.append(net_head)
-    net_tag = label('NET', 'tiny')
-    net_tag.set_size_request(34, -1)
+    net_tag = tag('speed', 'NET')
+    net_tag.set_size_request(44, -1)
     net_head.append(net_tag)
     net_l = label('', 'small')
     net_l.set_hexpand(True)
@@ -146,10 +136,10 @@ def main():
              'net_hist': [0.0] * 60, 'down': 0.0, 'up': 0.0}
 
     def draw_cpu(area, cr, w, h):
-        spark(cr, w, h, state['cpu_hist'], TEAL, peak=100)
+        spark(cr, w, h, state['cpu_hist'], design.LED, peak=100)
 
     def draw_net(area, cr, w, h):
-        spark(cr, w, h, state['net_hist'], ORANGE)
+        spark(cr, w, h, state['net_hist'], design.WARN)
 
     cpu_area.set_draw_func(draw_cpu)
     net_area.set_draw_func(draw_net)
@@ -162,6 +152,7 @@ def main():
             pct = max(0.0, min(100.0, 100 * (1 - didle / dtotal))) if dtotal else 0.0
             state['cpu_hist'] = state['cpu_hist'][1:] + [pct]
             cpu_v.set_text(f'{pct:.0f}%')
+            (cpu_v.add_css_class if pct >= 88 else cpu_v.remove_css_class)('warn')
         state['cpu'] = cpu
         mem = read_mem()
         if mem:
@@ -170,7 +161,8 @@ def main():
             frac = used / total if total else 0
             mem_l.set_text(f'{used / 1048576:.1f} / {total / 1048576:.1f} GB')
             mem_pct.set_text(f'{frac * 100:.0f}%')
-            mem_bar.set_fraction(frac)
+            mem_bar.set_value(frac)
+            mem_bar.set_warn(frac >= .88)
         net = read_net()
         now = time.time()
         dt = max(0.2, now - state['t'])

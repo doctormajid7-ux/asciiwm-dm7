@@ -1,4 +1,5 @@
 mod backend;
+mod dbus;
 mod decorations;
 mod grabs;
 mod handlers;
@@ -205,6 +206,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(server) => data.ipc_server = Some(server),
         Err(e) => tracing::warn!("IPC server failed to start: {e}"),
     }
+
+    let (dbus_tx, dbus_channel) =
+        smithay::reexports::calloop::channel::channel::<crate::dbus::DbRequest>();
+    event_loop
+        .handle()
+        .insert_source(dbus_channel, |event, _, data: &mut AsciiWm| {
+            if let smithay::reexports::calloop::channel::Event::Msg(request) = event {
+                data.handle_dbus_request(request);
+            }
+        })?;
+    data.dbus = crate::dbus::start(dbus_tx);
 
     let export_to_session = !nested;
 

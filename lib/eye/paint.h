@@ -15,23 +15,32 @@ struct slot {
     float x, y;
     uint32_t *cells;
 };
-#define CW 7
-#define CH 12
+#define MAX_CW 24
+#define MAX_CH 40
 #define GL 16
+static int CW = 7, CH = 12, FONT_PX = 11;
 static const char glyphs[] = " .:-=+?x7$#%&8@M";
-static unsigned char atlas[GL][CH][CW];
+static unsigned char atlas[GL][MAX_CH][MAX_CW];
 static void init_font(void) {
+    const char *env = getenv("AWM_BG_ASCII_SIZE");
+    int sz = env ? atoi(env) : 11;
+    if (sz < 7 || sz > 24)
+        sz = 11;
+    FONT_PX = sz;
+    CW = MAX(4, MIN(MAX_CW, (int)lroundf(sz * 7.f / 11.f)));
+    CH = MAX(7, MIN(MAX_CH, (int)lroundf(sz * 12.f / 11.f)));
+    float base = roundf(CH * 10.f / 12.f);
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, CW, CH);
     cairo_t *cr = cairo_create(s);
     cairo_select_font_face(cr, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 11);
+    cairo_set_font_size(cr, FONT_PX);
     for (int k = 0; k < GL; k++) {
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
         cairo_paint(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
         cairo_set_source_rgb(cr, 1, 1, 1);
         char c[] = {glyphs[k], 0};
-        cairo_move_to(cr, 0, 10);
+        cairo_move_to(cr, 0, base);
         cairo_show_text(cr, c);
         cairo_surface_flush(s);
         for (int j = 0; j < CH; j++)

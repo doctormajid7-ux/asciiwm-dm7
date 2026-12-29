@@ -21,6 +21,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -69,17 +71,23 @@ from pulse_view import Pulse  # noqa: E402
 import tray  # noqa: E402
 import bar_skin as skin  # noqa: E402
 from bar_skin import WARN, ascii_css, css  # noqa: E402
+import design  # noqa: E402
+import dotmatrix  # noqa: E402
+from dotmatrix import LedIcon  # noqa: E402
 import lang  # noqa: E402
 from kit import cairo_rgba, rounded_rect  # noqa: E402
 
 NAME = 'asciiwm.bar'
 SOCK = str(RUNTIME / 'asciiwm' / f'ipc-{WL}.sock')
 ASCIIWM, AWM, AWMW = (str(ROOT / n) for n in ('asciiwm', 'awm', 'awmw'))
+LAUNCH = str(ROOT / 'launch')
 
 SCENES = {layer: (name, accent) for name, (layer, accent) in dl.BACKDROPS.items()}
 STILL = ('still', dl.STILL_ACCENT)
 SHELL_COLORS = dl.shell_colors()
 SIDE = dl.bar_side()
+MODE = dl.bar_mode()
+SCALE = dl.bar_scale()
 TALL = SIDE in ('left', 'right')
 MARGIN = 8
 ICONS = 6 if TALL else 9
@@ -92,6 +100,30 @@ DROP_ORDER = ('title', 'speed', 'ocr', 'colors', 'calc', 'brightness', 'compact 
               'picker')
 LAST_RESORT = ('battery', 'volume', 'wifi', 'snip')
 
+FAVORITE_EXES = {
+    'alt+e': ('dolphin', 'nautilus', 'thunar', 'nemo', 'pcmanfm-qt', 'pcmanfm', 'caja', 'cosmic-files'),
+    'alt+b': ('firefox', 'firefox-esr', 'librewolf', 'zen-browser', 'chromium', 'chromium-browser',
+              'google-chrome-stable', 'google-chrome', 'brave', 'brave-browser', 'vivaldi-stable', 'epiphany', 'falkon'),
+    'alt+m': ('gnome-text-editor', 'kate', 'mousepad', 'gedit', 'xed', 'pluma', 'featherpad'),
+    'alt+v': ('visual-studio-code-electron', 'code', 'code-oss', 'codium', 'zed', 'zeditor'),
+}
+
+
+def desktop_args(line):
+    """Arguments of a desktop Exec line, without the file field codes."""
+    try:
+        words = shlex.split(line or '')
+    except ValueError:
+        words = (line or '').split()
+    args = []
+    for word in words:
+        if word == '%i':
+            continue
+        word = re.sub(r'%[fFuUdDnNivm]', '', word)
+        if word:
+            args.append(word)
+    return args
+
 
 def making_room(idle=()):
     """What gives way, step by step: the name of a part, or how many icons are left."""
@@ -99,13 +131,57 @@ def making_room(idle=()):
     return (*idle, *DROP_ORDER[:early], ICONS*2//3, *DROP_ORDER[early:], ICONS//3, *LAST_RESORT, 1, 0)
 
 
-def tall_css():
+def tall_css(scale=1.0):
     """On top of the others: a bar at the left or right."""
-    return """
-.island { padding: 6px 3px; min-width: 44px; min-height: 0; }
-.island button { padding: 0; min-height: 29px; }
-.island button.tool { padding: 0; min-height: 26px; }
-.island .main { font-size: 11px; }
+    px = design.px
+    return f"""
+.island {{ padding: {px(4, scale)}px; min-width: {px(42, scale)}px; min-height: 0; border-radius: {px(16, scale)}px; }}
+.island button {{ padding: 0; min-height: {px(30, scale)}px; min-width: {px(30, scale)}px; }}
+.island button.tool {{ padding: 0; min-height: {px(28, scale)}px; }}
+.island .main {{ font-size: {px(12, scale)}px; }}
+.island .weather {{ font-size: {px(12, scale)}px; }}
+"""
+
+
+def popover_css(p, accent, scale=1.0):
+    """Thumbnail previews and the power menu, in the same Ferron x dotmatrix glass."""
+    px = design.px
+    accent = accent or design.LED
+    return f"""
+popover.power-pop {{ background: transparent; }}
+popover.power-pop > contents, .thumb-preview {{
+    background: {design.rgba(design.SURFACE, .985)}; color: {design.TEXT};
+    border: 1px solid {design.BORDER}; border-radius: {px(18, scale)}px;
+    padding: {px(8, scale)}px; box-shadow: 0 12px 34px rgba(0, 0, 0, .46); }}
+.thumb-tile {{ background: transparent; border: 1px solid transparent; box-shadow: none; padding: 0;
+               border-radius: {px(12, scale)}px; min-height: 0; }}
+.thumb-tile:hover {{ background: {design.RAISED}; border-color: transparent; }}
+.thumb-card {{ background: {design.SURFACE_2}; border: 1px solid {design.BORDER};
+               border-radius: {px(12, scale)}px; padding: {px(5, scale)}px; }}
+.thumb-tile:hover .thumb-card {{ border-color: {accent}; }}
+.thumb-picture {{ background: {design.INK}; border-radius: {px(8, scale)}px; }}
+.thumb-title {{ color: {design.TEXT}; font-size: {px(12, scale)}px;
+                font-family: {design.FONT_UI}; }}
+.thumb-close {{ background: {design.rgba(design.SURFACE_2, .92)}; color: {design.TEXT};
+                border: 1px solid {design.BORDER}; border-radius: 99px;
+                min-width: {px(22, scale)}px; min-height: {px(22, scale)}px; padding: 0; margin: {px(4, scale)}px;
+                font-size: {px(12, scale)}px; font-weight: 700; box-shadow: none; }}
+.thumb-close:hover {{ background: {accent}; border-color: {accent}; }}
+.power-menu {{ min-width: {px(210, scale)}px; }}
+.power-pop .power-menu .power-title {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_DOT}; font-size: {px(11, scale)}px;
+                font-weight: 900; letter-spacing: 1.4px; padding: {px(2, scale)}px {px(6, scale)}px {px(6, scale)}px; }}
+.power-pop .power-menu .power-item {{ background: transparent; border: 1px solid transparent; box-shadow: none;
+               padding: {px(7, scale)}px {px(9, scale)}px; border-radius: {px(10, scale)}px;
+               min-height: 0; min-width: 0; color: {design.TEXT}; }}
+.power-pop .power-menu .power-item:focus {{ background: transparent; border-color: transparent; box-shadow: none; outline: none; }}
+.power-pop .power-menu .power-item:hover {{ background: {design.rgba(design.TEXT, .07)}; border-color: {design.rgba(design.TEXT, .09)}; }}
+.power-pop .power-menu.guard .power-item:hover {{ background: transparent; border-color: transparent; }}
+.power-pop .power-menu .power-item.armed {{ background: {design.rgba(accent, .18)}; border-color: {design.rgba(accent, .50)}; }}
+.power-pop .power-menu .power-item.armed label {{ color: {design.LED_SOFT}; }}
+.power-pop .power-menu .power-item label {{ color: {design.TEXT}; font-size: {px(13, scale)}px;
+                     font-family: {design.FONT_UI}; font-weight: 500; }}
+.power-pop .power-menu .power-note {{ color: {design.MUTED}; font-size: {px(11, scale)}px; margin-top: {px(4, scale)}px;
+               padding: 0 {px(6, scale)}px; font-family: {design.FONT_UI}; }}
 """
 
 
@@ -192,23 +268,58 @@ class Ring(Gtk.Overlay):
     """A gauge with a symbol, or a short word when the symbol font is missing."""
     def __init__(self, bar, glyph='', word='', size=28):
         super().__init__(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        self.base_size = size
+        px = max(20, round(size * bar.scale))
         self.bar, self.value, self.warn = bar, 0.0, False
         bar.rings.append(self)
-        self.area = Gtk.DrawingArea(content_width=size, content_height=size)
+        self.area = Gtk.DrawingArea(content_width=px, content_height=px)
         self.area.set_draw_func(self.draw)
         self.set_child(self.area)
         self.text = label('glyph' if bar.symbols else 'word')
         self.text.set_halign(Gtk.Align.CENTER)
         self.text.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.text)
+        self.icon = None
+        if not bar.ascii and dotmatrix.has_icon(glyph):
+            self.icon = LedIcon(glyph, max(12, round(px * .64)), color=design.TEXT, glow=False)
+            self.add_overlay(self.icon)
         self.symbol(glyph, word)
 
+    def resize(self, px):
+        self.area.set_content_width(px)
+        self.area.set_content_height(px)
+        if self.icon is not None:
+            self.icon.set_pixel_size(max(12, round(px * .64)))
+
     def symbol(self, glyph, word):
-        self.text.set_text(glyph if self.bar.symbols else word)
+        if not self.bar.ascii and self.icon is None and dotmatrix.has_icon(glyph):
+            px = max(20, round(self.base_size * self.bar.scale))
+            self.icon = LedIcon(glyph, max(12, round(px * .64)), color=design.TEXT, glow=False)
+            self.add_overlay(self.icon)
+        if self.icon is not None and dotmatrix.has_icon(glyph):
+            self.icon.set_symbol(glyph)
+            self.icon.set_visible(True)
+            self.text.set_visible(False)
+        else:
+            if self.icon is not None:
+                self.icon.set_visible(False)
+            self.text.set_css_classes(['glyph' if self.bar.symbols else 'word'])
+            self.text.set_text(glyph if self.bar.symbols else word)
+            self.text.set_visible(True)
+
+    def dot_text(self, text, cls='ring-word'):
+        if self.icon is not None:
+            self.icon.set_visible(False)
+        if self.text.get_css_classes() != [cls]:
+            self.text.set_css_classes([cls])
+        text = str(text)
+        if self.text.get_text() != text:
+            self.text.set_text(text)
+        if not self.text.get_visible():
+            self.text.set_visible(True)
 
     def number(self, text):
-        self.text.set_css_classes(['num'])
-        self.text.set_text(text)
+        self.dot_text(text, 'num')
 
     def update(self, value, warn=False):
         value = max(0.0, min(1.0, value))
@@ -220,24 +331,16 @@ class Ring(Gtk.Overlay):
     def draw(self, _a, cr, w, h):
         if self.bar.ascii:
             return
-        r = min(w, h) / 2 - 2
-        cr.set_line_width(2.6)
-        cr.set_line_cap(1)
-        cr.set_source_rgba(*cairo_rgba(self.bar.colors['line'], .7))
-        cr.arc(w/2, h/2, r, 0, 2*math.pi)
-        cr.stroke()
-        if self.value > 0:
-            cr.set_source_rgba(*cairo_rgba(WARN if self.warn else self.bar.accent))
-            cr.arc(w/2, h/2, r, -math.pi/2, -math.pi/2 + 2*math.pi*self.value)
-            cr.stroke()
+        dotmatrix.draw_dot_ring(cr, w, h, self.value, self.bar.accent, design.DIM, self.warn)
 
 
 class Radar(Gtk.DrawingArea):
     """Every window to scale, plus the frame you are looking through."""
-    W, H = (44, 52) if TALL else (150, 32)
+    BASE = (44, 52) if TALL else (150, 32)
 
     def __init__(self, bar):
-        super().__init__(content_width=self.W, content_height=self.H, valign=Gtk.Align.CENTER,
+        super().__init__(content_width=round(self.BASE[0] * bar.scale),
+                         content_height=round(self.BASE[1] * bar.scale), valign=Gtk.Align.CENTER,
                          tooltip_text='Radar · click to fly there, scroll to zoom, right-click for the map')
         self.bar, self.hits, self.view = bar, [], (1, 0, 0)
         self.set_cursor(Gdk.Cursor.new_from_name('pointer'))
@@ -269,14 +372,17 @@ class Radar(Gtk.DrawingArea):
         return boxes, (x, y, (box[2]-box[0])*t[0], (box[3]-box[1])*t[0])
 
     def draw(self, _a, cr, w, h):
-        c = self.bar.colors
         boxes, frame = self.place(w, h)
         if self.bar.ascii:
             return
         rounded_rect(cr, .5, .5, w-1, h-1, 10)
-        cr.set_source_rgba(*cairo_rgba(c['raised'], .55))
+        cr.set_source_rgba(*cairo_rgba(design.SURFACE_2, .90))
         cr.fill_preserve()
+        cr.save()
         cr.clip()
+        dotmatrix.draw_dots(cr, 4, 4, max(2, int((w - 8) // 7)), max(2, int((h - 8) // 6)), 6,
+                            design.TEXT, .10)
+        cr.restore()
         if not frame:
             return
         for x, y, sw, sh, win in boxes:
@@ -284,12 +390,12 @@ class Radar(Gtk.DrawingArea):
             if win.get('is_focused'):
                 cr.set_source_rgba(*cairo_rgba(self.bar.accent, .95))
             else:
-                cr.set_source_rgba(*cairo_rgba(c['dim'], .25 if win.get('suspended') else .62))
+                cr.set_source_rgba(*cairo_rgba(design.MUTED, .25 if win.get('suspended') else .62))
             cr.fill()
         rounded_rect(cr, *frame, 3)
-        cr.set_source_rgba(*cairo_rgba(c['text'], .10))
+        cr.set_source_rgba(*cairo_rgba(design.TEXT, .08))
         cr.fill_preserve()
-        cr.set_source_rgba(*cairo_rgba(c['text'], .9))
+        cr.set_source_rgba(*cairo_rgba(design.TEXT, .9))
         cr.set_line_width(1.2)
         cr.stroke()
 
@@ -303,31 +409,248 @@ class Radar(Gtk.DrawingArea):
 
 
 class App(Gtk.Button):
-    """One window: its icon over a dash that stretches when focused."""
-    def __init__(self, bar, win):
+    """One app: a trait when active, a point when open, a grey icon asleep, a count for several windows.
+
+    Hovering shows one compact thumbnail per window, each with its own close cross. One click on
+    the icon switches to the app at once, and one click on a thumbnail switches to that window.
+    """
+    def __init__(self, bar, windows):
         super().__init__(css_classes=['app'], valign=Gtk.Align.CENTER)
+        self.bar = bar
+        self.windows = list(windows)
+        self.win_id = self.windows[0]['id']
+        self.count, self.active = len(self.windows), False
+        self.pop = None
+        self.hover_id = self.hide_id = None
+        self.gen = 0
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
         self.mark = None
+        self.image = None
+        win = self.windows[0]
         if bar.ascii:
+            top = Gtk.Box(spacing=1, halign=Gtk.Align.CENTER)
             name = (win.get('app_id') or 'APP').rsplit('.', 1)[-1]
             tag = ''.join(c for c in name if c.isascii() and c.isalnum())[:3].upper()
-            box.append(label('word', tag or 'APP'))
-            self.mark = label('word', '...')
+            top.append(label('word', tag or 'APP'))
+            self.badge = label('count')
+            self.badge.set_xalign(.5)
+            self.badge.set_visible(False)
+            top.append(self.badge)
+            box.append(top)
+            self.mark = label('word mark', ' . ')
             box.append(self.mark)
         else:
-            image = Gtk.Image.new_from_gicon(bar.icon(win.get('app_id') or ''))
-            image.set_pixel_size(20)
-            box.append(image)
+            holder = Gtk.Overlay(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+            self.image = Gtk.Image.new_from_gicon(bar.icon(win.get('app_id') or ''))
+            self.image.set_pixel_size(max(16, round(20 * bar.scale)))
+            holder.set_child(self.image)
+            self.badge = label('count')
+            self.badge.set_xalign(.5)
+            self.badge.set_halign(Gtk.Align.END)
+            self.badge.set_valign(Gtk.Align.START)
+            self.badge.set_visible(False)
+            holder.add_overlay(self.badge)
+            box.append(holder)
             box.append(Gtk.Box(css_classes=['dash'], halign=Gtk.Align.CENTER))
         self.set_child(box)
-        self.connect('clicked', lambda *_: bar.go(win['id']))
+        self.connect('clicked', lambda *_: self.activate())
+        on_press(self, 3, lambda *_: run(AWM, 'minimize', '--id', str(self.win_id)))
+        motion = Gtk.EventControllerMotion()
+        motion.connect('enter', lambda *_: self.hover(True))
+        motion.connect('leave', lambda *_: self.hover(False))
+        self.add_controller(motion)
 
-    def update(self, win):
+    def activate(self):
+        """One click on the icon: close any preview and show the app."""
+        self.close_pop()
+        self.bar.go(self.win_id)
+
+    def hover(self, on):
+        if on:
+            self.cancel_hide()
+            if self.pop is None and self.hover_id is None:
+                self.hover_id = GLib.timeout_add(240, self.show_pop)
+        else:
+            if self.hover_id:
+                GLib.source_remove(self.hover_id)
+                self.hover_id = None
+            self.later_hide()
+
+    def cancel_hide(self):
+        if self.hide_id:
+            GLib.source_remove(self.hide_id)
+            self.hide_id = None
+
+    def later_hide(self):
+        if self.pop is not None and self.hide_id is None:
+            self.hide_id = GLib.timeout_add(220, self.hide_pop)
+
+    def hide_pop(self):
+        self.hide_id = None
+        self.close_pop()
+        return False
+
+    def close_pop(self):
+        self.gen += 1
+        if self.hover_id:
+            GLib.source_remove(self.hover_id)
+            self.hover_id = None
+        self.cancel_hide()
+        if self.pop is not None:
+            win, self.pop = self.pop, None
+            win.destroy()
+
+    def show_pop(self):
+        """Show previews in a separate, non-grabbing surface: a click on the bar icon still goes through."""
+        self.hover_id = None
+        if not self.get_mapped() or not self.windows:
+            return False
+        self.close_pop()
+        wins = list(self.windows)
+        count = len(wins)
+        if count == 1:
+            cols, width = 1, 300
+        elif count <= 4:
+            cols, width = min(count, 3), 210
+        else:
+            cols, width = min(count, 4), 160
+        height = round(width * 0.62)
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        self.gen += 1
+        gen = self.gen
+        jobs = []
+        for i, win in enumerate(wins):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['thumb-card'])
+            card.set_size_request(width, -1)
+            picture = Gtk.Picture(can_shrink=True, content_fit=Gtk.ContentFit.CONTAIN,
+                                  alternative_text='Window preview', css_classes=['thumb-picture'])
+            picture.set_size_request(width, height)
+            card.append(picture)
+            title_text = ' '.join((win.get('title') or win.get('app_id') or 'Window').split()) or 'Window'
+            title = Gtk.Label(label=title_text, xalign=0, css_classes=['thumb-title'])
+            title.set_ellipsize(Pango.EllipsizeMode.END)
+            title.set_width_chars(max(8, width // 9))
+            title.set_max_width_chars(max(8, width // 9))
+            card.append(title)
+            tile = Gtk.Button(css_classes=['thumb-tile'], tooltip_text=title_text,
+                              child=card)
+            tile.connect('clicked', lambda _b, w=win: self.pick(w))
+            holder = Gtk.Overlay(child=tile)
+            close = Gtk.Button(child=LedIcon('close', 10, color=design.TEXT, glow=False),
+                               css_classes=['thumb-close'], valign=Gtk.Align.START,
+                               halign=Gtk.Align.END, tooltip_text='Close this window')
+            close.connect('clicked', lambda _b, w=win: self.close_win(w))
+            holder.add_overlay(close)
+            grid.attach(holder, i % cols, i // cols, 1, 1)
+            jobs.append((win, picture))
+        box = Gtk.Box(css_classes=['thumb-preview'])
+        box.append(grid)
+        win = Gtk.Window(title='Window previews', decorated=False, resizable=False)
+        LS.init_for_window(win)
+        LS.set_namespace(win, 'asciiwm-bar-preview')
+        LS.set_layer(win, LS.Layer.TOP)
+        LS.set_exclusive_zone(win, -1)
+        LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)
+        win.set_child(box)
+        motion = Gtk.EventControllerMotion()
+        motion.connect('enter', lambda *_: self.cancel_hide())
+        motion.connect('leave', lambda *_: self.later_hide())
+        win.add_controller(motion)
+        pw = box.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        ph = box.measure(Gtk.Orientation.VERTICAL, -1)[1]
+        sw, sh = self.bar.screen()
+        bw, bh = self.bar.win.get_width(), self.bar.win.get_height()
+        ok, at = self.compute_bounds(self.bar.win)
+        ix, iy, iw, ih = (at.get_x(), at.get_y(), at.get_width(), at.get_height()) if ok else (0, 0, 0, 0)
+        if SIDE in ('top', 'bottom'):
+            x = round((sw - bw) / 2 + ix + iw / 2 - pw / 2)
+            x = max(MARGIN, min(sw - pw - MARGIN, x))
+            LS.set_anchor(win, LS.Edge.LEFT, True)
+            LS.set_margin(win, LS.Edge.LEFT, x)
+            edge = LS.Edge.TOP if SIDE == 'top' else LS.Edge.BOTTOM
+            LS.set_anchor(win, edge, True)
+            LS.set_margin(win, edge, MARGIN + bh + 6)
+        else:
+            y = round((sh - bh) / 2 + iy + ih / 2 - ph / 2)
+            y = max(MARGIN, min(sh - ph - MARGIN, y))
+            LS.set_anchor(win, LS.Edge.TOP, True)
+            LS.set_margin(win, LS.Edge.TOP, y)
+            edge = LS.Edge.LEFT if SIDE == 'left' else LS.Edge.RIGHT
+            LS.set_anchor(win, edge, True)
+            LS.set_margin(win, edge, MARGIN + bw + 6)
+        self.pop = win
+        win.present()
+        if jobs:
+            threading.Thread(target=self.load_thumbs, args=(gen, jobs, int(width * 1.5)), daemon=True).start()
+        return False
+
+    def load_thumbs(self, gen, jobs, longest):
+        try:
+            from jump import thumbnail
+        except ImportError:
+            return
+        for win, picture in jobs:
+            if gen != self.gen:
+                break
+            data = thumbnail(win, SOCK, longest)
+            if data:
+                GLib.idle_add(self.show_thumb, gen, picture, data)
+
+    def show_thumb(self, gen, picture, data):
+        if gen != self.gen or picture.get_root() is None:
+            return False
+        try:
+            picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
+        except GLib.Error:
+            pass
+        return False
+
+    def pick(self, win):
+        self.close_pop()
+        self.bar.focus_window(win)
+
+    def close_win(self, win):
+        self.close_pop()
+        self.bar.close_window(win)
+
+    def update(self, windows, minimized, st):
+        self.windows = list(windows)
+        states = [(w, bool(w.get('suspended')), dl.is_minimized(w, st, minimized)) for w in self.windows]
+        focused = next((s for s in states if s[0].get('is_focused') and not s[1] and not s[2]), None)
+        visible = [s for s in states if not s[1] and not s[2]]
+        rep, rep_suspended, rep_minimized = focused if focused else (visible[0] if visible else states[0])
+        self.win_id = rep['id']
+        self.active = focused is not None
+        self.count = count = len(states)
+        self.badge.set_text(str(count) if count > 1 else '')
+        self.badge.set_visible(count > 1)
         if self.mark:
-            self.mark.set_text('===' if win.get('is_focused') else '...')
-        self.set_css_classes(['app'] + ['focused']*bool(win.get('is_focused')) + ['asleep']*bool(win.get('suspended')))
-        title = ' '.join((win.get('title') or win.get('app_id') or 'Window').split())
-        self.set_tooltip_text(title[:90] + ' · suspended, click to relaunch' if win.get('suspended') else lang.own(title[:90]))
+            self.mark.set_text('===' if self.active else ' . ')
+        self.set_css_classes(['app'] + ['focused']*self.active + ['asleep']*(not visible))
+        title = ' '.join((rep.get('title') or rep.get('app_id') or 'Window').split())
+        if count > 1:
+            title += f' · {count} windows'
+        if rep_suspended:
+            tip = title[:90] + ' · suspended, click to relaunch'
+        elif rep_minimized:
+            tip = title[:90] + ' · minimized, click to restore'
+        else:
+            tip = lang.own(title[:90])
+        self.set_tooltip_text(tip)
+
+
+class Favorite(Gtk.Button):
+    """One favourite app in the bar: its icon, one click to open it."""
+    def __init__(self, bar, key, name, gicon):
+        super().__init__(css_classes=['tool', 'fav'], valign=Gtk.Align.CENTER, tooltip_text=name)
+        if bar.ascii:
+            tag = ''.join(c for c in name if c.isascii() and c.isalnum())[:2].upper()
+            self.set_child(label('word', tag or 'APP'))
+        else:
+            image = Gtk.Image.new_from_gicon(gicon)
+            image.set_pixel_size(max(16, round(20 * bar.scale)))
+            self.set_child(image)
+        self.connect('clicked', lambda *_: bar.run_favorite(key))
 
 
 class Bar:
@@ -336,12 +659,23 @@ class Bar:
         self.st, self.windows, self.apps = {}, [], {}
         self.queued, self.lock = None, threading.Lock()
         self.icons, self.player, self.cpu = {}, None, None
-        self.accent, self.scene = STILL[1], STILL[0]
+        self.accent, self.scene = dl.theme_accent() or design.LED, STILL[0]
         self.colors, self.palette_mtime = dl.shell_palette(), self.mtime()
+        self.dot_bright = dl.dot_brightness()
+        self.theme_style = dl.theme_style()
+        self.scene_accent = None
+        self._icon_targets = None
+        design.apply_palette(self.colors, self.accent, self.theme_style)
         self.wake, self.link_wake = threading.Event(), threading.Event()
         self.stream = None
         self.hidden, self.half_days = dl.bar_hidden(), dl.clock_12()
-        self.rings, self.cards, self.menus = [], {}, {}
+        self.scale = SCALE
+        self.prefs_mtime = self._prefs_mtime()
+        self.rings, self.cards, self.card_buttons, self.menus = [], {}, {}, {}
+        self.pop_position = {'top': Gtk.PositionType.BOTTOM, 'bottom': Gtk.PositionType.TOP,
+                             'left': Gtk.PositionType.RIGHT, 'right': Gtk.PositionType.LEFT}[SIDE]
+        self.power_pop, self.power_armed, self.power_buttons = None, None, {}
+        self.gear_button = None
 
         win = self.win = Gtk.Window(title='AsciiWm Bar', decorated=False, resizable=False)
         families = {f.get_name() for f in win.get_pango_context().list_families()}
@@ -349,8 +683,15 @@ class Bar:
         self.theme = Gtk.IconTheme.get_for_display(win.get_display())
         LS.init_for_window(win)
         LS.set_namespace(win, NAME.replace('.', '-'))
-        LS.set_layer(win, LS.Layer.TOP)
-        LS.set_exclusive_zone(win, -1)
+        if MODE == 'behind':
+            LS.set_layer(win, LS.Layer.BOTTOM)
+            LS.set_exclusive_zone(win, -1)
+        elif MODE == 'float':
+            LS.set_layer(win, LS.Layer.TOP)
+            LS.set_exclusive_zone(win, -1)
+        else:
+            LS.set_layer(win, LS.Layer.TOP)
+            LS.auto_exclusive_zone_enable(win)
         edge = getattr(LS.Edge, SIDE.upper())
         LS.set_anchor(win, edge, True)
         LS.set_margin(win, edge, MARGIN)
@@ -364,7 +705,7 @@ class Bar:
         self.monitor = self.monitor_watch = None
         win.connect('realize', self.shown_on)
         self.idle = ()
-        row = self.row = line(8)
+        row = self.row = line(max(8, round(10 * SCALE)))
         lib = skin.load(ROOT / 'bar-strip.so')
         self.ascii = bool(lib) and dl.bar_ascii()
         self.skin = bar_date.Skin(lib, SOCK, self.layout_items) if lib else None
@@ -380,13 +721,16 @@ class Bar:
         else:
             win.set_child(row)
         self.restyle()
+        self.favorites_box = Gtk.Grid(column_homogeneous=True, column_spacing=0, row_spacing=0, valign=Gtk.Align.CENTER)
+        self.favs, self.fav_keys = [], []
+        self.fill_favorites()
         self.centre = self.middle()
         self.links = self.connections()
         self.tools = self.toolbox()
         self.islands = (self.left(), self.tools, self.centre, self.links, self.right())
         for island in self.islands:
             row.append(island)
-        self.parts = {'radar': self.radar, 'title': self.focus_button, 'apps': self.strip, 'media': self.media,
+        self.parts = {'radar': self.radar, 'title': self.focus_button, 'apps': self.strip, 'favorites': self.favorites_box, 'media': self.media,
                       'stats': self.stats, 'gpu': self.gpu, 'speed': self.speed, 'volume': self.volume, 'battery': self.battery,
                       'weather': self.weather, 'wifi': self.wifi, 'bluetooth': self.bluetooth, 'awake': self.awake,
                       'updates': self.updates, 'background': self.swatch, 'date': self.date, 'mic': self.mic,
@@ -419,7 +763,7 @@ class Bar:
     def toolbox(self):
         self.kit = {}
         for name, glyph, word, tip, action in (
-                ('launcher', 'apps', 'APPS', 'Apps · click again to close', lambda: self.menu('launcher', ROOT / 'launch', 'alt+d')),
+                ('launcher', 'apps', 'APPS', 'Apps · open the app menu', lambda: self.menu('launcher', ROOT / 'launch', 'alt+d')),
                 ('picker', 'widgets', 'ADD', 'All widgets · open or hide one', lambda: self.menu('picker', AWMW, 'pick')),
                 ('snip', 'screenshot_region', 'SNIP', 'Screenshot · drag an area, right-click for the whole view',
                  lambda: start(AWM, 'snip')),
@@ -432,26 +776,117 @@ class Bar:
                 ('zen', 'filter_center_focus', 'ZEN', 'Focus mode · dim every other window',
                  lambda: self.act(lambda: subprocess.run([AWM, 'zen'], env=dict(CHILD_ENV, ASCIIWM_SOCKET=SOCK), timeout=15,
                                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))):
-            text = label('glyph' if self.symbols else 'word', glyph if self.symbols else word)
-            self.kit[name] = button(text, tip, action or self.card(name), 'tool')
+            if self.ascii:
+                child = label('word', word)
+            elif dotmatrix.has_icon(glyph):
+                child = LedIcon(glyph, max(14, round(17 * self.scale)), color=design.TEXT,
+                                css_classes=['tool-icon'])
+            else:
+                child = label('glyph' if self.symbols else 'word', glyph if self.symbols else word)
+            self.kit[name] = button(child, tip, action or self.card(name), 'tool')
             if action is None:
                 self.cards[name] = self.kit[name]
+                self.card_buttons[name] = self.kit[name]
         on_press(self.kit['snip'], 3, lambda *_: run(AWM, 'shot', '--copy'))
-        self.pairs = Pairs(list(self.kit.values())) if TALL else None
-        return self.island(*([self.pairs] if TALL else self.kit.values()), spacing=0)
+        if TALL:
+            self.pairs = Pairs(list(self.kit.values()))
+            return self.island(self.favorites_box, self.pairs, spacing=0)
+        self.pairs = None
+        kit = list(self.kit.values())
+        return self.island(kit[0], self.favorites_box, *kit[1:], spacing=0)
 
-    @staticmethod
-    def card(name):
-        return lambda: run(AWMW, 'toggle', name)
+    def favorite_look(self, key):
+        """Name and icon of a favourite: a launch key or an installed desktop app."""
+        if key.startswith('app:'):
+            app = Gio.DesktopAppInfo.new(key[4:])
+            if app:
+                icon = app.get_icon() or Gio.ThemedIcon.new_from_names([
+                    key[4:].removesuffix('.desktop'), 'application-x-executable'])
+                return app.get_display_name() or key[4:].removesuffix('.desktop'), icon
+            ident = key[4:].removesuffix('.desktop')
+            return ident, Gio.ThemedIcon.new_from_names([ident, 'application-x-executable'])
+        label_text, icons = dl.FAVORITE_SHORTCUTS.get(key, (key, ('application-x-executable',)))
+        wants = (dl.terminal_choice(),) if key == 'alt+return' else FAVORITE_EXES.get(key, ())
+        for app in Gio.AppInfo.get_all():
+            gicon = app.get_icon()
+            if not gicon or not self.theme.has_gicon(gicon):
+                continue
+            if os.path.basename(app.get_executable() or '').lower() in wants:
+                return label_text, gicon
+        for name in icons:
+            if self.theme.has_icon(name):
+                return label_text, Gio.ThemedIcon.new_from_names([name, 'application-x-executable'])
+        return label_text, Gio.ThemedIcon.new_from_names([*icons, 'application-x-executable'])
+
+    def fill_favorites(self):
+        while child := self.favorites_box.get_first_child():
+            self.favorites_box.remove(child)
+        self.favs, self.fav_keys = [], dl.bar_favorites()
+        for n, key in enumerate(self.fav_keys):
+            name, gicon = self.favorite_look(key)
+            b = Favorite(self, key, name, gicon)
+            self.favs.append((key, b))
+            if TALL:
+                self.favorites_box.attach(b, n % 2, n // 2, 1, 1)
+            else:
+                self.favorites_box.attach(b, n, 0, 1, 1)
+        self.favorites_box.set_visible(bool(self.favs))
+
+    def run_favorite(self, key):
+        if key in dl.FAVORITE_SHORTCUTS:
+            start(LAUNCH, key)
+            return
+        if not key.startswith('app:'):
+            return
+        app = Gio.DesktopAppInfo.new(key[4:])
+        if not app:
+            return
+        args = desktop_args(app.get_commandline() or '')
+        if not args:
+            return
+        if app.get_boolean('Terminal'):
+            args = dl.terminal_command(args)
+        start(LAUNCH, *args)
+
+    def anchor(self, button):
+        """Screen point of a bar button and the bar edge its card hangs from."""
+        if button is None or not button.get_mapped() or not self.win.get_mapped():
+            return None
+        ok, at = button.compute_bounds(self.win)
+        if not ok:
+            return None
+        sw, sh = self.screen()
+        bw, bh = self.win.get_width(), self.win.get_height()
+        if bw <= 0 or bh <= 0:
+            return None
+        if SIDE in ('top', 'bottom'):
+            bx = round((sw - bw) / 2)
+            by = MARGIN if SIDE == 'top' else sh - bh - MARGIN
+            pos = bx + at.get_x() + at.get_width() / 2
+            edge = by + bh if SIDE == 'top' else by
+        else:
+            bx = MARGIN if SIDE == 'left' else sw - bw - MARGIN
+            by = round((sh - bh) / 2)
+            pos = by + at.get_y() + at.get_height() / 2
+            edge = bx + bw if SIDE == 'left' else bx
+        return SIDE, round(pos), round(edge)
+
+    def open_card(self, name, button=None):
+        """Show the card, or bring it back in front; a click never closes it."""
+        button = self.card_buttons.get(name) if button is None else button
+        at = self.anchor(button)
+        if at:
+            run(AWMW, 'open', name, '--anchor', at[0], str(at[1]), str(at[2]))
+        else:
+            run(AWMW, 'open', name)
+
+    def card(self, name):
+        return lambda: self.open_card(name)
 
     def menu(self, name, *cmd):
-        """A list that closes when its button is clicked again."""
-        old = self.menus.pop(name, None)
+        """A list that stays open when its button is clicked again."""
+        old = self.menus.get(name)
         if old and old.poll() is None:
-            try:
-                os.killpg(old.pid, signal.SIGTERM)
-            except OSError:
-                pass
             return
         self.menus[name] = start(*cmd)
 
@@ -467,13 +902,17 @@ class Bar:
         self.focus_button = button(text, 'Fit the focused window', lambda: run(AWM, 'fit'))
         self.strip = line(2)
         self.more = button(label('main'), 'Every window · Mission Control',
-                           lambda: run(AWMW, 'toggle', 'mission'))
+                           lambda: run(AWMW, 'open', 'mission'))
         return self.island(self.focus_button, self.strip, self.more)
 
     def connections(self):
         toggle = self.card
-        self.sky_glyph = label('glyph' if self.symbols else 'word')
-        self.sky_text = label('main')
+        if self.ascii:
+            self.sky_glyph = label('word')
+        else:
+            self.sky_glyph = LedIcon('partly_cloudy_day', max(14, round(17 * self.scale)),
+                                     color=design.LED_SOFT, glow=False)
+        self.sky_text = label('weather')
         sky = line(0 if TALL else 4)
         sky.append(self.sky_glyph)
         sky.append(self.sky_text)
@@ -494,6 +933,8 @@ class Bar:
         self.updates = button(self.up_ring, '', toggle('updates'))
         self.cards.update(weather=self.weather, network=self.speed, wifi=self.wifi, bluetooth=self.bluetooth,
                           updates=self.updates)
+        self.card_buttons.update(weather=self.weather, network=self.speed, wifi=self.wifi,
+                                 bluetooth=self.bluetooth, updates=self.updates)
         self.tray = tray.Tray(self, line(1), SIDE)
         self.link_parts = (self.tray.box, self.weather, self.speed, self.wifi, self.bluetooth, self.awake, self.updates)
         for w in self.link_parts:
@@ -518,7 +959,7 @@ class Bar:
         media.append(self.pulse)
         self.media = button(media, '', lambda: self.play('play-pause'))
         on_press(self.media, 3, lambda *_: self.play('next'))
-        on_press(self.media, 2, lambda *_: self.card('media')())
+        on_press(self.media, 2, lambda *_: self.open_card('media', self.media))
         motion = Gtk.EventControllerMotion()
         motion.connect('enter', lambda *_: self.pulse.hover(True))
         motion.connect('leave', lambda *_: self.pulse.hover(False))
@@ -527,12 +968,15 @@ class Bar:
 
         self.cpu_ring = Ring(self, 'memory', 'CPU')
         self.ram_ring = Ring(self, 'memory_alt', 'RAM')
+        self.cpu_ring.dot_text('CPU')
+        self.ram_ring.dot_text('RAM')
         stats = line(2 if TALL else 5)
         stats.append(self.cpu_ring)
         stats.append(self.ram_ring)
-        self.stats = button(stats, '', lambda: run(AWMW, 'toggle', 'sysmon'))
+        self.stats = button(stats, '', lambda: self.open_card('sysmon', self.stats))
         self.gpu_ring = Ring(self, 'developer_board', 'GPU')
-        self.gpu = button(self.gpu_ring, '', self.card('thermal'))
+        self.gpu_ring.dot_text('GPU')
+        self.gpu = button(self.gpu_ring, '', lambda: self.open_card('thermal', self.gpu))
         self.gpu.set_visible(False)
         self.vol_ring = Ring(self, 'volume_up', 'VOL')
         self.volume = button(self.vol_ring, '', self.mute)
@@ -544,32 +988,153 @@ class Bar:
         self.light = button(self.light_ring, '', self.card('quick'))
         on_scroll(self.light, lambda up: self.act(lambda: dd.change('brighter' if up else 'dimmer')))
         self.bat_ring = Ring(self, 'battery_full', 'BAT')
-        self.battery = button(self.bat_ring, '', lambda: run(AWMW, 'toggle', 'thermal'))
+        self.battery = button(self.bat_ring, '', lambda: self.open_card('thermal', self.battery))
         self.battery.set_visible(False)
         self.swatch = button(label('word', 'BG') if self.ascii else Gtk.Box(css_classes=['swatch'], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER),
                              '', lambda: run(AWM, 'bg', 'cycle'))
         for w in (self.mic, self.light):
             w.set_visible(False)
-        self.power = button(label('glyph' if self.symbols else 'word', 'power_settings_new' if self.symbols else 'OFF'),
-                            'Lock, log out, sleep, restart, shut down', self.card('power'))
-        self.time, self.date = label('clock'), label('sub')
+        power_child = (label('word', 'OFF') if self.ascii else
+                       LedIcon('power', max(14, round(17 * self.scale)), color=design.TEXT,
+                               css_classes=['power-icon']))
+        self.power = button(power_child, 'Lock, log out, sleep, restart, shut down', self.toggle_power)
+        self.time, self.date = label('clock'), label('sub clock-date')
         clock = line(2 if TALL else 7)
         clock.append(self.time)
         clock.append(self.date)
-        gear = label('glyph' if self.symbols else 'main', 'tune' if self.symbols else 'SET')
         day = button(clock, 'Calendar', self.card('calendar'))
-        gear = button(gear, 'Settings', self.card('settings'))
+        gear_child = (label('main', 'SET') if self.ascii else
+                      LedIcon('settings', max(14, round(17 * self.scale)), color=design.TEXT))
+        gear = self.gear_button = button(gear_child, 'Settings', self.card('settings'))
         self.cards.update(sysmon=self.stats, quick=self.light, thermal=self.battery, power=self.power,
                           calendar=day, settings=gear)
+        self.card_buttons.update(media=self.media, sysmon=self.stats, quick=self.light, thermal=self.battery,
+                                 calendar=day, settings=gear)
         return self.island(self.media, self.stats, self.gpu, self.volume, self.mic, self.light, self.battery, self.swatch,
                            day, gear, self.power, spacing=2)
 
+    def focus_window(self, win):
+        """One click on a thumbnail: go to that exact window."""
+        wid = win['id']
+        if win.get('suspended'):
+            run(ASCIIWM, 'msg', 'relaunch', '--id', wid)
+        elif dl.is_minimized(win, self.st):
+            run(AWM, 'minimize', '--id', str(wid))
+        else:
+            run(ASCIIWM, 'msg', 'focus', '--id', wid)
+
+    def close_window(self, win):
+        """The close cross of a thumbnail: close that window directly."""
+        wid = win['id']
+        self.act(lambda: dl.close_window(wid))
+
+    def toggle_power(self):
+        if self.power_pop is not None:
+            self.power_pop.popdown()
+            return
+        pop = self.power_pop = Gtk.Popover(position=self.pop_position, has_arrow=False)
+        pop.add_css_class('power-pop')
+        pop.set_parent(self.power)
+        pop.connect('closed', self.on_power_closed)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=['power-menu', 'guard'])
+        motion = Gtk.EventControllerMotion()
+        motion.connect('motion', lambda *_: box.remove_css_class('guard'))
+        box.add_controller(motion)
+        box.append(Gtk.Label(label='POWER', xalign=0, css_classes=['power-title']))
+        self.power_buttons = {}
+        self.power_armed = None
+        icons = {'lock': 'lock', 'logout': 'logout', 'sleep': 'sleep', 'restart': 'restart', 'off': 'power'}
+        for key, text in (('lock', 'Lock the screen'), ('logout', 'Log out'), ('sleep', 'Sleep'),
+                          ('restart', 'Restart the PC'), ('off', 'Shut down')):
+            row = Gtk.Box(spacing=10)
+            icon = LedIcon(icons[key], max(12, round(15 * self.scale)), color=design.MUTED, glow=False)
+            row.append(icon)
+            lab = Gtk.Label(label=text, xalign=0, hexpand=True)
+            row.append(lab)
+            b = Gtk.Button(css_classes=['power-item'], child=row, focusable=False, focus_on_click=False)
+            b.power_icon = icon
+            b.connect('clicked', lambda _b, k=key: self.power_press(k))
+            box.append(b)
+            self.power_buttons[key] = (b, lab, text)
+        self.power_note = Gtk.Label(label='', xalign=0, css_classes=['power-note'], wrap=True,
+                                    max_width_chars=26)
+        box.append(self.power_note)
+        pop.set_child(box)
+        self.power_refresh()
+        self.power_check_mt5()
+        pop.popup()
+
+    def on_power_closed(self, pop):
+        if pop is self.power_pop:
+            self.power_pop = None
+        pop.unparent()
+
+    def power_check_mt5(self):
+        def work():
+            try:
+                running = dd.terminal_running(dl.prefs().get('mt5_prefix'))
+            except (OSError, ValueError):
+                running = False
+            GLib.idle_add(self.power_note_running, running)
+        threading.Thread(target=work, daemon=True).start()
+
+    def power_note_running(self, running):
+        if self.power_pop is None:
+            return False
+        if running:
+            text = 'MT5 is running. Log out, sleep, restart and shut down all stop your EA.'
+        elif dl.is_session():
+            text = 'Save your work first.'
+        else:
+            text = 'Applies to the whole PC, not only AsciiWm. Log out closes every app.'
+        self.power_note.set_text(text)
+        return False
+
+    def power_refresh(self):
+        now = time.monotonic()
+        for key, (b, lab, text) in self.power_buttons.items():
+            sure = bool(self.power_armed and self.power_armed[0] == key and now < self.power_armed[1])
+            lab.set_text(f'Click again: {text}' if sure else text)
+            (b.add_css_class if sure else b.remove_css_class)('armed')
+            icon = getattr(b, 'power_icon', None)
+            if icon is not None:
+                icon.set_color(design.LED if sure else design.MUTED)
+        if self.power_pop is not None and not self.power_note.get_text():
+            self.power_note.set_text('Save your work first.' if dl.is_session()
+                                     else 'Applies to the whole PC, not only AsciiWm. Log out closes every app.')
+
+    def power_disarm(self, key):
+        if self.power_armed and self.power_armed[0] == key and time.monotonic() >= self.power_armed[1]:
+            self.power_armed = None
+            if self.power_pop is not None:
+                self.power_refresh()
+        return False
+
+    def power_press(self, key):
+        now = time.monotonic()
+        armed = self.power_armed
+        if key != 'lock' and not (armed and armed[0] == key and now < armed[1]):
+            self.power_armed = (key, now + 5)
+            self.power_refresh()
+            GLib.timeout_add(5000, self.power_disarm, key)
+            return
+        self.power_armed = None
+        self.power_refresh()
+        if self.power_pop is not None:
+            self.power_pop.popdown()
+        self.act(lambda: dd.leave(key))
+
     def go(self, wid):
         win = next((w for w in self.windows if w['id'] == wid), None)
-        if win and win.get('suspended'):
+        if not win:
+            return
+        wid_s = str(wid)
+        if win.get('suspended'):
             run(ASCIIWM, 'msg', 'relaunch', '--id', wid)
-        elif win:
-            run(AWM, 'fit', '--id', wid)
+        elif dl.is_minimized(win, self.st):
+            run(AWM, 'minimize', '--id', wid_s)
+        else:
+            run(ASCIIWM, 'msg', 'focus', '--id', wid)
 
     def zoom_step(self, closer):
         run(ASCIIWM, 'msg', 'action', 'zoom-in' if closer else 'zoom-out')
@@ -600,15 +1165,21 @@ class Bar:
 
     @staticmethod
     def mtime():
-        try:
-            return SHELL_COLORS.stat().st_mtime
-        except OSError:
-            return 0
+        stamps = []
+        for path in (SHELL_COLORS, dl.prefs_path(), dl.themes_file(), dl.root() / 'config.toml'):
+            try:
+                stamps.append(path.stat().st_mtime_ns)
+            except OSError:
+                stamps.append(0)
+        return tuple(stamps)
 
     def restyle(self):
-        self.style.load_from_string(css(self.colors, self.accent) +
-                                    (ascii_css(self.colors, self.accent) if self.ascii else '') +
-                                    (tall_css() if TALL else ''))
+        design.apply_palette(self.colors, self.accent, self.theme_style)
+        self.dot_bright = dl.dot_brightness()
+        self.style.load_from_string(css(self.colors, self.accent, self.scale) +
+                                    (ascii_css(self.colors, self.accent, self.scale) if self.ascii else '') +
+                                    popover_css(self.colors, self.accent, self.scale) +
+                                    (tall_css(self.scale) if TALL else ''))
         if self.skin:
             c = self.colors
             self.skin.colours(self.accent, c['text'], c['dim'], c['line'], c['bg'], c['raised'])
@@ -616,6 +1187,32 @@ class Bar:
         if hasattr(self, 'time'):
             for area in (self.radar, *(r.area for r in self.rings)):
                 area.queue_draw()
+
+    def apply_scale(self, scale):
+        self.scale = scale
+        self.row.set_spacing(max(8, round(10 * scale)))
+        for ring in self.rings:
+            px = max(20, round(ring.base_size * scale))
+            ring.resize(px)
+        self.radar.set_content_width(round(Radar.BASE[0] * scale))
+        self.radar.set_content_height(round(Radar.BASE[1] * scale))
+        for app in self.apps.values():
+            if app.image:
+                app.image.set_pixel_size(max(16, round(20 * scale)))
+        for _key, b in self.favs:
+            child = b.get_child()
+            if isinstance(child, Gtk.Image):
+                child.set_pixel_size(max(16, round(20 * scale)))
+        for b in [*self.kit.values(), self.power, getattr(self, 'gear_button', None)]:
+            if b is None:
+                continue
+            child = b.get_child()
+            if isinstance(child, LedIcon):
+                child.set_pixel_size(max(14, round(17 * scale)))
+        self.fitted = None
+        self.restyle()
+        self.win.set_default_size(-1, -1)
+        self.fit()
 
     def dress(self):
         """Characters or the plain look, as chosen in Settings."""
@@ -730,9 +1327,15 @@ class Bar:
         self.zoom_ring.update(math.log(max(zoom, .03)/.03) / math.log(1/.03))
         self.zoom_ring.number(f'{zoom*100:.0f}')
         self.radar.queue_draw()
-        self.scene, accent = next((SCENES[n] for n in st.get('layers', []) if n in SCENES), STILL)
-        if accent != self.accent:
-            self.accent = accent
+        self.scene, scene_accent = next((SCENES[n] for n in st.get('layers', []) if n in SCENES), STILL)
+        self.scene_accent = scene_accent
+        accent = dl.theme_accent() or design.LED
+        if dl.current_theme_name() == '' and scene_accent:
+            accent = scene_accent
+        colors = dl.shell_palette()
+        style = dl.theme_style()
+        if accent != self.accent or colors != self.colors or style != self.theme_style:
+            self.accent, self.colors, self.theme_style = accent, colors, style
             self.restyle()
         self.swatch.set_tooltip_text(f'Background · {self.scene} · click for the next one')
 
@@ -740,24 +1343,28 @@ class Bar:
         for card, b in self.cards.items():
             lit(b, 'awm-' + card in open_now)
         lit(self.gpu, 'awm-thermal' in open_now)
-        self.want(radar=True, title=not TALL, stats=True, apps=True, background=True, date=True)
+        self.want(radar=True, title=not TALL, stats=True, apps=True, favorites=True, background=True, date=True)
         focused = next((w for w in self.windows if w.get('is_focused')), None)
         name = (focused.get('app_id') or 'Window') if focused else 'AsciiWm'
         self.app_name.set_text(lang.own(name.removesuffix('.exe').rsplit('.', 1)[-1]))
         self.app_title.set_text(lang.own(' '.join((focused.get('title') or name).split())) if focused else 'Canvas')
 
-        shown = self.windows[:MOST_ICONS]
-        if focused and focused not in shown:
-            shown[-1] = focused
-        ids = [w['id'] for w in shown]
-        if ids != list(self.apps):
+        groups = {}
+        for w in self.windows:
+            groups.setdefault(w.get('app_id') or f'win-{w["id"]}', []).append(w)
+        focused_key = next((k for k, ws in groups.items() if any(w.get('is_focused') for w in ws)), None)
+        keys = list(groups)[:MOST_ICONS]
+        if focused_key and focused_key not in keys:
+            keys[-1] = focused_key
+        if keys != list(self.apps):
             for b in self.apps.values():
                 self.strip.remove(b)
-            self.apps = {w['id']: self.apps.get(w['id']) or App(self, w) for w in shown}
+            self.apps = {k: self.apps.get(k) or App(self, groups[k]) for k in keys}
             for b in self.apps.values():
                 self.strip.append(b)
-        for w in shown:
-            self.apps[w['id']].update(w)
+        minimized = dl.minimized_map()
+        for k in keys:
+            self.apps[k].update(groups[k], minimized, st)
         self.show_icons(self.icons_shown)
         self.touch()
         self.fit()
@@ -765,16 +1372,51 @@ class Bar:
     def want(self, **parts):
         self.wanted.update((name, bool(on)) for name, on in parts.items())
 
+    def write_icon_targets(self):
+        """Tell the minimising animation where each app icon sits on screen."""
+        try:
+            if not self.win.get_mapped() or not self.apps:
+                return False
+            sw, sh = self.screen()
+            bw, bh = self.win.get_width(), self.win.get_height()
+            if bw <= 0 or bh <= 0:
+                return False
+            if SIDE in ('top', 'bottom'):
+                bx, by = round((sw - bw) / 2), (MARGIN if SIDE == 'top' else sh - bh - MARGIN)
+            else:
+                bx, by = (MARGIN if SIDE == 'left' else sw - bw - MARGIN), round((sh - bh) / 2)
+            by_win, by_app = {}, {}
+            for key, b in self.apps.items():
+                if not b.get_visible() or not b.get_mapped():
+                    continue
+                ok, at = b.compute_bounds(self.win)
+                if not ok:
+                    continue
+                x = round(bx + at.get_x() + at.get_width() / 2)
+                y = round(by + at.get_y() + at.get_height() / 2)
+                for w in b.windows:
+                    by_win[str(w.get('id'))] = [x, y]
+                    if w.get('app_id'):
+                        by_app.setdefault(w['app_id'], [x, y])
+            data = {'by_win': by_win, 'by_app': by_app, 'side': SIDE, 'margin': MARGIN,
+                    'height': bh, 'width': bw}
+            if data != self._icon_targets:
+                self._icon_targets = data
+                dl.write_json(dl.bar_icons_path(), data)
+        except Exception:
+            pass
+        return False
+
     def show_icons(self, count):
-        """The first windows, always with the focused one among them; the rest is a number."""
+        """The first apps, always with the active one among them; the rest is a number."""
         self.icons_shown = count
-        ids = list(self.apps)[:count]
-        focused = next((w['id'] for w in self.windows if w.get('is_focused')), None)
-        if ids and focused in self.apps and focused not in ids:
-            ids[-1] = focused
-        for wid, b in self.apps.items():
-            b.set_visible(wid in ids)
-        extra = len(self.windows) - len(ids)
+        keys = list(self.apps)[:count]
+        focused = next((k for k, b in self.apps.items() if b.active), None)
+        if keys and focused in self.apps and focused not in keys:
+            keys[-1] = focused
+        for key, b in self.apps.items():
+            b.set_visible(key in keys)
+        extra = len(self.windows) - sum(b.count for k, b in self.apps.items() if k in keys)
         self.more.get_child().set_text(f'+{extra}')
         self.more.set_visible(extra > 0 and 'apps' not in self.hidden)
 
@@ -802,9 +1444,10 @@ class Bar:
         then fill what is left over with the best of those."""
         room = self.screen()[1 if TALL else 0] - 2*MARGIN
         wanted = {name for name, on in self.wanted.items() if on and name not in self.hidden}
-        key = (room, frozenset(wanted), len(self.windows), self.date.get_text(), self.sky_text.get_text(), self.ascii,
-               self.idle)
+        key = (room, frozenset(wanted), tuple((k, b.count) for k, b in self.apps.items()),
+               self.date.get_text(), self.sky_text.get_text(), self.ascii, self.idle)
         self.touch()
+        GLib.idle_add(self.write_icon_targets)
         fits = lambda: self.row.measure(self.row.get_orientation(), -1)[1] <= room  # noqa: E731
         if key == self.fitted and fits():
             return
@@ -842,7 +1485,7 @@ class Bar:
         if self.pairs:
             self.pairs.arrange()
         self.links.set_visible(any(w.get_visible() for w in self.link_parts))
-        self.tools.set_visible(any(w.get_visible() for w in self.kit.values()))
+        self.tools.set_visible(any(w.get_visible() for w in self.kit.values()) or self.favorites_box.get_visible())
         self.centre.set_visible(any(w.get_visible() for w in (self.focus_button, self.strip, self.more)))
 
     def refresh_stores(self):
@@ -919,13 +1562,11 @@ class Bar:
         if data:
             now = data['now']
             text, glyph = dd.sky(now['code'], now['day'])
-            self.sky_glyph.set_visible(self.symbols)
-            self.sky_glyph.set_text(glyph)
+            self.set_sky(glyph)
             self.sky_text.set_text(dd.degrees(now['temp'], known.get('unit', 'C')))
             self.weather.set_tooltip_text(f'{text} · {known["place"]["name"]}')
         else:
-            self.sky_glyph.set_visible(self.symbols)
-            self.sky_glyph.set_text('partly_cloudy_day')
+            self.set_sky('partly_cloudy_day')
             self.sky_text.set_text('…' if known.get('place') else 'city?')
             self.weather.set_tooltip_text('Weather · waiting for the forecast' if known.get('place') else
                                           'Weather · click and type your city')
@@ -990,13 +1631,14 @@ class Bar:
         self.want(battery=battery)
         if battery:
             pct, plugged = battery
-            self.bat_ring.symbol('bolt' if plugged else 'battery_full', 'BAT')
+            self.bat_ring.dot_text(f'{pct}%', 'ring-pct')
             self.bat_ring.update(pct/100, pct <= 20 and not plugged)
             self.battery.set_tooltip_text(f'Battery {pct}%' + (' · plugged in' if plugged else ''))
         self.fit()
         if self.mtime() != self.palette_mtime:
             self.colors, self.palette_mtime = dl.shell_palette(), self.mtime()
             self.restyle()
+        self.prefs_changed()
         return False
 
     def move(self):
@@ -1006,13 +1648,47 @@ class Bar:
         self.pulse.stop()
         os.execve(sys.executable, [sys.executable] + sys.argv, CHILD_ENV)
 
+    @staticmethod
+    def _prefs_mtime():
+        try:
+            return dl.prefs_path().stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def set_sky(self, glyph):
+        if isinstance(self.sky_glyph, LedIcon):
+            self.sky_glyph.set_visible(True)
+            self.sky_glyph.set_symbol(glyph)
+        else:
+            self.sky_glyph.set_visible(self.symbols)
+            self.sky_glyph.set_text(glyph)
+
     def prefs_changed(self, *_):
-        if dl.bar_side() != SIDE:
+        mt = self._prefs_mtime()
+        if mt == self.prefs_mtime:
+            return
+        self.prefs_mtime = mt
+        colors, accent = dl.shell_palette(), dl.theme_accent() or design.LED
+        if dl.current_theme_name() == '' and self.scene_accent:
+            accent = self.scene_accent
+        style = dl.theme_style()
+        if colors != self.colors or accent != self.accent or dl.dot_brightness() != self.dot_bright or style != self.theme_style:
+            self.colors, self.accent, self.theme_style = colors, accent, style
+            self.restyle()
+        if dl.bar_side() != SIDE or dl.bar_mode() != MODE:
             self.move()
+        scale = dl.bar_scale()
+        if scale != self.scale:
+            self.apply_scale(scale)
         hidden, chosen = dl.bar_hidden(), bool(self.skin) and dl.bar_ascii()
         if chosen != self.ascii:
             # The plain and ASCII controls are built with different labels.
             self.move()
+        if dl.bar_favorites() != self.fav_keys:
+            self.fill_favorites()
+            self.show(self.st)
+            self.wake.set()
+            self.link_wake.set()
         if dl.clock_12() != self.half_days:
             self.half_days = dl.clock_12()
             self.tell_time()
@@ -1048,6 +1724,8 @@ class Bar:
                 self.reopen(saved)
         last = None
         while Path(SOCK).is_socket():
+            if self.st:
+                dl.remember_widget_positions(self.st)
             marks = ((dl.canvas_json('bookmark') or {}).get('Ok') or {}).get('Bookmarks')
             if marks is not None:
                 now = {'widgets': dl.session_widgets(self.st), 'places': marks}
@@ -1073,6 +1751,7 @@ class Bar:
             win = dl.widget_running(name)
             if win and at:
                 dl.canvas_msg('move', '--id', str(win['id']), str(at[0]), str(at[1]))
+                dl.remember_widget_position(name, at[0], at[1])
 
     def tell_time(self):
         now = dl.clock_text()
@@ -1114,6 +1793,8 @@ class Bar:
         self.tick()
         self.win.present()
         self.pulse.start()
+        self.prefs_dir = Gio.File.new_for_path(str(dl.prefs_path().parent)).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.prefs_dir.connect('changed', self.prefs_changed)
         self.prefs_file = Gio.File.new_for_path(str(dl.prefs_path())).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.prefs_file.connect('changed', self.prefs_changed)
         for work in (self.follow, self.poll, self.remember, self.link_poll, self.outside):

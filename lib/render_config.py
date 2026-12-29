@@ -12,12 +12,15 @@ from awmlib import set_config_value, tint_titles  # noqa: E402
 
 BACKGROUND = re.compile(r'(?ms)^\[background\][ \t]*\n.*?(?=^\[|\Z)')
 EFFECTS = re.compile(r'(?ms)^\[effects\][ \t]*\n.*?(?=^\[|\Z)')
-KEPT = (('zoom', 'step'), ('', 'mod_key'), ('', 'focus_follows_mouse'), ('navigation.edge_pan', 'cursor_pan'),
+KEPT = (('zoom', 'step'), ('', 'mod_key'), ('', 'window_placement'), ('', 'focus_follows_mouse'), ('navigation.edge_pan', 'cursor_pan'),
         ('decorations', 'bg_color'), ('decorations', 'title_bar_height'), ('decorations', 'corner_radius'),
         ('cursor', 'theme'), ('cursor', 'size'),
         ('decorations', 'opacity'), ('decorations', 'opacity_focused'), ('decorations', 'blur'),
         ('decorations', 'app_background'), ('decorations', 'app_background_strength'),
-        ('decorations', 'title_bar_glow'))
+        ('decorations', 'title_bar_glow'), ('decorations', 'fg_color'),
+        ('decorations', 'title_bar_style'), ('decorations', 'shadow'),
+        ('decorations', 'border_width'), ('decorations', 'border_color'),
+        ('decorations', 'border_color_focused'))
 CAMERA_SPEED = re.compile(r'(?m)^[ \t]*camera_speed[ \t]*=[^\n]*$')
 
 YOUNG = {'app_background': '"ascii"', 'title_bar_glow': '"none"'}

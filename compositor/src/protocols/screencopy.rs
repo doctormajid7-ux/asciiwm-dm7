@@ -31,6 +31,10 @@ impl ScreencopyQueue {
         self.pending_frames.is_empty() && self.screencopies.is_empty()
     }
 
+    pub fn pending_count(&self) -> usize {
+        self.pending_frames.len() + self.screencopies.len()
+    }
+
     fn remove_output(&mut self, output: &Output) {
         self.screencopies
             .retain(|screencopy| screencopy.output() != output);
@@ -99,6 +103,10 @@ impl ScreencopyManagerState {
         self.queues
             .values()
             .any(|q| q.screencopies.iter().any(|sc| sc.output() == output))
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.queues.values().map(ScreencopyQueue::pending_count).sum()
     }
 
     fn cleanup_queues(&mut self) {

@@ -37,14 +37,17 @@ class Languages(unittest.TestCase):
 
     def test_dates(self):
         day = time.struct_time((2026, 12, 25, 13, 7, 0, 4, 359, 0))
-        want = {'fr': 'ven. 25 déc.', 'ru': 'пт 25 дек.', 'ar': 'جمعة 25 ديسمبر', 'zh': '12月25日 周五', 'ja': '12月25日(金)'}
+        want = {'fr': 'ven. 25 déc.', 'ar': 'جمعة 25 ديسمبر'}
         for code in CODES:
             self.assertEqual([len(DATES[code][k]) for k in ('days', 'weekdays', 'short', 'months')], [7, 7, 12, 12])
             lang.load(code)
             self.assertEqual(lang.strftime('%a %d %b', day), want[code])
-        lang.load('ru')
-        self.assertEqual(lang.strftime('%A %d %B %Y', day), 'пятница, 25 декабря 2026')
-        self.assertEqual(lang.strftime('%B %Y', day), 'декабрь 2026')
+        lang.load('en')
+        self.assertEqual(lang.strftime('%a %d %b', day), 'Fri 25 Dec')
+        self.assertEqual(lang.strftime('%B %Y', day), 'December 2026')
+        lang.load('fr')
+        self.assertEqual(lang.strftime('%A %d %B %Y', day), 'vendredi 25 décembre 2026')
+        self.assertEqual(lang.strftime('%B %Y', day), 'décembre 2026')
 
     def test_texts_with_parts_find_their_own_sentence(self):
         for code in CODES:
@@ -80,9 +83,9 @@ class Languages(unittest.TestCase):
     @unittest.skipUnless(hasattr(awmlib, 'keys'), 'shortcuts always use Alt here')
     def test_shortcuts_name_the_key_that_works(self):
         self.key.return_value = 'Super'
-        lang.load('ja')
-        key = next(k for k in WORDS['ja'] if 'Alt' in k and 'Super' not in k and '{' not in k and '<' not in k)
-        self.assertEqual(lang.find(awmlib.keys(key)), awmlib.keys(WORDS['ja'][key]))
+        lang.load('ar')
+        key = next(k for k in WORDS['ar'] if 'Alt' in k and 'Super' not in k and '{' not in k and '<' not in k)
+        self.assertEqual(lang.find(awmlib.keys(key)), awmlib.keys(WORDS['ar'][key]))
 
     def test_english_and_a_broken_choice(self):
         lang.load('en')
@@ -102,7 +105,7 @@ class Languages(unittest.TestCase):
             self.assertEqual(sorted(re.findall('%.', lines[6])), ['%A', '%B', '%e'], code)
             for english in lang.LOCK if source else ():
                 self.assertIn(f'"{english}"', source)
-        with mock.patch.object(awmlib, 'prefs', return_value={'language': 'ja'}), \
+        with mock.patch.object(awmlib, 'prefs', return_value={'language': 'ar'}), \
              mock.patch.object(lang, 'lock_words', side_effect=RuntimeError):
             self.assertEqual(awmlib.lock_words(), {})
         with mock.patch.object(awmlib, 'prefs', return_value={}):

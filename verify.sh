@@ -20,7 +20,7 @@ pass(){ if [[ $2 == 0 ]]; then ok "$1" "$3"; else no "$1" "$3"; fi; }
 subst(){ local t; t=$(mktemp)
   python3 "$here/lib/render_config.py" "$1" "$root" >"$t" || { rm -f "$t"; return 1; }
   printf '%s' "$t"; }
-for pair in config/asciiwm.toml:config.toml config/atlas.glsl:atlas.glsl \
+for pair in config/asciiwm.toml:config.toml config/atlas.glsl:atlas.glsl compositor/themes.json:themes.json \
             config/fuzzel.ini:fuzzel.ini hypr/99-asciiwm.lua:binding.lua \
             lib/eye/eye-start:eye-start lib/launch:launch lib/toggle:toggle lib/rollback:rollback \
             lib/keysheet.py:keysheet.py lib/panel.py:panel.py \

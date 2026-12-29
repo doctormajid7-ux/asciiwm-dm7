@@ -13,7 +13,10 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::seat::WaylandFocus;
 
-use crate::state::{AsciiWm, NavZoom, RelaunchCommand, RevealPan, StageWindow, SuspendedId};
+use crate::state::{
+    AsciiWm, NavZoom, PendingPickRequest, PickKind, PickOutcome, RelaunchCommand, RevealPan,
+    StageWindow, SuspendedId,
+};
 use asciiwm::canvas::{CanvasLoc, CanvasRect, REL_I32_BOUND};
 use asciiwm::config::{CanvasSize, Config, ContextBindings, ModKey};
 use asciiwm::window_ext::WindowExt;
@@ -22,9 +25,10 @@ pub mod client;
 pub mod protocol;
 
 use self::protocol::{
-    BindingInfo, BindingsInfo, CanvasInfo, CanvasMode, CanvasPoint, Event, OutputInfo,
-    RelaunchCommandInfo, Reply, Request, Response, ScreenshotTarget, StateInfo, WindowSelector,
-    socket_path,
+    BindingInfo, BindingsInfo, CanvasInfo, CanvasMode, CanvasPoint, CastsInfo, ColorInfo, Event,
+    KeyboardLayoutInfo, KeyboardLayoutsInfo, LayerInfo, OutputInfo, PickedWindowInfo,
+    RelaunchCommandInfo, Reply, Request, Response, ScreenshotTarget, StateInfo, ValidationInfo,
+    WindowSelector, socket_path,
 };
 
 pub(crate) const MAX_COMMAND_SIZE: usize = 1 << 20;
@@ -181,6 +185,8 @@ fn serve_connection(
         }
         let written = match serde_json::from_slice::<Request>(&line[..nl]) {
             Ok(Request::Subscribe) => subscribe(stream, state),
+            Ok(Request::PickWindow) => start_ipc_pick(stream, PickKind::Window, state),
+            Ok(Request::PickColor) => start_ipc_pick(stream, PickKind::Color, state),
             Ok(request) => write_reply(stream, &dispatch(request, state)),
             Err(e) => write_reply(stream, &Err(format!("invalid request: {e}"))),
         };
@@ -205,11 +211,15 @@ fn flush_pending_events(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Re
     };
     let partial = std::mem::take(&mut sub.partial);
     let queued = sub.queued.take();
+    let events = std::mem::take(&mut sub.events);
     let deadline = Instant::now() + WRITE_TIMEOUT;
     if !partial.is_empty() {
         write_line(stream, &partial, deadline)?;
     }
     if let Some(event) = queued {
+        write_line(stream, &event, deadline)?;
+    }
+    for event in events {
         write_line(stream, &event, deadline)?;
     }
     Ok(())
@@ -252,6 +262,12 @@ pub(crate) fn dispatch(request: Request, state: &mut AsciiWm) -> Reply {
             scale,
             path,
         } => cmd_screenshot(&target, scale, &path, state),
+        Request::Layers => Ok(cmd_layers(state)),
+        Request::KeyboardLayouts => Ok(cmd_keyboard_layouts(state)),
+        Request::PickWindow | Request::PickColor => {
+            Err("pick requests need a live connection".to_string())
+        }
+        Request::Validate { path } => cmd_validate(path.as_deref()),
     }
 }
 
@@ -1235,6 +1251,255 @@ fn union_rect(a: Rectangle<f64, Logical>, b: Rectangle<f64, Logical>) -> Rectang
     Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
+fn cmd_layers(state: &AsciiWm) -> Response {
+    use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+    let mut layers = Vec::new();
+    for output in state.space.outputs() {
+        let map = smithay::desktop::layer_map_for_output(output);
+        for layer in map.layers() {
+            let Some(geometry) = map.layer_geometry(layer) else {
+                continue;
+            };
+            let layer_name = match layer.layer() {
+                Layer::Background => "background",
+                Layer::Bottom => "bottom",
+                Layer::Top => "top",
+                Layer::Overlay => "overlay",
+            };
+            let keyboard = match layer.cached_state().keyboard_interactivity {
+                KeyboardInteractivity::Exclusive => "exclusive",
+                KeyboardInteractivity::OnDemand => "on-demand",
+                KeyboardInteractivity::None => "none",
+            };
+            layers.push(LayerInfo {
+                namespace: layer.namespace().to_string(),
+                output: output.name(),
+                layer: layer_name.to_string(),
+                keyboard: keyboard.to_string(),
+                position: [geometry.loc.x, geometry.loc.y],
+                size: [geometry.size.w, geometry.size.h],
+            });
+        }
+    }
+    layers.sort_by(|a, b| {
+        (&a.output, &a.layer, &a.namespace, a.position).cmp(&(
+            &b.output,
+            &b.layer,
+            &b.namespace,
+            b.position,
+        ))
+    });
+    Response::Layers(layers)
+}
+
+fn cmd_keyboard_layouts(state: &mut AsciiWm) -> Response {
+    let codes: Vec<String> = state
+        .config
+        .keyboard_layout
+        .layout
+        .split(',')
+        .map(|code| code.trim().to_string())
+        .filter(|code| !code.is_empty())
+        .collect();
+    let Some(keyboard) = state.seat.get_keyboard() else {
+        return Response::KeyboardLayouts(KeyboardLayoutsInfo {
+            active: 0,
+            layouts: Vec::new(),
+        });
+    };
+    let info = keyboard.with_xkb_state(state, |ctx| {
+        let xkb = ctx.xkb().lock().unwrap();
+        let active = xkb.active_layout().0 as usize;
+        let layouts = xkb
+            .layouts()
+            .map(|layout| {
+                let index = layout.0 as usize;
+                KeyboardLayoutInfo {
+                    index,
+                    code: codes.get(index).cloned().unwrap_or_default(),
+                    name: xkb.layout_name(layout).to_owned(),
+                }
+            })
+            .collect();
+        KeyboardLayoutsInfo { active, layouts }
+    });
+    Response::KeyboardLayouts(info)
+}
+
+fn cmd_validate(path: Option<&str>) -> Reply {
+    let path = path
+        .map(PathBuf::from)
+        .unwrap_or_else(asciiwm::config::config_path);
+    match Config::check_from(&path) {
+        Ok(warnings) => Ok(Response::Validation(ValidationInfo {
+            path: path.display().to_string(),
+            warnings,
+        })),
+        Err(e) => Err(e),
+    }
+}
+
+/// Store a pending pick. Returns false when another pick is already waiting.
+pub(crate) fn begin_pick(
+    state: &mut AsciiWm,
+    kind: PickKind,
+    reply: Box<dyn FnOnce(PickOutcome)>,
+) -> bool {
+    if state.ipc_pick.is_some() {
+        return false;
+    }
+    state.ipc_pick = Some(PendingPickRequest { kind, reply });
+    true
+}
+
+fn start_ipc_pick(
+    stream: &UnixStream,
+    kind: PickKind,
+    state: &mut AsciiWm,
+) -> std::io::Result<()> {
+    if state.ipc_pick.is_some() {
+        return write_reply(
+            stream,
+            &Err("another pick is already in progress".to_string()),
+        );
+    }
+    let clone = match stream.try_clone() {
+        Ok(clone) => clone,
+        Err(e) => return write_reply(stream, &Err(format!("cannot start pick: {e}"))),
+    };
+    crate::ipc::begin_pick(
+        state,
+        kind,
+        Box::new(move |outcome| {
+            let reply = match outcome {
+                PickOutcome::Window(result) => result.map(Response::PickedWindow),
+                PickOutcome::Color(result) => result.map(Response::Color),
+            };
+            let _ = write_reply(&clone, &reply);
+        }),
+    );
+    Ok(())
+}
+
+/// Answer a waiting pick on a pointer press. Returns true when the press belonged to it.
+pub(crate) fn handle_pick_press(state: &mut AsciiWm, button: u32) -> bool {
+    let Some(pick) = state.ipc_pick.take() else {
+        return false;
+    };
+    let left = button == asciiwm::config::BTN_LEFT;
+    let outcome = match pick.kind {
+        PickKind::Window => PickOutcome::Window(if left {
+            pick_window_under(state)
+        } else {
+            Err("pick cancelled".to_string())
+        }),
+        PickKind::Color => PickOutcome::Color(if left {
+            pick_color_under(state)
+        } else {
+            Err("pick cancelled".to_string())
+        }),
+    };
+    (pick.reply)(outcome);
+    true
+}
+
+fn pick_window_under(state: &AsciiWm) -> Result<PickedWindowInfo, String> {
+    let pos = state
+        .seat
+        .get_pointer()
+        .ok_or("no pointer")?
+        .current_location();
+    let (target, _) = state
+        .surface_under(pos, None)
+        .ok_or("no window under the pointer")?;
+    let window = state
+        .window_for_surface_root(&target.0)
+        .ok_or("no window under the pointer")?;
+    Ok(PickedWindowInfo {
+        id: state.stage.id_of(&window).ok_or("window is leaving")?.0,
+        app_id: window.app_id_or_class(),
+        title: window.window_title().unwrap_or_default(),
+    })
+}
+
+fn pick_color_under(state: &mut AsciiWm) -> Result<ColorInfo, String> {
+    let pos = state
+        .seat
+        .get_pointer()
+        .ok_or("no pointer")?
+        .current_location();
+    let mut found = None;
+    for output in state.space.outputs() {
+        let (camera, zoom) = {
+            let os = crate::state::output_state(output);
+            (os.camera, os.zoom)
+        };
+        let size = crate::state::output_logical_size(output);
+        let local = asciiwm::canvas::canvas_to_screen(asciiwm::canvas::CanvasPos(pos), camera, zoom).0;
+        if local.x >= 0.0 && local.y >= 0.0 && local.x < size.w as f64 && local.y < size.h as f64 {
+            found = Some(zoom * output.current_scale().fractional_scale());
+            break;
+        }
+    }
+    let dpi = found.ok_or("the pointer is not over an output")?.max(0.01);
+    let loc = CanvasLoc::rounded(Point::from((pos.x.floor(), pos.y.floor())));
+    let region = CanvasRect::new(loc, Size::from((1, 1)));
+    let mut backend = state
+        .backend
+        .take()
+        .ok_or("no renderer available for capture")?;
+    let image = backend.with_renderer(|renderer| {
+        crate::render::render_region(state, renderer, region, dpi, true, None, 4096)
+    });
+    state.backend = Some(backend);
+    let image = image.ok_or("primary GPU renderer unavailable")??;
+    let px = (((pos.x - pos.x.floor()) * dpi).floor() as u32).min(image.width().saturating_sub(1));
+    let py = (((pos.y - pos.y.floor()) * dpi).floor() as u32).min(image.height().saturating_sub(1));
+    let [r, g, b, _] = image.get_pixel(px, py).0;
+    Ok(ColorInfo {
+        r,
+        g,
+        b,
+        hex: format!("#{r:02x}{g:02x}{b:02x}"),
+    })
+}
+
+pub(crate) fn casts_info(state: &AsciiWm) -> CastsInfo {
+    CastsInfo {
+        screencopy_frames: state.screencopy_state.pending_count(),
+        image_copy_sessions: state.image_copy_capture_state.session_count(),
+    }
+}
+
+pub(crate) fn broadcast_casts_if_changed(state: &mut AsciiWm) {
+    let info = casts_info(state);
+    let key = (info.screencopy_frames, info.image_copy_sessions);
+    if state.last_casts == key {
+        return;
+    }
+    state.last_casts = key;
+    broadcast_event(state, &Event::Casts(info));
+}
+
+pub(crate) fn broadcast_event(state: &mut AsciiWm, event: &Event) {
+    if state.ipc_subscribers.is_empty() {
+        return;
+    }
+    let Ok(mut bytes) = serde_json::to_vec(event) else {
+        return;
+    };
+    bytes.push(b'\n');
+    let mut subs = std::mem::take(&mut state.ipc_subscribers);
+    subs.retain_mut(|sub| {
+        if sub.events.len() >= 64 {
+            sub.events.remove(0);
+        }
+        sub.events.push(bytes.clone());
+        drain_subscriber(sub)
+    });
+    state.ipc_subscribers = subs;
+}
+
 fn write_reply(stream: &UnixStream, reply: &Reply) -> std::io::Result<()> {
     let mut bytes = serde_json::to_vec(reply)?;
     bytes.push(b'\n');
@@ -1280,6 +1545,7 @@ pub struct Subscriber {
     stream: UnixStream,
     partial: Vec<u8>,
     queued: Option<Vec<u8>>,
+    events: Vec<Vec<u8>>,
 }
 
 fn subscribe(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
@@ -1300,6 +1566,7 @@ fn subscribe(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
             stream: clone,
             partial: Vec::new(),
             queued: None,
+            events: Vec::new(),
         });
         state.ipc_last_event_hash = None;
     }
@@ -1341,7 +1608,7 @@ pub(crate) fn flush_subscriber_outboxes(state: &mut AsciiWm) {
     if state
         .ipc_subscribers
         .iter()
-        .all(|s| s.partial.is_empty() && s.queued.is_none())
+        .all(|s| s.partial.is_empty() && s.queued.is_none() && s.events.is_empty())
     {
         return;
     }
@@ -1351,9 +1618,12 @@ pub(crate) fn flush_subscriber_outboxes(state: &mut AsciiWm) {
 fn drain_subscriber(sub: &mut Subscriber) -> bool {
     loop {
         if sub.partial.is_empty() {
-            match sub.queued.take() {
-                Some(next) => sub.partial = next,
-                None => return true,
+            if let Some(next) = sub.queued.take() {
+                sub.partial = next;
+            } else if !sub.events.is_empty() {
+                sub.partial = sub.events.remove(0);
+            } else {
+                return true;
             }
         }
         if !try_drain(&sub.stream, &mut sub.partial) {
