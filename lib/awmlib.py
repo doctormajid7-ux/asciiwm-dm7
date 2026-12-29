@@ -509,10 +509,74 @@ FAVORITE_SHORTCUTS = {
 }
 BAR_FAVORITES_MAX = 8
 DEFAULT_FAVORITES = ('alt+return', 'alt+e', 'alt+b', 'alt+m')
+DOCK_PINS_MAX = 24
+DEFAULT_DOCK_PINS = ('alt+return', 'alt+e', 'alt+b', 'alt+v', 'alt+m')
 
 
 def favorite_key_valid(key) -> bool:
     return key in FAVORITE_SHORTCUTS or (isinstance(key, str) and key.startswith('app:') and len(key) > 4)
+
+
+def dock_pin_valid(key) -> bool:
+    """A dock pin is a quick-launch key or a safe desktop application id."""
+    if key in FAVORITE_SHORTCUTS:
+        return True
+    if not isinstance(key, str) or not key.startswith('app:'):
+        return False
+    ident = key[4:]
+    return (ident.endswith('.desktop') and len(ident) <= 255 and not ident.startswith(('.', '-'))
+            and '/' not in ident and '\\' not in ident
+            and not any(ord(c) < 32 for c in ident))
+
+
+def dock_pins() -> list[str]:
+    """Applications pinned to the Ferron-style dock, in their chosen order."""
+    got = prefs().get('dock_pins')
+    if not isinstance(got, list):
+        got = list(DEFAULT_DOCK_PINS)
+    out = []
+    for key in got:
+        if isinstance(key, str) and dock_pin_valid(key) and key not in out:
+            out.append(key)
+        if len(out) >= DOCK_PINS_MAX:
+            break
+    return out
+
+
+def set_dock_pins(pins) -> list[str]:
+    clean = []
+    for key in pins if isinstance(pins, (list, tuple)) else ():
+        if isinstance(key, str) and dock_pin_valid(key) and key not in clean:
+            clean.append(key)
+        if len(clean) >= DOCK_PINS_MAX:
+            break
+    set_pref('dock_pins', clean)
+    return clean
+
+
+def toggle_dock_pin(key: str) -> list[str]:
+    current = dock_pins()
+    if key in current:
+        current.remove(key)
+    elif dock_pin_valid(key) and len(current) < DOCK_PINS_MAX:
+        current.append(key)
+    set_pref('dock_pins', current)
+    return current
+
+
+def move_dock_pin(key: str, delta: int) -> list[str]:
+    current = dock_pins()
+    if key in current:
+        at = current.index(key)
+        other = max(0, min(len(current) - 1, at + int(delta)))
+        if other != at:
+            current[at], current[other] = current[other], current[at]
+            set_pref('dock_pins', current)
+    return current
+
+
+def dock_auto_hide() -> bool:
+    return prefs().get('dock_auto_hide', False) is True
 
 
 def bar_favorites() -> list[str]:
@@ -872,6 +936,7 @@ BACKDROPS = {
     'terminator': ('awm-terminator', '#ff3b2f'),
     'gengar': ('awm-gengar', '#b388ff'),
     'psyduck': ('awm-psyduck', '#f7c948'),
+    'gengar-psyduck': ('awm-gengar-psyduck', '#e0b64a'),
 }
 STILL_ACCENT = '#86e0d1'
 

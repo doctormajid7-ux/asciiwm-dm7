@@ -90,7 +90,7 @@ PAGES = {
     'system': ('System', 'settings', 'preferences-system-symbolic'),
 }
 SEARCH_HINTS = {
-    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond rain speed mouse brightness off disable remove hide restore',
+    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck gengar-psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond rain speed mouse brightness off disable remove hide restore',
     'look': 'appearance look apparence theme dark light sombre clair dolphin blur flou opacity transparence title titre font police taille size launcher apps categories terminal texte text placement new windows nouvelles fenetres proximite pointer pointeur souris animation animations fenetres windows pop scale vitesse',
     'bar': 'bar barre status position top bottom left right clock horloge music musique lyrics profile profil maximize agrandir favorites favoris apps icones icons',
     'display': 'display screen monitor ecran resolution scale echelle hidpi dpi hz refresh',
@@ -100,7 +100,7 @@ SEARCH_HINTS = {
     'notifications': 'notifications notifications notices dnd do not disturb ne pas deranger chime son preview apercu banners bannieres',
     'control': 'power energie audio sound son volume brightness luminosite sleep veille screen off extinction awake microphone mic mute',
     'battery': 'battery batterie charge chargeur power alimentation health sante cycles consommation watts sleep veille power mode',
-    'widgets': 'widgets dock hud cards cartes scratchpads placement position middle milieu centre beside cote previous precedente dock size taille',
+    'widgets': 'widgets dock hud cards cartes scratchpads placement position middle milieu centre beside cote previous precedente dock size taille auto-hide masquer epingle pinned apps applis',
     'accounts': 'users utilisateurs accounts comptes account profil profile photo name nom email password mot de passe fingerprint empreinte',
     'passwords': 'passwords mots de passe keyring trousseau secret secrets credentials identifiants',
     'system': 'system systeme general about a propos language langue francais english backup sauvegarde health sante reload',
@@ -1638,8 +1638,43 @@ class Settings:
         self.section('On screen')
         self.switches([self.switch('dock', 'Dock', part('dock'), 'Show the app dock'),
                        self.switch('hud', 'Small clock', part('hud'), 'Show the pinned clock')])
+        self.body.append(self.switch('dock-auto-hide', 'Hide the dock automatically',
+                                     lambda on: dl.set_pref('dock_auto_hide', on),
+                                     'Move the pointer to the bottom edge to show the dock again'))
         self.slider('dock-scale', 'Dock size', 60, 140, 5, lambda v: dl.set_pref('dock_scale', round(v)),
                     'Size of the app dock: 60% to 140%')
+        self.dock_quick = {}
+        self.dock_pins = []
+        self.dock_apps = []
+        self.dock_app_infos = None
+        self.dock_add_expanded = False
+        self.dock_pins_shown = None
+        self.dock_pin_note = label('', 'dim')
+        self.section('Pinned apps', self.dock_pin_note)
+        self.body.append(label('Pin apps to the dock, reorder them with the arrows, or right-click an icon in the dock.',
+                               'dim', wrap=True, max_width_chars=48))
+        quick = []
+        for key, (name, _icons) in dl.FAVORITE_SHORTCUTS.items():
+            b = self.button('dockpin-' + key.replace('+', '-'), name,
+                            lambda k=key: self.do(lambda: dl.toggle_dock_pin(k)),
+                            tip=f'Pin {name} to the dock')
+            quick.append(b)
+            self.dock_quick[key] = b
+        self.even(quick, 3)
+        self.dock_pinned_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.body.append(self.dock_pinned_box)
+        self.body.append(self.button('dock-add', 'Add an installed app', self.toggle_dock_apps))
+        self.dock_apps_search = Gtk.Entry(placeholder_text='Search apps', css_classes=['search'])
+        self.dock_apps_search.connect('changed', lambda e: self.filter_dock_apps(e.get_text()))
+        self.dock_apps_search.set_visible(False)
+        self.dock_apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.dock_apps_scroll = Gtk.ScrolledWindow(vexpand=False, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                    min_content_height=180, max_content_height=230)
+        self.dock_apps_scroll.set_child(self.dock_apps_box)
+        self.dock_apps_scroll.set_visible(False)
+        self.body.append(self.dock_apps_search)
+        self.body.append(self.dock_apps_scroll)
+        self.refresh_dock_pins(force=True)
         self.section('Widgets', label('lit = open', 'dim'))
         self.cards = sorted((n for n in dl.WIDGET_NAMES if n not in ('settings', 'jump', 'mission')),
                             key=self.card_title)
@@ -1663,6 +1698,121 @@ class Settings:
             self.button('wplace-previous', 'Previous position', lambda: self.set_widget_placement('previous'),
                         tip='Open each widget where you left it last time'),
         ], 3)
+
+    def toggle_dock_apps(self):
+        self.dock_add_expanded = not self.dock_add_expanded
+        if self.dock_add_expanded and self.dock_app_infos is None:
+            self.load_dock_apps()
+        self.dock_apps_search.set_visible(self.dock_add_expanded)
+        self.dock_apps_scroll.set_visible(self.dock_add_expanded)
+        self._text(self.controls['dock-add'].get_child(),
+                   'Hide installed apps' if self.dock_add_expanded else 'Add an installed app')
+        self.touch(.2)
+
+    def load_dock_apps(self):
+        self.dock_app_infos = []
+        seen = set()
+        try:
+            infos = sorted(Gio.AppInfo.get_all(), key=lambda a: (a.get_display_name() or '').casefold())
+        except Exception:
+            infos = []
+        for info in infos:
+            ident = info.get_id() or ''
+            if not ident or ident in seen:
+                continue
+            try:
+                if not info.should_show() or not info.get_commandline():
+                    continue
+            except Exception:
+                continue
+            key = 'app:' + ident
+            if not dl.dock_pin_valid(key):
+                continue
+            seen.add(ident)
+            name = info.get_display_name() or ident.removesuffix('.desktop')
+            row = Gtk.Box(spacing=8)
+            icon = info.get_icon()
+            if icon:
+                try:
+                    image = Gtk.Image.new_from_gicon(icon)
+                    image.set_pixel_size(18)
+                    row.append(image)
+                except Exception:
+                    pass
+            row.append(label(name, hexpand=True, ellipsize=Pango.EllipsizeMode.END, xalign=0))
+            mark = label('', 'dim', width_chars=3)
+            row.append(mark)
+            b = Gtk.Button(child=row, css_classes=['quiet', 'fav-row'], tooltip_text=f'Pin {name} to the dock')
+            b.connect('clicked', lambda _b, k=key: self.do(lambda: dl.toggle_dock_pin(k)))
+            self.dock_apps_box.append(b)
+            self.dock_apps.append((key, b, name, mark))
+            self.dock_app_infos.append(ident)
+        self.refresh_dock_pins(force=True)
+
+    def filter_dock_apps(self, text):
+        if not hasattr(self, 'dock_apps'):
+            return
+        q = text.strip().casefold()
+        for key, b, name, _mark in self.dock_apps:
+            show = not q or q in name.casefold() or q in key.casefold()
+            if b.get_visible() != show:
+                b.set_visible(show)
+
+    def refresh_dock_pins(self, force=False):
+        if not hasattr(self, 'dock_pinned_box'):
+            return
+        pins = dl.dock_pins()
+        if not force and pins == self.dock_pins_shown:
+            return
+        self.dock_pins_shown = list(pins)
+        box = self.dock_pinned_box
+        child = box.get_first_child()
+        while child:
+            box.remove(child)
+            child = box.get_first_child()
+        if not pins:
+            box.append(label('No pinned apps. Add one below.', 'dim'))
+        for key in pins:
+            row = Gtk.Box(spacing=8)
+            if key in dl.FAVORITE_SHORTCUTS:
+                name, icons = dl.FAVORITE_SHORTCUTS[key]
+                if icons and icons[0]:
+                    try:
+                        image = Gtk.Image.new_from_icon_name(icons[0])
+                        image.set_pixel_size(18)
+                        row.append(image)
+                    except Exception:
+                        pass
+            elif key.startswith('app:'):
+                ident = key[4:]
+                info = Gio.DesktopAppInfo.new(ident)
+                name = (info.get_display_name() if info else None) or ident.removesuffix('.desktop')
+                icon = info.get_icon() if info else None
+                if icon:
+                    try:
+                        image = Gtk.Image.new_from_gicon(icon)
+                        image.set_pixel_size(18)
+                        row.append(image)
+                    except Exception:
+                        pass
+            else:
+                continue
+            row.append(label(name, hexpand=True, ellipsize=Pango.EllipsizeMode.END, xalign=0))
+            for glyph, tip, action in (
+                    ('↑', 'Move up', lambda k=key: self.do(lambda: dl.move_dock_pin(k, -1))),
+                    ('↓', 'Move down', lambda k=key: self.do(lambda: dl.move_dock_pin(k, 1))),
+                    ('✕', 'Unpin from dock', lambda k=key: self.do(lambda: dl.toggle_dock_pin(k)))):
+                btn = Gtk.Button(label=glyph, css_classes=['quiet'], tooltip_text=tip)
+                btn.connect('clicked', lambda _b, f=action: f())
+                row.append(btn)
+            box.append(row)
+        for key, b in self.dock_quick.items():
+            self._lit(b, key in pins)
+        for key, b, _name, mark in getattr(self, 'dock_apps', []):
+            on = key in pins
+            self._lit(b, on)
+            self._text(mark, '[x]' if on else '[ ]')
+        self._text(self.dock_pin_note, f'{len(pins)}/{dl.DOCK_PINS_MAX}')
 
     def page_accounts(self):
         self.account = {}
@@ -3126,6 +3276,8 @@ class Settings:
             for name in ('bar', 'dock', 'hud'):
                 dl.show_switch(self.controls[name], any(n.endswith('-' + name) for n in layers) or
                                                any(n.endswith('.' + name) for n in pinned))
+            dl.show_switch(self.controls['dock-auto-hide'], dl.dock_auto_hide())
+            self.refresh_dock_pins()
             self.mark_favorites()
             for name in dl.SCRATCHPADS:
                 status = dl.scratch_status(name, st)

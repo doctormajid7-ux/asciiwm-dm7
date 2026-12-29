@@ -23,7 +23,7 @@ if (bg.get('type') != 'wallpaper' or asset.parent != root / 'backgrounds' or
                        'vinyl.jpg', 'jelly.jpg', 'kaleido.jpg', 'highway.jpg', 'bloom.jpg', 'castle.jpg',
                        'shrine.jpg', 'titan.jpg', 'wave.jpg', 'phoenix.jpg', 'hourglass.jpg',
                        'hollow.jpg', 'thunder.jpg', 'clash.jpg', 'angler.jpg',
-                       'shark.jpg', 'python.jpg', 'scorpion.jpg', 'crocodile.jpg', 'eagle.jpg', 'manta.jpg', 'tiger.jpg', 'terminator.jpg', 'gengar.jpg', 'psyduck.jpg',
+                       'shark.jpg', 'python.jpg', 'scorpion.jpg', 'crocodile.jpg', 'eagle.jpg', 'manta.jpg', 'tiger.jpg', 'terminator.jpg', 'gengar.jpg', 'psyduck.jpg', 'gengar-psyduck.jpg',
                        'midnight.jpg', 'sahara.jpg', 'diamond.jpg')):
     raise SystemExit(0)
 web = asset.name in ('midnight.jpg', 'sahara.jpg', 'diamond.jpg')

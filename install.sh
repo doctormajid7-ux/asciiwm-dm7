@@ -71,7 +71,7 @@ bash "$here/lib/backgrounds-web/build.sh" "$root/backgrounds-web"
 chmod 755 "$root/backgrounds-web/host.py" 2>/dev/null || true
 if [[ -f $here/env.sh ]]; then put "$here/env.sh" "$root/env.sh" 644; else rm -f "$root/env.sh"; fi
 for f in launch toggle rollback; do put "$here/lib/$f" "$root/$f" 700; done
-for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py widget_tools.py picker.py tour.py record.py pointers.py; do
+for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py dock_model.py widget_tools.py picker.py tour.py record.py pointers.py; do
   put "$here/lib/$f" "$root/$f" 755
 done
 mkdir -p "$root/widgets"

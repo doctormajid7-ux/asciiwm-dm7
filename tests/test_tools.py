@@ -94,6 +94,7 @@ class Stored(unittest.TestCase):
         self.assertIn('terminator', dl.BACKDROPS)
         self.assertIn('gengar', dl.BACKDROPS)
         self.assertIn('psyduck', dl.BACKDROPS)
+        self.assertIn('gengar-psyduck', dl.BACKDROPS)
         dl.set_hidden_backgrounds(['eye', 'eye', '', 3])
         self.assertEqual(dl.hidden_backgrounds(), {'eye'})
         dl.hide_background('skull')

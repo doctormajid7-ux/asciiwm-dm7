@@ -96,8 +96,26 @@ window {{ background: transparent; }}
 .island button.hot label {{ color: {WARN}; }}
 .island button.tool {{ padding: 0 {px(5, scale)}px; }}
 .island button.tool .glyph {{ font-size: {px(19, scale)}px; }}
-.island button.app {{ padding: 0 {px(6, scale)}px; }}
+.island button.app {{ padding: {px(3, scale)}px {px(5, scale)}px; min-width: {px(36, scale)}px; min-height: {px(44, scale)}px; }}
+.island button.app:hover {{ background: {design.rgba(text, .08)}; border-color: {design.rgba(text, .12)}; }}
 .island button.app.focused {{ background: {design.rgba(accent, .15)}; border-color: {design.rgba(accent, .40)}; }}
+.island button.app .dock-glyph {{ font-family: {design.FONT_ICON}; font-size: {px(23, scale)}px; }}
+.island button.app .dock-word {{ font-family: {design.FONT_UI}; font-size: {px(8, scale)}px; font-weight: {design.BRAND_WEIGHT}; letter-spacing: .4px; }}
+.island button.app .dash {{ background: transparent; min-height: {px(3, scale)}px; min-width: {px(3, scale)}px;
+                           border-radius: {px(design.RADIUS_PILL, scale)}px; padding: 0; }}
+.island button.app.running .dash {{ background: {design.rgba(accent, .85)}; }}
+.island button.app.focused .dash, .island button.app.running.focused .dash {{ background: {design.LED_SOFT}; }}
+.dock-popover {{ background: transparent; border: 0; box-shadow: none; padding: 0; }}
+.dock-menu {{ background: {design.rgba(design.SURFACE, .98)}; {design.SCANLINE}border: {px(design.CARD_BORDER, scale)}px solid {design.BORDER};
+             border-radius: {px(min(10, design.RADIUS_ITEM + 3), scale)}px; padding: {px(6, scale)}px;
+             box-shadow: {design.SHADOW_PANEL}; min-width: {px(150, scale)}px; }}
+.dock-menu .dock-menu-name {{ color: {design.MUTED}; font-family: {design.FONT_UI}; font-size: {px(11, scale)}px;
+                              padding: {px(2, scale)}px {px(6, scale)}px {px(4, scale)}px; }}
+.dock-menu button.dock-menu-item {{ background: transparent; border: {px(design.BUTTON_BORDER, scale)}px solid transparent;
+                                      border-radius: {px(design.RADIUS_ITEM, scale)}px; padding: {px(4, scale)}px {px(8, scale)}px;
+                                      min-height: {px(28, scale)}px; color: {design.TEXT}; box-shadow: none; }}
+.dock-menu button.dock-menu-item:hover {{ background: {design.rgba(design.TEXT, .08)}; border-color: {design.rgba(design.TEXT, .12)}; }}
+.dock-menu button.dock-menu-item label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(12, scale)}px; }}
 .dash {{ background: {design.rgba(text, .32)}; border-radius: {px(design.RADIUS_PILL, scale)}px; min-height: {px(4, scale)}px; min-width: {px(4, scale)}px;
         transition: min-width 170ms cubic-bezier(.2,.82,.29,1), min-height 170ms ease-out, background 120ms ease-out; }}
 .focused .dash {{ background: {accent}; border-radius: {px(design.RADIUS_PILL, scale)}px; min-width: {px(6, scale)}px; min-height: {px(6, scale)}px; }}
@@ -134,6 +152,10 @@ def ascii_css(p, accent, scale=1.0):
 .island button:hover label {{ color: mix({accent}, white, .35); }}
 .island button.lit, .island button.app.focused {{ background: alpha({accent}, .16); }}
 .island button.lit label {{ color: {accent}; }}
+.island button.app .dock-glyph {{ font-family: 'Material Symbols Rounded'; font-size: {px(22)}px; }}
+.island button.app .dock-word {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: {px(8)}px; font-weight: 700; }}
+.island button.app.running .dash {{ background: {accent}; }}
+.island button.app.focused .dash {{ background: mix({accent}, white, .35); }}
 .island .count {{ background: transparent; color: {accent}; padding: 0 {px(2)}px; min-width: 0; min-height: 0; font-size: {px(10)}px; }}
 """
 
