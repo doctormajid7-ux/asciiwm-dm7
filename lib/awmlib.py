@@ -1024,6 +1024,23 @@ def web_bg_host_ready() -> bool:
     return (web / 'host.py').is_file() and (web / 'clickthrough.so').is_file()
 
 
+def hidden_backgrounds() -> set[str]:
+    """Background names removed from the list in Settings."""
+    got = prefs().get('hidden_backgrounds')
+    if not isinstance(got, list):
+        return set()
+    return {name for name in got if isinstance(name, str) and name}
+
+
+def set_hidden_backgrounds(names) -> None:
+    set_pref('hidden_backgrounds', sorted({name for name in names if isinstance(name, str) and name}))
+
+
+def hide_background(name: str) -> None:
+    if name:
+        set_hidden_backgrounds(hidden_backgrounds() | {name})
+
+
 def background_accent(name: str) -> str:
     if name in WEB_PRESETS:
         return WEB_PRESETS[name]['accent']

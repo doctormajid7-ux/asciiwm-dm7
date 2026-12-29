@@ -28,6 +28,9 @@ class Updates(unittest.TestCase):
         self.candidate = self.root / 'asciiwm.next'
         self.cli = runpy.run_path(str(REPO / 'bin/awm'))
         self.cli['_login_look'].__globals__['LOGIN_LOOK'] = self.root / 'look'
+        env = patch.dict(os.environ, XDG_STATE_HOME=str(self.root / 'state'))
+        env.start()
+        self.addCleanup(env.stop)
         self.mock = patch.object(upgrade.sp, 'run', return_value=Mock(returncode=0))
         self.mock_run = self.mock.start()
         self.addCleanup(self.mock.stop)
@@ -170,3 +173,52 @@ class Updates(unittest.TestCase):
         with patch.dict(fn.__globals__, ROOT=self.root):
             self.assertEqual(fn('invalid').returncode, 1)
         self.assertEqual(prior, self.config.read_bytes())
+
+    def test_background_can_be_turned_off_and_back_on(self):
+        folder = self.root / 'backgrounds'
+        folder.mkdir()
+        (folder / 'eye.jpg').touch()
+        (folder / 'skull.jpg').touch()
+        bg = self.cli['cmd_bg']
+        dl = self.cli['_dl']()
+        with patch.dict(bg.__globals__, ROOT=self.root, socket=lambda: None), redirect_stdout(io.StringIO()):
+            self.assertEqual(bg(['awm', 'bg', 'set', 'eye']), 0)
+            self.assertIn('type = "wallpaper"', self.config.read_text())
+            self.assertEqual(bg(['awm', 'bg', 'off']), 0)
+            self.assertIn('type = "none"', self.config.read_text())
+            self.assertNotIn('eye.jpg', self.config.read_text())
+            self.assertEqual(bg(['awm', 'bg', 'on']), 0)
+            self.assertIn('type = "wallpaper"', self.config.read_text())
+            self.assertIn('eye.jpg', self.config.read_text())
+            self.assertEqual(bg(['awm', 'bg', 'off']), 0)
+            dl.set_hidden_backgrounds(['eye'])
+            self.assertEqual(bg(['awm', 'bg', 'on']), 0)
+            self.assertIn('skull.jpg', self.config.read_text())
+            dl.set_hidden_backgrounds([])
+
+    def test_hidden_backgrounds_are_skipped_by_cycle(self):
+        folder = self.root / 'backgrounds'
+        folder.mkdir()
+        (folder / 'eye.jpg').touch()
+        (folder / 'skull.jpg').touch()
+        dl = self.cli['_dl']()
+        bg = self.cli['cmd_bg']
+        dl.set_hidden_backgrounds(['eye'])
+        self.assertEqual(dl.hidden_backgrounds(), {'eye'})
+        with patch.dict(bg.__globals__, ROOT=self.root, socket=lambda: None), redirect_stdout(io.StringIO()):
+            self.assertEqual(bg(['awm', 'bg', 'cycle']), 0)
+            self.assertIn('skull.jpg', self.config.read_text())
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(bg(['awm', 'bg', 'list']), 0)
+            self.assertNotIn('eye.jpg', out.getvalue())
+        dl.set_hidden_backgrounds([])
+        self.assertEqual(dl.hidden_backgrounds(), set())
+
+    def test_socket_follows_a_replaced_compositor_binary(self):
+        import awmlib as dl
+        with patch.dict(self.cli['socket'].__globals__, ROOT=self.root), \
+                patch.object(dl, 'ipc_socket', return_value='/tmp/fake.sock'), \
+                patch.object(dl, '_peer_pid', return_value=4242), \
+                patch.object(dl, '_exe', return_value=(self.root / 'asciiwm').resolve()):
+            self.assertEqual(self.cli['socket'](), '/tmp/fake.sock')

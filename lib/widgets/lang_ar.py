@@ -1270,4 +1270,12 @@ WORDS = {
     'Your name': 'اسمك',
     '{0} saved password': '{0} كلمة مرور محفوظة',
     '{0} saved passwords': '{0} كلمات مرور محفوظة',
+    'Show background': 'إظهار الخلفية',
+    'Keep a background behind windows. Off stops the animated background and saves energy': 'الإبقاء على خلفية خلف النوافذ. الإيقاف يوقف الخلفية المتحركة ويوفر الطاقة',
+    'Remove': 'إزالة',
+    'Done': 'تم',
+    'Restore removed': 'استعادة المُزالة',
+    'Bring back backgrounds removed from the list': 'إعادة الخلفيات المُزالة إلى القائمة',
+    'Remove backgrounds from the list': 'إزالة خلفيات من القائمة',
+    'Click a background to remove it from the list.': 'انقر على خلفية لإزالتها من القائمة.',
 }

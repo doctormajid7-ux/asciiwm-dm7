@@ -418,7 +418,7 @@ def main(argv):
     if not sock or not inner:
         raise RuntimeError('start AsciiWm first')
     pid = dl._peer_pid(Path(sock))
-    if Path(f'/proc/{pid}/exe').resolve() != ROOT/'asciiwm':
+    if dl._exe(pid) != (ROOT / 'asciiwm').resolve():
         raise RuntimeError('wrong compositor for this installation')
     with (dl.runtime()/f'awm-snip-{pid}.lock').open('a') as lock:
         try:

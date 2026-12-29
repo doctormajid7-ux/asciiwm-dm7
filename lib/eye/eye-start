@@ -38,7 +38,7 @@ for attempt in range(24):
     sock = dl.ipc_socket(refresh=True)
     if sock and dl.display_name() == os.environ.get('WAYLAND_DISPLAY'):
         pid = dl._peer_pid(Path(sock))
-        if Path(f'/proc/{pid}/exe').resolve() == root / 'asciiwm':
+        if dl._exe(pid) == (root / 'asciiwm').resolve():
             os.environ['ASCIIWM_SOCKET'] = sock
             os.environ['AWM_BG_ASCII_SIZE'] = str(dl.bg_ascii_size())
             if web:

@@ -1274,4 +1274,12 @@ WORDS = {
     'Dot-matrix': 'Matrice de points',
     'Text and icon brightness': 'Luminosité du texte et des icônes',
     'Brightness of dot-matrix writing and LED icons': 'Luminosité de l’écriture matricielle et des icônes LED',
+    'Show background': 'Afficher le fond',
+    'Keep a background behind windows. Off stops the animated background and saves energy': 'Garder un fond derrière les fenêtres. Désactivé arrête le fond animé et économise de l’énergie',
+    'Remove': 'Retirer',
+    'Done': 'Terminé',
+    'Restore removed': 'Restaurer les retirés',
+    'Bring back backgrounds removed from the list': 'Remettre les fonds retirés de la liste',
+    'Remove backgrounds from the list': 'Retirer des fonds de la liste',
+    'Click a background to remove it from the list.': 'Cliquez sur un fond pour le retirer de la liste.',
 }

@@ -57,7 +57,7 @@
   awm theme NAME | default   bar, widgets and window colours (default, lickintosh, lickintosh-dark, sakura, forest, amber, midnight)
   awm theme next | prev | list   cycle themes, or list them
   awm bg image ~/Pictures/x.png [--fixed|--mirror]
-  awm bg shader ~/my.glsl     |   awm bg off (layer-shell wallpaper)
+  awm bg shader ~/my.glsl     |   awm bg off (no background) | awm bg on (show it again)
 """
 import json
 import os
@@ -150,7 +150,7 @@ def socket():
     import awmlib as dl
     sock = dl.ipc_socket()
     try:
-        if sock and Path('/proc/%d/exe' % dl._peer_pid(Path(sock))).resolve() == ROOT / 'asciiwm':
+        if sock and dl._exe(dl._peer_pid(Path(sock))) == (ROOT / 'asciiwm').resolve():
             return sock
     except OSError:
         pass
@@ -820,6 +820,27 @@ def _bg_write(kind, path=None, mirror=False):
                 raise ValueError('config changed during validation, try again')
             candidate.replace(cfgp)
             _login_look()
+    if result.returncode == 0:
+        try:
+            if kind != 'none':
+                last = {'kind': kind}
+                if path:
+                    last['path'] = str(path)
+                if mirror:
+                    last['mirror'] = True
+                dl.set_pref('last_background', last)
+            else:
+                import tomllib
+                old = tomllib.loads(original).get('background', {})
+                if isinstance(old, dict) and old.get('type') not in (None, 'none'):
+                    last = {'kind': old['type']}
+                    if old.get('path'):
+                        last['path'] = str(old['path'])
+                    if old.get('mirror_tile'):
+                        last['mirror'] = True
+                    dl.set_pref('last_background', last)
+        except (OSError, ValueError, TypeError):
+            pass
     scene = _tracker(path)
     if result.returncode == 0 and kind == 'wallpaper' and scene:
         web = scene in WEB_BACKGROUNDS
@@ -1458,15 +1479,22 @@ def change_background(argv):
         print('detail: ' + dl.scene_detail())
         return 0
     if args[0] == 'list':
+        hidden = dl.hidden_backgrounds()
         print('Background presets:')
         for p in PRESETS:
+            if p in hidden:
+                continue
             _, f = _preset(p)
             print('  %-8s %s' % (p, f if f.is_file() else '(missing)'))
         return 0
     if args[0] in ('cycle', 'next', 'prev'):
         cur = Path(cur_path.group(1)).stem if cur_path else None
         step = -1 if args[0] == 'prev' else 1
-        order = list(PRESETS)
+        hidden = dl.hidden_backgrounds()
+        order = [p for p in PRESETS if p not in hidden]
+        if not order:
+            print('no backgrounds left; use awm bg on or restore them in Settings', file=sys.stderr)
+            return 1
         if cur in order:
             name = order[(order.index(cur) + step) % len(order)]
         else:
@@ -1514,6 +1542,28 @@ def change_background(argv):
             r = _bg_write('tile', str(src), mirror='--mirror' in args)
     elif args[0] == 'off':
         r = _bg_write('none')
+    elif args[0] == 'on':
+        hidden = dl.hidden_backgrounds()
+        last = dl.prefs().get('last_background')
+        if not isinstance(last, dict):
+            last = None
+        kind = last.get('kind') if last else None
+        path = last.get('path') if last and isinstance(last.get('path'), str) else None
+        mirror = bool(last and last.get('mirror'))
+        if path and (_tracker(path) or Path(path).stem) in hidden:
+            last = kind = path = None
+            mirror = False
+        if kind in ('shader', 'tile', 'wallpaper') and path and Path(path).is_file():
+            r = _bg_write(kind, path, mirror=mirror)
+        elif kind == 'default':
+            r = _bg_write('default')
+        else:
+            pick = next((n for n in PRESETS if n not in hidden and _preset(n)[1].is_file()), None)
+            if pick is None:
+                print('no background to turn on; use awm bg set NAME', file=sys.stderr)
+                return 1
+            kind, f = _preset(pick)
+            r = _bg_write(kind, str(f))
     else:
         print(__doc__.strip())
         return 2

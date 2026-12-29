@@ -70,6 +70,7 @@ CONFIG = ROOT / 'config.toml'
 SOCK = str(Path(os.environ['XDG_RUNTIME_DIR']) / 'asciiwm' / f'ipc-{WL}.sock')
 WIDTH, SIDEBAR_W, THUMB = 490, 186, (104, 60)
 BG_COLUMNS = 4
+BG_CONTROLS = ('bg-scan', 'bg-import', 'bg-ascii-size', 'bg-remove', 'bg-enabled', 'bg-restore')
 
 TITLES = 'The characters in title bars glow where the mouse is, like the status bar'
 PAGES = {
@@ -89,7 +90,7 @@ PAGES = {
     'system': ('System', 'settings', 'preferences-system-symbolic'),
 }
 SEARCH_HINTS = {
-    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond rain speed mouse brightness',
+    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond rain speed mouse brightness off disable remove hide restore',
     'look': 'appearance look apparence theme dark light sombre clair dolphin blur flou opacity transparence title titre font police taille size launcher apps categories terminal texte text placement new windows nouvelles fenetres proximite pointer pointeur souris animation animations fenetres windows pop scale vitesse',
     'bar': 'bar barre status position top bottom left right clock horloge music musique lyrics profile profil maximize agrandir favorites favoris apps icones icons',
     'display': 'display screen monitor ecran resolution scale echelle hidpi dpi hz refresh',
@@ -215,6 +216,7 @@ window {{ background: transparent; }}
 .panel button.thumb:hover {{ box-shadow: inset 0 0 0 2px {design.rgba(design.TEXT, .28)}; background: transparent; }}
 .panel button.thumb.lit {{ box-shadow: inset 0 0 0 2px {accent}; background: transparent; border-color: transparent; }}
 .thumb picture {{ border-radius: {px(max(0, design.RADIUS_CARD - 3))}px; background: {design.SURFACE_2}; }}
+.panel .remove-mark {{ background: #d9535f; color: #ffffff; border-radius: 99px; padding: 0 5px; font-weight: 700; }}
 .panel scale {{ padding: 4px 6px; min-height: 22px; }}
 .panel scale trough {{ background: {design.BORDER}; border: 0; border-radius: {px(design.RADIUS_SLIDER)}px; min-height: 5px; outline: none; }}
 .panel scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: {px(design.RADIUS_SLIDER)}px; min-height: 5px; }}
@@ -618,13 +620,25 @@ class Settings:
 
     def page_wallpaper(self):
         self.scene = label('', 'dim')
+        self.removing = False
         self.section('Background', self.scene, Gtk.Box(hexpand=True),
                      self.button('bg-scan', 'Scan', self.scan_backgrounds, cls='quiet',
                                  tip='Rescan backgrounds folder and refresh thumbnail cache'),
                      self.button('bg-import', 'Import', self.import_background, cls='quiet',
-                                 tip='Import an image (.jpg/.png/.webp) or shader (.glsl)'))
+                                 tip='Import an image (.jpg/.png/.webp) or shader (.glsl)'),
+                     self.button('bg-remove', 'Remove', self.toggle_background_removal, cls='quiet',
+                                 tip='Remove backgrounds from the list'))
+        self.body.append(self.switch('bg-enabled', 'Show background', self.set_background_enabled,
+                                     'Keep a background behind windows. Off stops the animated background and saves energy'))
         self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
         self.body.append(self.bg_grid)
+        self.bg_tools = Gtk.Box(spacing=6)
+        self.bg_hint = label('', 'dim', wrap=True, hexpand=True)
+        self.bg_restore = self.button('bg-restore', 'Restore removed', self.restore_removed_backgrounds,
+                                      cls='quiet', tip='Bring back backgrounds removed from the list')
+        self.bg_tools.append(self.bg_hint)
+        self.bg_tools.append(self.bg_restore)
+        self.body.append(self.bg_tools)
         self.pictures = {}
         self.populate_backgrounds()
         self.slider('bg-ascii-size', 'ASCII size', 7, 24, 1,
@@ -2436,15 +2450,10 @@ class Settings:
         child = self.controls['language'].get_child()
         self._text(child.get_last_child() if isinstance(child, Gtk.Box) else child, lang.own(lang.SHORT[lang.now]))
 
-    def populate_backgrounds(self):
-        while child := self.bg_grid.get_first_child():
-            self.bg_grid.remove(child)
-        for k in [k for k in self.controls if k.startswith('bg-') and k not in ('bg-scan', 'bg-import', 'bg-ascii-size')]:
-            del self.controls[k]
-        self.pictures = {}
+    def background_entries(self):
         bg_dir = ROOT / 'backgrounds'
-        entries = []
-        seen = set()
+        hidden = dl.hidden_backgrounds()
+        entries, seen = [], set()
         for name in dl.WEB_PRESETS:
             p = bg_dir / f'{name}.jpg'
             if p.is_file():
@@ -2459,29 +2468,99 @@ class Settings:
             for p in sorted(bg_dir.iterdir()):
                 if p.is_file() and p.name not in seen and p.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp'):
                     entries.append((p.stem, p, False))
+        return [e for e in entries if e[0] not in hidden]
+
+    def refresh_bg_tools(self):
+        hidden = dl.hidden_backgrounds()
+        self.bg_tools.set_visible(self.removing or bool(hidden))
+        self.bg_restore.set_visible(bool(hidden))
+        self._sensitive('bg-remove', bool(self.background_entries()))
+        self._text(self.bg_hint, 'Click a background to remove it from the list.' if self.removing else '')
+
+    def populate_backgrounds(self):
+        while child := self.bg_grid.get_first_child():
+            self.bg_grid.remove(child)
+        for k in [k for k in self.controls if k.startswith('bg-') and k not in BG_CONTROLS]:
+            del self.controls[k]
+        self.pictures = {}
+        entries = self.background_entries()
         for idx, (name, path, is_preset) in enumerate(entries):
             pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True, alternative_text=name,
                               halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
             pic.set_size_request(*THUMB)
             pic.set_overflow(Gtk.Overflow.HIDDEN)
             title = dl.WEB_PRESETS[name]['name'] if name in dl.WEB_PRESETS else lang.own(name.capitalize())
-            b = Gtk.Button(child=pic, css_classes=['thumb'], tooltip_text=title)
-            if is_preset:
-                b.connect('clicked', lambda *_, n=name: self.background(n))
-            else:
-                b.connect('clicked', lambda *_, p=path, n=name: self.custom_background(n, p))
+            child = pic
+            if self.removing:
+                over = Gtk.Overlay(child=pic)
+                over.add_overlay(label('✕', 'remove-mark', halign=Gtk.Align.START, valign=Gtk.Align.START,
+                                       margin_start=4, margin_top=4))
+                child = over
+            b = Gtk.Button(child=child, css_classes=['thumb'], tooltip_text=title)
+            b.connect('clicked', lambda *_, n=name, p=path, preset=is_preset: self.click_background(n, p, preset))
             b.set_hexpand(True)
             self.controls['bg-' + name] = b
             self.pictures[path] = pic
             self.bg_grid.attach(b, idx % BG_COLUMNS, idx // BG_COLUMNS, 1, 1)
+        self.refresh_bg_tools()
+        current = getattr(self, 'current_bg', None)
+        if current and not self.removing and ('bg-' + current) in self.controls:
+            self._lit('bg-' + current, True)
+
+    def click_background(self, name, path, is_preset):
+        if self.removing:
+            self.remove_background(name)
+        elif is_preset:
+            self.background(name)
+        else:
+            self.custom_background(name, path)
 
     def background(self, name):
         self.mark(name)
+        self.background_on = True
+        dl.show_switch(self.controls['bg-enabled'], True)
         self.do(lambda: run(AWM, 'bg', 'set', name))
 
     def custom_background(self, name, path):
         self.mark(name)
+        self.background_on = True
+        dl.show_switch(self.controls['bg-enabled'], True)
         self.do(lambda: run(AWM, 'bg', 'image', str(path)))
+
+    def toggle_background_removal(self):
+        self.removing = not self.removing
+        self._lit('bg-remove', self.removing)
+        self._text(self.controls['bg-remove'].get_child(), 'Done' if self.removing else 'Remove')
+        self.populate_backgrounds()
+        threading.Thread(target=self.load_bg_thumbs, daemon=True).start()
+
+    def remove_background(self, name):
+        dl.hide_background(name)
+        current = getattr(self, 'current_bg', None)
+        entries = self.background_entries()
+        self.populate_backgrounds()
+        threading.Thread(target=self.load_bg_thumbs, daemon=True).start()
+        if getattr(self, 'background_on', True) and current == name:
+            if entries:
+                next_name, next_path, next_preset = entries[0]
+                if next_preset:
+                    self.background(next_name)
+                else:
+                    self.custom_background(next_name, next_path)
+            else:
+                self.mark('none')
+                self.background_on = False
+                dl.show_switch(self.controls['bg-enabled'], False)
+                self.do(lambda: run(AWM, 'bg', 'off'))
+
+    def restore_removed_backgrounds(self):
+        dl.set_hidden_backgrounds([])
+        self.populate_backgrounds()
+        threading.Thread(target=self.load_bg_thumbs, daemon=True).start()
+
+    def set_background_enabled(self, on):
+        self.background_on = bool(on)
+        run(AWM, 'bg', 'on' if on else 'off')
 
     def scan_backgrounds(self):
         cache = dl.thumb_cache_dir()
@@ -2927,10 +3006,11 @@ class Settings:
 
     def mark(self, name):
         """Light up the chosen background and take its colour."""
+        self.current_bg = name
         for key, b in self.controls.items():
-            if key.startswith('bg-') and key not in ('bg-scan', 'bg-import', 'bg-ascii-size'):
+            if key.startswith('bg-') and key not in BG_CONTROLS:
                 self._lit(b, key == 'bg-' + name)
-        title = dl.WEB_PRESETS[name]['name'] if name in dl.WEB_PRESETS else lang.own(name)
+        title = 'Off' if name == 'none' else dl.WEB_PRESETS[name]['name'] if name in dl.WEB_PRESETS else lang.own(name)
         self._text(self.scene, title)
         accent = dl.theme_accent() or design.LED
         colors = dl.shell_palette()
@@ -2938,7 +3018,7 @@ class Settings:
         if accent != self.accent or colors != self.colors or style != self.theme_style:
             self.accent, self.colors, self.theme_style = accent, colors, style
             self.restyle()
-        self.show_web_options(name)
+        self.show_web_options(None if name == 'none' else name)
 
     def mark_pointer(self, theme, size):
         if (theme, size) == self.pointer:
@@ -3013,7 +3093,10 @@ class Settings:
         mouse = data.get('cursor', {})
         self.mark_pointer(str(mouse.get('theme') or 'none'), int(mouse.get('size') or 24))
         back = data.get('background', {})
-        self.mark(Path(back['path']).stem if back.get('path') else back.get('type', 'default'))
+        self.background_on = back.get('type') != 'none'
+        dl.show_switch(self.controls['bg-enabled'], self.background_on)
+        name = Path(back['path']).stem if back.get('path') else back.get('type', 'default')
+        self.mark(name if self.background_on else 'none')
 
     def show(self, st, audio, light):
         if self.busy:
