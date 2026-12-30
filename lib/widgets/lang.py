@@ -136,6 +136,13 @@ def t(text):
     return said
 
 
+def alpha(text):
+    """Text for alphabetical order: no accents, no letter case."""
+    plain = ''.join(c for c in unicodedata.normalize('NFD', str(text))
+                    if unicodedata.category(c) != 'Mn')
+    return plain.casefold()
+
+
 def strftime(fmt, when=None):
     """A date with the names and the order of the chosen language. when: struct_time or datetime."""
     when = when or time.localtime()

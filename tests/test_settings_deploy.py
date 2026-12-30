@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parent.parent
-FILES = ('settings.py', 'lang_fr.py', 'lang_ar.py')
+FILES = ('settings.py', 'gallery.py', 'lang.py', 'lang_fr.py', 'lang_ar.py')
 SOURCE = REPO / 'lib' / 'widgets'
 ROOT = Path(os.environ.get('AWM_ROOT') or Path.home() / '.local' / 'share' / 'asciiwm')
 INSTALLED = ROOT / 'widgets'

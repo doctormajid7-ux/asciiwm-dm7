@@ -18,7 +18,6 @@ import sys
 import threading
 import time
 import tomllib
-import unicodedata
 
 LIB = 'libgtk4-layer-shell.so.0'
 if 'libgtk4-layer-shell' not in os.environ.get('LD_PRELOAD', ''):
@@ -713,6 +712,17 @@ class Settings:
                                  tip='Back to the shipped values'))
         self.tunes(group)
 
+    def _nav_key(self, key):
+        return lang.alpha(lang.t(PAGES[key][0]))
+
+    def sort_nav(self):
+        """Sort each sidebar group by the labels of the current language."""
+        for grp, keys in getattr(self, 'nav_groups', []):
+            for key in keys:
+                grp.remove(self.controls['tab-' + key])
+            for key in sorted(keys, key=self._nav_key):
+                grp.append(self.controls['tab-' + key])
+
     def nav_button(self, key, text, glyph, icon_name):
         sc = max(1.0, self.scale)
         row = Gtk.Box(spacing=round(8 * sc))
@@ -775,17 +785,14 @@ class Settings:
                                         propagate_natural_height=False)
         nav_scroll.set_vexpand(True)
         nav_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(8))
-        def alpha(key):
-            name = str(lang.t(PAGES[key][0]))
-            plain = ''.join(c for c in unicodedata.normalize('NFD', name)
-                            if unicodedata.category(c) != 'Mn')
-            return plain.casefold()
+        self.nav_groups = []
         for group, keys in NAV_GROUPS:
             grp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(1))
             grp.append(label(group, 'nav-group-label', margin_start=u(6), margin_bottom=u(1)))
-            for key in sorted(keys, key=alpha):
+            for key in sorted(keys, key=self._nav_key):
                 text, glyph, icon_name = PAGES[key]
                 grp.append(self.nav_button(key, text, glyph, icon_name))
+            self.nav_groups.append((grp, keys))
             nav_holder.append(grp)
         nav_scroll.set_child(nav_holder)
         self.nav_scroll = nav_scroll
@@ -2239,7 +2246,8 @@ class Settings:
     def _gallery_width(self):
         sc = max(1.0, self.scale)
         u = lambda n: round(n * .87 * sc)  # noqa: E731
-        # Page side padding, card padding, card border and gallery border
+        # Page side padding, card padding, borders, and 2 px spare so the
+        # gallery panel cannot widen the window.
         return max(320, round(WIDTH * sc) - 2 * u(22) - 2 * u(15) - 6)
 
     def page_widgets(self):
@@ -3227,6 +3235,10 @@ class Settings:
         self.syncing = True
         lang.use(code)
         self.syncing = False
+        self.sort_nav()
+        view = getattr(self, 'gallery_view', None)
+        if view is not None:
+            view.resort()
         self.mark_language()
         self.touch(.2)
 

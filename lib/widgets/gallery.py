@@ -257,6 +257,7 @@ class GalleryPanel:
             except Exception:
                 pass
         self.model = wg.scan_gallery(st=self.st, store=self.store)
+        self._sort_catalogue(keep=False)
         self.rows = []
         self.size_buttons = {}
         self.preview_item = None
@@ -301,6 +302,36 @@ class GalleryPanel:
         self.refresh(scroll=False)
         self.sync_sig = self._sync_signature(self.st, self.store)
         GLib.timeout_add_seconds(20, self.preview_tick)
+
+    def _sort_catalogue(self, keep=True):
+        """List widgets alphabetically by the name shown in the current language."""
+        keep_id = self.model.current()['id'] if keep and self.model.current() else None
+
+        def key(pair):
+            item = pair[1]
+            name = lang.t(item.get('name') or item.get('id') or '')
+            return (lang.alpha(name), str(item.get('id') or ''))
+
+        pairs = sorted(zip(self.model.entries, self.model.items), key=key)
+        self.model.entries = [entry for entry, _ in pairs]
+        self.model.items = [item for _, item in pairs]
+        if keep_id is None:
+            self.model.index = 0
+        else:
+            self.model.select_id(keep_id)
+
+    def resort(self):
+        """Sort again after a language change and keep the chosen widget."""
+        self._sort_catalogue()
+        if not self.rows:
+            return
+        while (child := self.list_box.get_first_child()) is not None:
+            self.list_box.remove(child)
+        self.rows = []
+        for index, item in enumerate(self.model.items):
+            self.rows.append(self.make_row(index, item))
+        self.refresh(scroll=False)
+        self.scroll_to_row(self.model.index)
 
     def close(self):
         if self.on_close:
