@@ -161,17 +161,23 @@ def ascii_css(p, accent, scale=1.0):
 """
 
 
-def ask(sock, what):
-    """One question to the canvas, without starting a program for it. {} when it does not answer."""
+def ask_reply(sock, what, key=None):
+    """One question to the canvas; the reply under key, or None when it does not answer."""
     try:
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(3)
             s.connect(str(sock))
             s.sendall(json.dumps(what).encode() + b'\n')
             with s.makefile('rb') as lines:
-                return json.loads(lines.readline())['Ok'][what]
+                return json.loads(lines.readline())['Ok'][what if key is None else key]
     except (OSError, ValueError, KeyError, TypeError):
-        return {}
+        return None
+
+
+def ask(sock, what, key=None):
+    """One question to the canvas, without starting a program for it. {} when it does not answer."""
+    got = ask_reply(sock, what, key)
+    return {} if got is None else got
 
 
 class Feed:
@@ -195,6 +201,10 @@ class Feed:
         self.state_cbs, self.pointers = [], []
         self.state, self.at = None, None
         self.seen_cursor, self.legacy, self.legacy_check = False, False, None
+
+    def latest(self):
+        with self.lock:
+            return self.state
 
     def on_state(self, callback):
         with self.lock:
@@ -271,14 +281,19 @@ class Feed:
                                     except Exception:
                                         pass
                             elif 'Cursor' in msg:
+                                with self.lock:
+                                    self.seen_cursor = True
+                                    active = any(p.on.is_set() for p in self.pointers)
+                                    pointers = list(self.pointers) if active else ()
+                                if not active:
+                                    continue
                                 try:
                                     got = msg['Cursor']
                                     at = float(got['x']), float(got['y'])
                                 except (KeyError, TypeError, ValueError):
                                     continue
                                 with self.lock:
-                                    self.seen_cursor, self.at = True, at
-                                    pointers = list(self.pointers)
+                                    self.at = at
                                 for pointer in pointers:
                                     pointer.take(at)
             except (OSError, ValueError, TypeError):
@@ -331,7 +346,7 @@ class Pointer:
     def take(self, at):
         if at != self.at:
             self.at = at
-            if not self.busy:
+            if not self.busy and self.on.is_set():
                 self.busy = True
                 GLib.idle_add(self.moved)
 

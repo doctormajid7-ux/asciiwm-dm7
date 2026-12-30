@@ -210,7 +210,19 @@ def start(*cmd):
 
 
 def lit(widget, on, cls='lit'):
-    (widget.add_css_class if on else widget.remove_css_class)(cls)
+    on = bool(on)
+    if widget.has_css_class(cls) != on:
+        (widget.add_css_class if on else widget.remove_css_class)(cls)
+
+
+def put_text(widget, text):
+    if widget.get_text() != text:
+        widget.set_text(text)
+
+
+def put_tip(widget, text):
+    if widget.get_tooltip_text() != text:
+        widget.set_tooltip_text(text)
 
 
 def line(spacing=0, **kw):
@@ -280,6 +292,7 @@ class Ring(Gtk.Overlay):
         self.text.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.text)
         self.icon = None
+        self.shown = None
         if not bar.ascii and dotmatrix.has_icon(glyph):
             self.icon = LedIcon(glyph, max(12, round(px * .64)), color=design.TEXT, glow=False)
             self.add_overlay(self.icon)
@@ -292,6 +305,9 @@ class Ring(Gtk.Overlay):
             self.icon.set_pixel_size(max(12, round(px * .64)))
 
     def symbol(self, glyph, word):
+        if self.shown == (glyph, word):
+            return
+        self.shown = (glyph, word)
         if not self.bar.ascii and self.icon is None and dotmatrix.has_icon(glyph):
             px = max(20, round(self.base_size * self.bar.scale))
             self.icon = LedIcon(glyph, max(12, round(px * .64)), color=design.TEXT, glow=False)
@@ -308,6 +324,7 @@ class Ring(Gtk.Overlay):
             self.text.set_visible(True)
 
     def dot_text(self, text, cls='ring-word'):
+        self.shown = None
         if self.icon is not None:
             self.icon.set_visible(False)
         if self.text.get_css_classes() != [cls]:
@@ -625,11 +642,14 @@ class App(Gtk.Button):
         self.win_id = rep['id']
         self.active = focused is not None
         self.count = count = len(states)
-        self.badge.set_text(str(count) if count > 1 else '')
-        self.badge.set_visible(count > 1)
+        put_text(self.badge, str(count) if count > 1 else '')
+        if self.badge.get_visible() != (count > 1):
+            self.badge.set_visible(count > 1)
         if self.mark:
-            self.mark.set_text('===' if self.active else ' . ')
-        self.set_css_classes(['app'] + ['focused']*self.active + ['asleep']*(not visible))
+            put_text(self.mark, '===' if self.active else ' . ')
+        classes = ['app'] + ['focused'] * self.active + ['asleep'] * (not visible)
+        if self.get_css_classes() != classes:
+            self.set_css_classes(classes)
         title = ' '.join((rep.get('title') or rep.get('app_id') or 'Window').split())
         if count > 1:
             title += f' · {count} windows'
@@ -639,7 +659,7 @@ class App(Gtk.Button):
             tip = title[:90] + ' · minimized, click to restore'
         else:
             tip = lang.own(title[:90])
-        self.set_tooltip_text(tip)
+        put_tip(self, tip)
 
 
 class Favorite(Gtk.Button):
@@ -1328,7 +1348,7 @@ class Bar:
         if accent != self.accent or colors != self.colors or style != self.theme_style:
             self.accent, self.colors, self.theme_style = accent, colors, style
             self.restyle()
-        self.swatch.set_tooltip_text(f'Background · {self.scene} · click for the next one')
+        put_tip(self.swatch, f'Background · {self.scene} · click for the next one')
 
         open_now = {w.get('app_id') for w in st.get('windows', [])} | set(st.get('layers', []))
         for card, b in self.cards.items():
@@ -1337,8 +1357,8 @@ class Bar:
         self.want(radar=True, title=not TALL, stats=True, apps=True, favorites=True, background=True, date=True)
         focused = next((w for w in self.windows if w.get('is_focused')), None)
         name = (focused.get('app_id') or 'Window') if focused else 'AsciiWm'
-        self.app_name.set_text(lang.own(name.removesuffix('.exe').rsplit('.', 1)[-1]))
-        self.app_title.set_text(lang.own(' '.join((focused.get('title') or name).split())) if focused else 'Canvas')
+        put_text(self.app_name, lang.own(name.removesuffix('.exe').rsplit('.', 1)[-1]))
+        put_text(self.app_title, lang.own(' '.join((focused.get('title') or name).split())) if focused else 'Canvas')
 
         groups = {}
         for w in self.windows:
@@ -1436,13 +1456,13 @@ class Bar:
         room = self.screen()[1 if TALL else 0] - 2*MARGIN
         wanted = {name for name, on in self.wanted.items() if on and name not in self.hidden}
         key = (room, frozenset(wanted), tuple((k, b.count) for k, b in self.apps.items()),
-               self.date.get_text(), self.sky_text.get_text(), self.ascii, self.idle)
+               self.time.get_text(), self.date.get_text(), self.sky_text.get_text(), self.ascii, self.idle)
+        if key == self.fitted:
+            return
+        self.fitted = key
         self.touch()
         GLib.idle_add(self.write_icon_targets)
         fits = lambda: self.row.measure(self.row.get_orientation(), -1)[1] <= room  # noqa: E731
-        if key == self.fitted and fits():
-            return
-        self.fitted = key
         gone, most = [], min(len(self.apps), MOST_ICONS)
         self.arrange(wanted, gone)
         for step in making_room(self.idle):
@@ -1506,8 +1526,11 @@ class Bar:
     def link_poll(self):
         turn, last, wifi, bt, cable = 0, None, None, None, False
         while True:
+            hidden = self.hidden
             if turn % 4 == 0:
-                wifi, bt, cable = dd.wifi(), dd.bluetooth(), dd.wired()
+                wifi = None if 'wifi' in hidden else dd.wifi()
+                bt = None if 'bluetooth' in hidden else dd.bluetooth()
+                cable = dd.wired()
                 try:
                     dd.awake_again(self.canvas_pid())
                 except OSError:
@@ -1525,66 +1548,85 @@ class Bar:
 
     def link_show(self, wifi, bt, cable, speed, known, waiting, awake):
         active = next((n for n in (wifi or {}).get('networks', []) if n['active']), None)
+        changed = False
         self.want(wifi=wifi is not None or cable, bluetooth=bt is not None, speed=speed, weather=True,
                   awake=True, updates=CAN_UPDATE)
         if active and not cable:
             self.wifi_ring.symbol('wifi', 'WIFI')
             self.wifi_ring.update(active['signal']/100, active['signal'] < 25)
-            self.wifi.set_tooltip_text(f'{active["ssid"]} · signal {active["signal"]}%')
+            put_tip(self.wifi, f'{active["ssid"]} · signal {active["signal"]}%')
         else:
             on = bool(wifi and wifi['on'])
             self.wifi_ring.symbol('lan' if cable else 'wifi_find' if on else 'wifi_off', 'LAN' if cable else 'OFF')
             self.wifi_ring.update(1 if cable else 0)
-            self.wifi.set_tooltip_text('Wired network' if cable else 'Wi-Fi · not connected' if on else 'Wi-Fi is off')
+            put_tip(self.wifi, 'Wired network' if cable else 'Wi-Fi · not connected' if on else 'Wi-Fi is off')
         if bt is not None:
             live = [d for d in bt['devices'] if d['connected']]
             level = next((d['battery'] for d in live if d['battery'] is not None), None)
             self.bt_ring.symbol('bluetooth_connected' if live else 'bluetooth' if bt['on'] else 'bluetooth_disabled',
                                 'BT' if bt['on'] else 'OFF')
             self.bt_ring.update(0 if not live else 1 if level is None else level/100, level is not None and level <= 20)
-            self.bluetooth.set_tooltip_text(lang.own(' · '.join(
+            put_tip(self.bluetooth, lang.own(' · '.join(
                 d['name'] + (f' {d["battery"]}%' if d['battery'] is not None else '') for d in live)) or
                 ('Bluetooth · nothing connected' if bt['on'] else 'Bluetooth is off'))
         if speed:
-            self.down.set_text('v ' + dd.rate(speed[0]))
-            self.up.set_text('^ ' + dd.rate(speed[1]))
-            self.speed.set_tooltip_text('Download and upload per second · click for the stability test')
+            down, up = 'v ' + dd.rate(speed[0]), '^ ' + dd.rate(speed[1])
+            if self.down.get_text() != down:
+                self.down.set_text(down)
+                changed = True
+            if self.up.get_text() != up:
+                self.up.set_text(up)
+                changed = True
+            put_tip(self.speed, 'Download and upload per second · click for the stability test')
         data = known.get('data')
         if data:
             now = data['now']
             text, glyph = dd.sky(now['code'], now['day'])
             self.set_sky(glyph)
-            self.sky_text.set_text(dd.degrees(now['temp'], known.get('unit', 'C')))
-            self.weather.set_tooltip_text(f'{text} · {known["place"]["name"]}')
+            temp = dd.degrees(now['temp'], known.get('unit', 'C'))
+            if self.sky_text.get_text() != temp:
+                self.sky_text.set_text(temp)
+                changed = True
+            put_tip(self.weather, f'{text} · {known["place"]["name"]}')
         else:
             self.set_sky('partly_cloudy_day')
-            self.sky_text.set_text('…' if known.get('place') else 'city?')
-            self.weather.set_tooltip_text('Weather · waiting for the forecast' if known.get('place') else
-                                          'Weather · click and type your city')
+            sky = '…' if known.get('place') else 'city?'
+            if self.sky_text.get_text() != sky:
+                self.sky_text.set_text(sky)
+                changed = True
+            put_tip(self.weather, 'Weather · waiting for the forecast' if known.get('place') else
+                    'Weather · click and type your city')
         self.idle = (() if data else ('weather',)) + (() if waiting else ('updates',))
         self.awake_ring.update(1 if awake else 0)
-        self.awake.set_tooltip_text('Staying awake · click to allow sleep again' if awake else
-                                    'Keep awake · click to hold off lock, screen-off and sleep')
+        put_tip(self.awake, 'Staying awake · click to allow sleep again' if awake else
+                'Keep awake · click to hold off lock, screen-off and sleep')
         if waiting:
             self.up_ring.number(str(len(waiting)) if len(waiting) < 1000 else '1k')
-            self.updates.set_tooltip_text(f'{len(waiting)} updates waiting')
+            put_tip(self.updates, f'{len(waiting)} updates waiting')
         else:
-            self.up_ring.text.set_css_classes(['glyph' if self.symbols else 'word'])
+            cls = 'glyph' if self.symbols else 'word'
+            if self.up_ring.text.get_css_classes() != [cls]:
+                self.up_ring.text.set_css_classes([cls])
             self.up_ring.symbol('update' if waiting is None else 'check', 'NEW?' if waiting is None else 'OK')
-            self.updates.set_tooltip_text('Updates · click to check for the first time' if waiting is None else
-                                          'Everything is up to date')
+            put_tip(self.updates, 'Updates · click to check for the first time' if waiting is None else
+                    'Everything is up to date')
         self.fit()
+        if changed:
+            self.touch()
         return False
 
     def poll(self):
         light, turn, card = None, 0, dd.Graphics()
         while True:
+            hidden = self.hidden
             if turn % 2 == 0 or self.wake.is_set():
-                light = dd.backlight()
+                light = None if 'brightness' in hidden else dd.backlight()
             self.wake.clear()
-            GLib.idle_add(self.system, dd.cpu_times(), dd.memory(), dd.battery(), dd.audio(dd.SINK),
-                          dd.audio(dd.MIC), light, dd.recording(), (RUNTIME / ZEN_MARK).exists(),
-                          None if 'gpu' in self.hidden else card.look(time.monotonic()))
+            GLib.idle_add(self.system, dd.cpu_times(), dd.memory(), dd.battery(),
+                          None if 'volume' in hidden else dd.audio(dd.SINK),
+                          None if 'mic' in hidden else dd.audio(dd.MIC), light,
+                          False if 'record' in hidden else dd.recording(), (RUNTIME / ZEN_MARK).exists(),
+                          None if 'gpu' in hidden else card.look(time.monotonic()))
             turn += 1
             self.wake.wait(3)
 
@@ -1593,38 +1635,38 @@ class Bar:
         if mic:
             self.mic_ring.symbol('mic_off' if mic[1] else 'mic', 'OFF' if mic[1] else 'MIC')
             self.mic_ring.update(1 if mic[1] else mic[0]/100, mic[1])
-            self.mic.set_tooltip_text('Microphone is muted · click to unmute' if mic[1] else
-                                      f'Microphone is on, {mic[0]}% · click to mute')
+            put_tip(self.mic, 'Microphone is muted · click to unmute' if mic[1] else
+                    f'Microphone is on, {mic[0]}% · click to mute')
         if light is not None:
             self.light_ring.update(light/100)
-            self.light.set_tooltip_text(f'Brightness {light}% · scroll to change, click for more')
+            put_tip(self.light, f'Brightness {light}% · scroll to change, click for more')
         lit(self.kit['record'], filming, 'hot')
-        self.kit['record'].set_tooltip_text('Recording · click to stop and save' if filming else
-                                            'Record the canvas · saved in Videos/AsciiWm, no sound')
+        put_tip(self.kit['record'], 'Recording · click to stop and save' if filming else
+                'Record the canvas · saved in Videos/AsciiWm, no sound')
         lit(self.kit['zen'], zen)
         if self.cpu and cpu and cpu[1] > self.cpu[1]:
             busy = 1 - (cpu[0]-self.cpu[0]) / (cpu[1]-self.cpu[1])
             self.cpu_ring.update(busy, busy > .9)
-            self.stats.set_tooltip_text(f'CPU {busy*100:.0f}% · memory {(ram or 0)*100:.0f}%')
+            put_tip(self.stats, f'CPU {busy*100:.0f}% · memory {(ram or 0)*100:.0f}%')
         self.cpu = cpu
         self.ram_ring.update(ram or 0, (ram or 0) > .9)
         self.want(gpu=gpu)
         if gpu:
             self.gpu_ring.update(max(card['busy'] or 0 for card in gpu), any((card['heat'] or 0) >= 87 for card in gpu))
-            self.gpu.set_tooltip_text('\n'.join(map(dd.gpu_text, gpu)))
+            put_tip(self.gpu, '\n'.join(map(dd.gpu_text, gpu)))
         self.want(volume=audio)
         if audio:
             level, muted = audio
             self.vol_ring.symbol('volume_off' if muted else 'volume_down' if level < 40 else 'volume_up',
                                  'MUTE' if muted else 'VOL')
             self.vol_ring.update(0 if muted else level/100)
-            self.volume.set_tooltip_text(f'Volume {level}%' + (' · muted' if muted else '') + ' · scroll, click to mute')
+            put_tip(self.volume, f'Volume {level}%' + (' · muted' if muted else '') + ' · scroll, click to mute')
         self.want(battery=battery)
         if battery:
             pct, plugged = battery
             self.bat_ring.dot_text(f'{pct}%', 'ring-pct')
             self.bat_ring.update(pct/100, pct <= 20 and not plugged)
-            self.battery.set_tooltip_text(f'Battery {pct}%' + (' · plugged in' if plugged else ''))
+            put_tip(self.battery, f'Battery {pct}%' + (' · plugged in' if plugged else ''))
         self.fit()
         if self.mtime() != self.palette_mtime:
             self.colors, self.palette_mtime = dl.shell_palette(), self.mtime()
@@ -1647,6 +1689,9 @@ class Bar:
             return 0
 
     def set_sky(self, glyph):
+        if getattr(self, '_sky', None) == glyph:
+            return
+        self._sky = glyph
         if isinstance(self.sky_glyph, LedIcon):
             self.sky_glyph.set_visible(True)
             self.sky_glyph.set_symbol(glyph)
@@ -1717,7 +1762,7 @@ class Bar:
         while Path(SOCK).is_socket():
             if self.st:
                 dl.remember_widget_positions(self.st)
-            marks = ((dl.canvas_json('bookmark') or {}).get('Ok') or {}).get('Bookmarks')
+            marks = skin.ask_reply(SOCK, {'Bookmark': {}}, 'Bookmarks')
             if marks is not None:
                 now = {'widgets': dl.session_widgets(self.st), 'places': marks}
                 if now == last and now != saved:
@@ -1748,11 +1793,11 @@ class Bar:
         now = dl.clock_text()
         if TALL:
             now = now.replace(':', '\n').replace(' ', '\n')
-        self.time.set_text(now)
+        put_text(self.time, now)
         lines = now.split('\n')
         wide = max(self.skin.lib.strip_clock_width(part.encode()) for part in lines) if self.ascii else 0
         self.time.set_size_request(round(wide) + 3 if wide else -1, 29*len(lines) if self.ascii and TALL else -1)
-        self.date.set_text(lang.strftime('%a\n%d\n%b' if TALL else '%a %d %b'))
+        put_text(self.date, lang.strftime('%a\n%d\n%b' if TALL else '%a %d %b'))
         self.draw_date()
         self.touch()
 

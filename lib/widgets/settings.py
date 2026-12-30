@@ -375,7 +375,10 @@ class Settings:
             scroll.get_vadjustment().connect('value-changed', lambda _: self.touch())
         else:
             win.set_child(chars.framed(self.panel) if self.fancy else self.panel)
+        self.feed = skin.Feed.for_socket(SOCK)
+        self.feed.on_state(lambda _st: self.wake.set())
         self._open_done = False
+        self._build_queue = []
         self.build_shell()
         page = dl.prefs().get('page')
         self.start_page = page if page in PAGES else 'wallpaper'
@@ -607,6 +610,8 @@ class Settings:
             self.turn(first, keep=False)
 
     def turn(self, key, keep=True):
+        if key not in self.pages_built:
+            self.build_page(key)
         self.page = key
         self.pages.set_visible_child_name(key)
         self.page_title.set_text(PAGES[key][0])
@@ -614,12 +619,16 @@ class Settings:
             self._lit('tab-' + name, name == key)
         self.scroll.get_vadjustment().set_value(0)
         self.touch(.2)
+        self.wake.set()
         if keep:
             self.do(lambda: dl.set_pref('page', key))
         if key in ('control', 'battery'):
             self.power = None
-            self.wake.set()
-        if key == 'battery':
+        if key == 'wallpaper':
+            self.start_bg_thumbs()
+        elif key == 'mouse':
+            self.start_pointer_thumbs()
+        elif key == 'battery':
             self.refresh_battery()
         elif key == 'system' and not self.health.get_text():
             self.check()
@@ -634,8 +643,11 @@ class Settings:
             self.refresh_fingerprints()
         elif key == 'passwords':
             self.refresh_passwords()
-        elif key == 'widgets' and self.gallery_view is not None:
-            self.gallery_view.sync()
+        elif key == 'widgets':
+            if self.gallery_view is not None:
+                self.gallery_view.sync()
+            else:
+                GLib.idle_add(self._build_gallery)
 
     def page_wallpaper(self):
         self.scene = label('', 'dim')
@@ -1655,10 +1667,10 @@ class Settings:
     def page_widgets(self):
         part = lambda n: lambda on: run(AWM, 'widgets', 'on' if on else 'off', n)  # noqa: E731
         self.section('Widgets', label('add, size, settings and copies', 'dim'))
-        from gallery import GalleryPanel
-        self.gallery_view = GalleryPanel(overlay=False)
+        self.gallery_view = None
         self.gallery_box = Gtk.Box(css_classes=['gallery'])
-        self.gallery_box.append(self.gallery_view.panel)
+        self.gallery_placeholder = label('Loading widgets…', 'dim')
+        self.gallery_box.append(self.gallery_placeholder)
         self.body.append(self.gallery_box)
         page = self.body
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.START)
@@ -1718,6 +1730,25 @@ class Settings:
                         tip='Open each widget where you left it last time'),
         ], 3)
         self.body = page
+
+    def _build_gallery(self):
+        self.ensure_gallery()
+        return False
+
+    def ensure_gallery(self):
+        """Build the widget gallery the first time its page is opened."""
+        if self.gallery_view is not None or not hasattr(self, 'gallery_box'):
+            return self.gallery_view
+        from gallery import GalleryPanel, gallery_css
+        if hasattr(self, 'gallery_style'):
+            self.gallery_style.load_from_string(gallery_css(self.scale))
+        placeholder = getattr(self, 'gallery_placeholder', None)
+        if placeholder is not None:
+            self.gallery_box.remove(placeholder)
+            self.gallery_placeholder = None
+        self.gallery_view = GalleryPanel(overlay=False)
+        self.gallery_box.append(self.gallery_view.panel)
+        return self.gallery_view
 
     def toggle_dock_apps(self):
         self.dock_add_expanded = not self.dock_add_expanded
@@ -3468,7 +3499,9 @@ class Settings:
     def poll(self):
         while True:
             self.wake.clear()
-            st = dl.state() or {}
+            st = self.feed.latest() if self.feed else None
+            if not st:
+                st = dl.state() or {}
             audio = light = None
             battery = None
             if self.page in ('control', 'battery'):
@@ -3494,7 +3527,9 @@ class Settings:
                    audio, light, self.power, repr(battery), bool(dd.awake_pid()), int(time.time() // 60))
             if sig != self._shown_sig:
                 GLib.idle_add(self.apply, st, audio, light, sig)
-            self.wake.wait(1.5)
+            busy_page = self.page in ('control', 'battery')
+            wait = 1.5 if busy_page else min(30.0, max(1.0, 60.0 - time.time() % 60))
+            self.wake.wait(wait)
 
     def load_bg_thumbs(self):
         cache = dl.thumb_cache_dir()
@@ -3533,9 +3568,20 @@ class Settings:
             for item in items:
                 load_one(item)
 
-    def thumbnails(self):
-        self.load_bg_thumbs()
-        for name, (pic, high) in self.arrows.items():
+    def start_bg_thumbs(self):
+        if getattr(self, '_bg_thumbs_started', False):
+            return
+        self._bg_thumbs_started = True
+        threading.Thread(target=self.load_bg_thumbs, daemon=True).start()
+
+    def start_pointer_thumbs(self):
+        if getattr(self, '_ptr_thumbs_started', False):
+            return
+        self._ptr_thumbs_started = True
+        threading.Thread(target=self.load_pointer_thumbs, daemon=True).start()
+
+    def load_pointer_thumbs(self):
+        for name, (pic, high) in getattr(self, 'arrows', {}).items():
             texture = picture(pointers.find('default' if name == 'none' else name, 'default', ROOT), high * self.pixels)
             GLib.idle_add(pic.show_picture, texture)
 
@@ -3563,20 +3609,32 @@ class Settings:
         self._open_done = True
         from concurrent.futures import ThreadPoolExecutor
         self.jobs = ThreadPoolExecutor(1)
-        from gallery import gallery_css
-        if hasattr(self, 'gallery_style'):
-            self.gallery_style.load_from_string(gallery_css(self.scale))
-        for key in PAGES:
+        self._build_queue = [key for key in PAGES if key not in self.pages_built]
+        GLib.idle_add(self._build_step)
+        return False
+
+    def _build_step(self):
+        """Build one hidden page per idle turn, so the first page shows at once."""
+        if not self._build_queue:
+            self._open_pages_done()
+            return False
+        key = self._build_queue.pop(0)
+        if key not in self.pages_built:
             self.build_page(key)
+        if self._build_queue:
+            return True
+        self._open_pages_done()
+        return False
+
+    def _open_pages_done(self):
         self.syncing = True
         try:
             self.read_config()
             self.show_music()
         finally:
             self.syncing = False
-        self.turn(self.start_page, False)
-        for work in (self.poll, self.thumbnails):
-            threading.Thread(target=work, daemon=True).start()
+        self.turn(self.page, False)
+        threading.Thread(target=self.poll, daemon=True).start()
         return False
 
 if __name__ == '__main__':

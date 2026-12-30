@@ -405,7 +405,9 @@ class GalleryPanel:
         return False
 
     def preview_tick(self):
-        self.request_preview(self.model.current())
+        stage = getattr(self, 'stage', None)
+        if stage is not None and stage.get_mapped():
+            self.request_preview(self.model.current())
         return True
 
     # ---- widgets -----------------------------------------------------------
