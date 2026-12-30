@@ -112,7 +112,13 @@ impl AsciiWm {
         if let Some(mut snapshot) = self.minimized_pictures.remove(&id) {
             if self.config.effects.animation_speed < 1.0 {
                 self.closing_snapshots.retain(|s| s.owner() != Some(id));
-                snapshot.reverse_for_open(id);
+                let style = self.config.effects.open_animation;
+                let amplitude = if style == WindowAnimationStyle::Fade {
+                    1.0
+                } else {
+                    self.config.effects.animation_scale
+                };
+                snapshot.reverse_for_open(id, style, amplitude);
                 self.closing_snapshots.push(snapshot);
                 return;
             }
@@ -160,6 +166,14 @@ impl AsciiWm {
             return false;
         }
         if let Some(id) = self.stage.id_of(window) {
+            if let Some(snapshot) = self
+                .closing_snapshots
+                .iter_mut()
+                .rev()
+                .find(|s| s.owner() == Some(id))
+            {
+                snapshot.hide_live(id);
+            }
             let parked = self.closing_snapshots.last().map(|s| s.parked_copy());
             if let Some(parked) = parked {
                 self.minimized_pictures.insert(id, parked);
@@ -1165,7 +1179,7 @@ impl AsciiWm {
         if let Some(element_id) = self.stage.id_of(window) {
             snapshot.set_owner(element_id);
             if opening {
-                snapshot.reverse_for_open(element_id);
+                snapshot.reverse_for_open(element_id, style, scale_amplitude);
             }
         } else if opening {
             return false;

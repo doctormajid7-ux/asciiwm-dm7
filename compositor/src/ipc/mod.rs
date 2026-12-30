@@ -245,6 +245,11 @@ pub(crate) fn dispatch(request: Request, state: &mut AsciiWm) -> Reply {
         Request::Focus(arg) => cmd_focus(arg, state),
         Request::OpenAnimation(sel) => cmd_open_animation(sel, state),
         Request::MinimizeAnimation { window, to } => cmd_minimize_animation(window, to, state),
+        Request::MinimizeWindow {
+            window,
+            to,
+            animate,
+        } => cmd_minimize_window(window, to, animate, state),
         Request::RestoreAnimation {
             window,
             to,
@@ -288,6 +293,7 @@ fn is_mutating(request: &Request) -> bool {
             | Request::Focus(Some(_))
             | Request::OpenAnimation(_)
             | Request::MinimizeAnimation { .. }
+            | Request::MinimizeWindow { .. }
             | Request::RestoreAnimation { .. }
             | Request::Move { to: Some(_), .. }
             | Request::Resize { to: Some(_), .. }
@@ -721,6 +727,46 @@ fn cmd_minimize_animation(
     if !animated {
         return Err("this window could not be captured for its minimize animation".to_string());
     }
+    Ok(Response::Ok)
+}
+
+/// Minimize a window to the off-screen `to` spot in one request: bake its
+/// picture when `animate` is set, leave maximized/filled/fullscreen without
+/// animating, move it off-screen and keep its live window hidden behind the
+/// picture.
+fn cmd_minimize_window(
+    sel: Option<WindowSelector>,
+    to: (i64, i64),
+    animate: bool,
+    state: &mut AsciiWm,
+) -> Reply {
+    check_point(to.0, to.1)?;
+    let window = animatable_window(sel, state)?;
+    if state.is_pinned(&window) {
+        return Err("this window has no canvas position to move: it is pinned".into());
+    }
+    state.touch_young_window(&window);
+    if animate {
+        state.start_window_minimize_animation(&window);
+    }
+    if state.is_window_fullscreen(&window)
+        && let Some(output) = window
+            .wl_surface()
+            .and_then(|surface| state.find_fullscreen_output_for_surface(&surface))
+    {
+        state.exit_fullscreen_on(&output);
+    }
+    if state.stage.is_fit(&window) {
+        state.unfit_window(&window);
+    }
+    if state.stage.is_fill(&window) {
+        state.unfill_window(&window);
+    }
+    state.cancel_window_animation(&window);
+    if state.is_window_fullscreen(&window) {
+        return Err("this window is still fullscreen".into());
+    }
+    move_to_canvas(state, &window, to.0, to.1);
     Ok(Response::Ok)
 }
 

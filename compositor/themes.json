@@ -2,6 +2,7 @@
   "midnight": {
     "name": "Midnight",
     "about": "The original navy and teal look",
+    "tagline": "Naval observatory at sea", "icon": "nights_stay",
     "mode": "dark", "style": "dotmatrix",
     "bar": {"bg": "#0f1522", "raised": "#212c40", "text": "#edf2ff", "dim": "#9aa8c1", "line": "#33415a"},
     "accent": "#86e0d1",
@@ -11,6 +12,7 @@
   "lickintosh": {
     "name": "Lickintosh",
     "about": "Clear light glass, soft blue accent and round windows",
+    "tagline": "1984 beige computer", "icon": "computer",
     "mode": "light", "style": "dotmatrix",
     "bar": {"bg": "#f1f4fa", "raised": "#ffffff", "text": "#1c1f26", "dim": "#5d6a7e", "line": "#c9d3e2"},
     "accent": "#0a84ff",
@@ -20,6 +22,7 @@
   "lickintosh-dark": {
     "name": "Lickintosh Dark",
     "about": "Dark glass with the same blue accent",
+    "tagline": "Smoked graphite glass", "icon": "desktop_windows",
     "mode": "dark", "style": "dotmatrix",
     "bar": {"bg": "#15171d", "raised": "#252932", "text": "#f4f6fb", "dim": "#9aa5b8", "line": "#353b49"},
     "accent": "#0a84ff",
@@ -29,6 +32,7 @@
   "sakura": {
     "name": "Sakura",
     "about": "Soft pink light with bright petals",
+    "tagline": "Spring washi paper", "icon": "local_florist",
     "mode": "light", "style": "dotmatrix",
     "bar": {"bg": "#fbebf1", "raised": "#fff7fa", "text": "#3b2230", "dim": "#8a6478", "line": "#e8c6d4"},
     "accent": "#ff5f96",
@@ -38,6 +42,7 @@
   "forest": {
     "name": "Forest",
     "about": "Deep green night with a bright leaf accent",
+    "tagline": "Mossy bark and fireflies", "icon": "forest",
     "mode": "dark", "style": "dotmatrix",
     "bar": {"bg": "#0d1a14", "raised": "#1a2f24", "text": "#e9f7ee", "dim": "#8fb39e", "line": "#2c4a3a"},
     "accent": "#62d99a",
@@ -47,6 +52,7 @@
   "amber": {
     "name": "Amber",
     "about": "Warm brown with a sunset accent",
+    "tagline": "1970s sunset radio", "icon": "radio",
     "mode": "dark", "style": "dotmatrix",
     "bar": {"bg": "#1c140d", "raised": "#33261a", "text": "#fff1dc", "dim": "#c2a888", "line": "#5a4530"},
     "accent": "#ffb454",
@@ -56,6 +62,7 @@
   "paper": {
     "name": "Paper",
     "about": "Warm matte paper, serif titles, thin rules and square controls",
+    "tagline": "Letterpress atelier", "icon": "description",
     "mode": "light", "style": "paper",
     "bar": {"bg": "#f4efe4", "raised": "#fcf9f1", "text": "#2a241c", "dim": "#6b6052", "line": "#d6cbb8"},
     "accent": "#a8431f",
@@ -65,6 +72,7 @@
   "ink": {
     "name": "Ink",
     "about": "Charcoal paper twin of Paper with warm serif titles and thin rules",
+    "tagline": "Caribbean chart table", "icon": "history_edu",
     "mode": "dark", "style": "paper",
     "motif": "caribbean", "icon_pack": "ink-pirate", "title_bar_motif": "caribbean",
     "fonts": {"display": "Pirata One", "brand": "Pirata One", "title": "IM Fell English"},
@@ -76,6 +84,7 @@
   "slate": {
     "name": "Slate",
     "about": "Neutral light slate with soft rounded corners and outline icons",
+    "tagline": "Architectural blueprint", "icon": "straighten",
     "mode": "light", "style": "slate",
     "bar": {"bg": "#eceef2", "raised": "#ffffff", "text": "#171a1f", "dim": "#5b6472", "line": "#cfd5de"},
     "accent": "#2f6fde",
@@ -85,6 +94,7 @@
   "graphite": {
     "name": "Graphite",
     "about": "Neutral dark graphite twin of Slate with a calm blue accent",
+    "tagline": "Dark technical carbon", "icon": "grid_on",
     "mode": "dark", "style": "slate",
     "bar": {"bg": "#17191d", "raised": "#22252b", "text": "#eceff3", "dim": "#9aa3b0", "line": "#343a44"},
     "accent": "#6ea8ff",
@@ -94,6 +104,7 @@
   "phosphor-green": {
     "name": "Phosphor Green",
     "about": "Green terminal phosphor with monospace type, scanlines and square frames",
+    "tagline": "Green radar terminal", "icon": "terminal",
     "mode": "dark", "style": "phosphor",
     "bar": {"bg": "#06120a", "raised": "#0c2114", "text": "#b8ffd0", "dim": "#5fae7c", "line": "#1c4a2c"},
     "accent": "#4dff88",
@@ -103,6 +114,7 @@
   "amber-crt": {
     "name": "Amber CRT",
     "about": "Amber terminal tube with monospace type, scanlines and square frames",
+    "tagline": "Vintage amber monitor", "icon": "tv",
     "mode": "dark", "style": "phosphor",
     "bar": {"bg": "#150d03", "raised": "#261806", "text": "#ffd9a0", "dim": "#c08d4a", "line": "#543414"},
     "accent": "#ffb000",
@@ -112,6 +124,7 @@
   "paper-crt": {
     "name": "Paper CRT",
     "about": "Light printout terminal: cream paper, green ink, scanlines and square frames",
+    "tagline": "Light e-ink terminal", "icon": "article",
     "mode": "light", "style": "phosphor",
     "bar": {"bg": "#eef2e6", "raised": "#fafcf5", "text": "#17301f", "dim": "#58705e", "line": "#b9c9b6"},
     "accent": "#1f8a4c",
@@ -121,6 +134,7 @@
   "brutal": {
     "name": "Brutal",
     "about": "Thick black borders, hard offset shadows, square corners and bold orange",
+    "tagline": "Swiss punk poster", "icon": "campaign",
     "mode": "light", "style": "brutal",
     "bar": {"bg": "#f2efe6", "raised": "#ffffff", "text": "#0d0d0d", "dim": "#3f3f3f", "line": "#0d0d0d"},
     "accent": "#d92d00",
@@ -130,6 +144,7 @@
   "brutal-ink": {
     "name": "Brutal Ink",
     "about": "Black brutal twin with bone borders, hard offset shadows and yellow accent",
+    "tagline": "Black-and-yellow zine", "icon": "bolt",
     "mode": "dark", "style": "brutal",
     "bar": {"bg": "#0d0d0d", "raised": "#1c1c1c", "text": "#f5f2e8", "dim": "#b9b5aa", "line": "#d8d3c6"},
     "accent": "#ffd400",

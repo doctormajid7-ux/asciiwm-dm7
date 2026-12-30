@@ -302,7 +302,7 @@ pub(crate) fn resize_crossfade(
                 shadow_shader: None,
                 bar: None,
             };
-            let (buffer, _bounds, texels) = flatten(
+            let (buffer, _bounds, texels, _clip) = flatten(
                 renderer,
                 pixels,
                 Point::default() - geometry.loc,
@@ -327,6 +327,7 @@ pub(crate) struct ClosingSnapshot {
     pinned: Option<(String, Rectangle<f64, Logical>)>,
     alpha_only: bool,
     scale_amplitude: f64,
+    content_uv: [f32; 4],
     style: WindowAnimationStyle,
     reversed: bool,
     hide: Option<ElementId>,
@@ -360,6 +361,7 @@ impl ClosingSnapshot {
             pinned: self.pinned.clone(),
             alpha_only: self.alpha_only,
             scale_amplitude: self.scale_amplitude,
+            content_uv: self.content_uv,
             style: self.style,
             reversed: false,
             hide: None,
@@ -368,11 +370,24 @@ impl ClosingSnapshot {
         }
     }
 
+    /// Hide the live window while its minimize picture plays, so the two never
+    /// show at once when the window leaves its maximized or fullscreen mode.
+    pub fn hide_live(&mut self, id: ElementId) {
+        self.hide = Some(id);
+    }
+
     /// Play an opening animation backward, hiding the live window until it ends.
-    pub fn reverse_for_open(&mut self, id: ElementId) {
+    pub fn reverse_for_open(
+        &mut self,
+        id: ElementId,
+        style: WindowAnimationStyle,
+        scale_amplitude: f64,
+    ) {
         self.reversed = true;
         self.progress = 1.0;
         self.hide = Some(id);
+        self.style = style;
+        self.scale_amplitude = scale_amplitude;
     }
 
     pub fn hides(&self, id: ElementId) -> bool {
@@ -421,6 +436,7 @@ type Baked = (
     TextureBuffer<GlesTexture>,
     Rectangle<f64, Logical>,
     Size<i32, Physical>,
+    [f32; 4],
 );
 
 fn phys_size_of(bounds: Rectangle<f64, Logical>, flatten_scale: f64) -> Size<i32, Physical> {
@@ -508,7 +524,7 @@ fn flatten(
     let max = max_texture_size(renderer).unwrap_or(i32::MAX);
     let Some(chrome) = chrome else {
         let (buffer, texels) = bake_content(renderer, pixels, pixels.bounds, flatten_scale, max)?;
-        return Some((buffer, pixels.bounds, texels));
+        return Some((buffer, pixels.bounds, texels, [0.0, 0.0, 1.0, 1.0]));
     };
 
     let content_rect = Rectangle::new(origin + chrome.geometry.loc, chrome.geometry.size);
@@ -551,10 +567,11 @@ fn flatten(
             shadow_element,
             border_element,
             bounds.to_i32_up::<i32>().to_f64(),
+            body,
         )
     };
     let mut flatten_scale = flatten_scale;
-    let (shadow_element, border_element, bounds) = loop {
+    let (shadow_element, border_element, bounds, body) = loop {
         let parts = chrome_at(Scale::from(flatten_scale));
         let fitted = fitting_scale(parts.2.size, flatten_scale, max);
         if fitted == flatten_scale {
@@ -677,10 +694,17 @@ fn flatten(
     }
     let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
     let baked = bake_rect.to_f64().to_logical(scale);
+    let content_uv = [
+        ((body.loc.x - baked.loc.x) / baked.size.w.max(1e-6)) as f32,
+        ((body.loc.y - baked.loc.y) / baked.size.h.max(1e-6)) as f32,
+        ((body.loc.x + body.size.w - baked.loc.x) / baked.size.w.max(1e-6)) as f32,
+        ((body.loc.y + body.size.h - baked.loc.y) / baked.size.h.max(1e-6)) as f32,
+    ];
     Some((
         buffer,
         Rectangle::new(baked.loc - origin, baked.size),
         phys_size,
+        content_uv,
     ))
 }
 
@@ -696,7 +720,7 @@ pub(crate) fn snapshot_canvas(
     style: WindowAnimationStyle,
     chrome: Option<&CloseChrome<'_>>,
 ) -> Option<ClosingSnapshot> {
-    let (buffer, bounds, texels) = flatten(
+    let (buffer, bounds, texels, content_uv) = flatten(
         renderer,
         pixels,
         window_origin - camera,
@@ -711,6 +735,7 @@ pub(crate) fn snapshot_canvas(
         pinned: None,
         alpha_only,
         scale_amplitude,
+        content_uv,
         style,
         reversed: false,
         hide: None,
@@ -731,7 +756,7 @@ pub(crate) fn snapshot_screen(
     style: WindowAnimationStyle,
     chrome: Option<&CloseChrome<'_>>,
 ) -> Option<ClosingSnapshot> {
-    let (buffer, bounds, texels) = flatten(
+    let (buffer, bounds, texels, content_uv) = flatten(
         renderer,
         pixels,
         screen_origin.to_f64(),
@@ -746,6 +771,7 @@ pub(crate) fn snapshot_screen(
         pinned: Some((output, screen_rect)),
         alpha_only,
         scale_amplitude,
+        content_uv,
         style,
         reversed: false,
         hide: None,
@@ -824,6 +850,15 @@ impl ClosingSnapshot {
             vec![
                 Uniform::new("u_progress", self.progress.clamp(0.0, 1.0) as f32),
                 Uniform::new("u_style", self.style.fx_index()),
+                Uniform::new(
+                    "u_clip",
+                    (
+                        self.content_uv[0],
+                        self.content_uv[1],
+                        self.content_uv[2],
+                        self.content_uv[3],
+                    ),
+                ),
             ],
         );
         Some(OutputRenderElements::ClosingSnapshot(

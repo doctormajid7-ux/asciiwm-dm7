@@ -693,6 +693,10 @@ const WINDOW_FX_UNIFORMS: &[UniformName<'static>] = &[
         name: Cow::Borrowed("u_style"),
         type_: UniformType::_1f,
     },
+    UniformName {
+        name: Cow::Borrowed("u_clip"),
+        type_: UniformType::_4f,
+    },
 ];
 
 pub fn compile_window_fx_shader(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {

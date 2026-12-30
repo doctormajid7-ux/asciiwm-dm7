@@ -15,6 +15,7 @@ uniform float tint;
 #endif
 uniform float u_progress;
 uniform float u_style;
+uniform vec4 u_clip;
 
 float fx_hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -55,7 +56,9 @@ vec4 paper_fold(vec2 uv, float t) {
 }
 
 // The window catches fire along a noisy front and burns away behind it.
-vec4 fire_burn(vec2 uv, float t) {
+// `clip` is the window body in uv space: flames stay off the shadow and the
+// transparent margin around the baked picture.
+vec4 fire_burn(vec2 uv, float t, vec4 clip) {
     float coarse = fx_noise(uv * vec2(9.0, 6.0));
     float fine = fx_noise(uv * vec2(31.0, 21.0) + vec2(0.0, t * 6.0));
     float n = coarse * 0.65 + fine * 0.35;
@@ -65,6 +68,8 @@ vec4 fire_burn(vec2 uv, float t) {
         return vec4(0.0);
     }
     vec4 c = texture2D(tex, uv);
+    float inwin = step(clip.x, uv.x) * step(uv.x, clip.z)
+        * step(clip.y, uv.y) * step(uv.y, clip.w) * step(0.02, c.a);
     float depth = -d;
     float band = 0.045 + 0.035 * fine;
     float heat = 1.0 - smoothstep(0.0, band, depth);
@@ -74,11 +79,11 @@ vec4 fire_burn(vec2 uv, float t) {
     fire = mix(fire, vec3(1.0, 0.84, 0.32), smoothstep(0.62, 0.86, heat));
     fire = mix(fire, vec3(1.0, 0.97, 0.82), smoothstep(0.88, 1.0, heat));
     float flicker = 0.82 + 0.18 * fx_noise(vec2(uv.x * 48.0, uv.y * 16.0 + t * 40.0));
-    float k = smoothstep(0.0, 0.8, heat);
+    float k = smoothstep(0.0, 0.8, heat) * inwin;
     c.rgb = mix(c.rgb, fire * flicker, k);
     c.a = mix(c.a, 1.0, k);
     float spark = step(0.985, fx_hash(floor(uv * vec2(90.0, 60.0)) + floor(t * 12.0)))
-        * (1.0 - smoothstep(0.0, 0.16, depth));
+        * (1.0 - smoothstep(0.0, 0.16, depth)) * inwin;
     c.rgb += vec3(1.0, 0.62, 0.2) * spark * 0.9 * c.a;
     return c;
 }
@@ -181,7 +186,7 @@ void main() {
     if (u_style < 0.5) {
         color = paper_fold(v_coords, t);
     } else if (u_style < 1.5) {
-        color = fire_burn(v_coords, t);
+        color = fire_burn(v_coords, t, u_clip);
     } else if (u_style < 2.5) {
         color = genie(v_coords, t);
     } else if (u_style < 3.5) {

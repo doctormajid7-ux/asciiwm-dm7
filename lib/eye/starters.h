@@ -2,12 +2,12 @@
  * Tout est dessiné directement dans la grille de cases, sans image chargée à
  * l'exécution : les sprites (251 Pokémon, générations 1 et 2 ; 9 variantes de regard pour les 46
  * à yeux de native/parts.json ; ailes pour les volants, flamme de queue)
- * et les 11 décors viennent de l'atlas binaire assets/pokemon/starters.bin,
+ * et les 12 décors viennent de l'atlas binaire assets/pokemon/starters.bin,
  * généré hors ligne par tools/native-data.mjs.
  *
  * Trois emplacements (gauche, centre, droite) et un décor se choisissent dans
  * starters.cfg (cwd de eye-render), relu à chaud via st_read_config() :
- *   backdrop=night|forest|cave|shore|meadow
+ *   backdrop=night|forest|cave|shore|meadow|ocean
  *   pokemon=25,6,133        (0 ou absent = emplacement vide ; défaut 1,4,7)
  *
  * Les Pokémon se baladent (X et un peu Z avec perspective), suivent le pointeur
@@ -31,6 +31,10 @@
 #define ST_MAX_PARTS 224
 #define ST_MAX_POLLEN 20
 #define ST_AMBIENT_LEAVES 5
+#define ST_AMB_N 24
+#define ST_SEA_FISH 8
+#define ST_SEA_KELP 12
+#define ST_SEA_BUBBLES 14
 
 /* Types d'attaques. */
 enum { ST_VINES, ST_LEAVES, ST_SOLAR, ST_EMBER, ST_FLAME, ST_STAR, ST_WATER, ST_BUBBLES, ST_HYDRO,
@@ -42,7 +46,7 @@ enum { ST_PT_GLOW, ST_PT_FLAME, ST_PT_DROP, ST_PT_LEAF };
 /* --- atlas binaire assets/pokemon/starters.bin (11 décors + 251 sprites) --- */
 
 #define ST_MAX_DEX 251
-#define ST_MAX_BG 11
+#define ST_MAX_BG 12
 #define ST_MAX_FRAMES 9
 
 typedef struct {
@@ -51,7 +55,7 @@ typedef struct {
     float facing, vbw, vbh;
     float mouthU, mouthV, focusU, focusV;
     int flame; float flameU, flameV;
-    int wing;
+    int wing, swim;
     float scale;
     float px, pz, minX, maxX, minZ, maxZ, stepRate, hop, rock, walkSpeed;
 } StDef;
@@ -124,7 +128,7 @@ typedef struct {
     int present, w, h, nframes;
     float aspect;
     int kinds[3];
-    int flame, wing;
+    int flame, wing, swim;
     float facing, mouthU, mouthV, focusU, focusV, flameU, flameV;
     const uint32_t *frames[ST_MAX_FRAMES];
 } StAtlasRec;
@@ -136,7 +140,7 @@ static int st_atlas_ok;
 static const uint32_t *st_bg_tbl[ST_MAX_BG];
 static int st_bg_w = 274, st_bg_h = 90, st_nbg;
 static const char *const st_bg_id[ST_MAX_BG] = {"night", "forest", "cave", "shore", "meadow",
-    "volcano", "bamboo", "ruins", "swamp", "snowpeak", "rooftop"};
+    "volcano", "bamboo", "ruins", "swamp", "snowpeak", "rooftop", "ocean"};
 static int st_bg_sel;
 static int st_dex_sel[ST_N] = {1, 4, 7};
 static float st_realsize = 0.f;   /* 1 = tailles réelles du Pokédex */
@@ -220,6 +224,7 @@ static void st_load_atlas(void) {
         r->focusU = fv[4], r->focusV = fv[5], r->flameU = fv[6], r->flameV = fv[7];
         r->flame = (flags & 2) ? 1 : 0;
         r->wing = flags & 1;
+        r->swim = (flags & 4) ? 1 : 0;
         for (int fr = 0; fr < nf; fr++)
             r->frames[fr] = (const uint32_t *)p + (size_t)fr * w * h;
         p += (size_t)w * h * 4 * nf;
@@ -294,6 +299,10 @@ static void st_read_config(void) {
         st_reload = 1;
 }
 
+static int st_bg_is_ocean(void);
+static int st_is_swimming(const StDef *d) { return d->swim && st_bg_is_ocean(); }
+static int st_airborne(const StDef *d) { return d->wing || st_is_swimming(d); }
+
 static void st_make_def(int ai) {
     static const float place[ST_N][10] = {
         {.23f, .52f, .05f, .52f, -.55f, 1.12f, 9.5f, .022f, 2.2f, .075f},
@@ -323,8 +332,17 @@ static void st_make_def(int ai) {
     d->focusU = r->focusU, d->focusV = r->focusV;
     d->flame = r->flame, d->flameU = r->flameU, d->flameV = r->flameV;
     d->wing = r->wing;
+    d->swim = r->swim;
     d->px = place[ai][0], d->pz = place[ai][1];
     d->minX = place[ai][2], d->maxX = place[ai][3], d->minZ = place[ai][4], d->maxZ = place[ai][5];
+    /* Marcheurs : Z limité à [.08, 1] pour que les pieds restent sur le sol
+       du décor (y = 580 à 828 px). Volants et nageurs gardent toute la
+       profondeur (-.55 à 1.12). */
+    if (!st_airborne(d)) {
+        d->minZ = fmaxf(d->minZ, .08f);
+        d->maxZ = fminf(d->maxZ, 1.f);
+        d->pz = fminf(fmaxf(d->pz, d->minZ), d->maxZ);
+    }
     d->stepRate = place[ai][6], d->hop = place[ai][7], d->rock = place[ai][8], d->walkSpeed = place[ai][9];
 }
 
@@ -371,6 +389,10 @@ static float st_time, st_nextAttackAt;
 static unsigned st_seed = 0x51f15e5du;
 static float st_pollen[ST_MAX_POLLEN][4];      /* x, y, s, ph, sp ranges (x,y,s,ph) + sp dans [3] */
 static float st_aleaf[ST_AMBIENT_LEAVES][6];   /* x, y, s, ph, rot, vr */
+static float st_amb[ST_AMB_N][5];              /* x, y, taille, phase, vitesse */
+static float st_fish[ST_SEA_FISH][7];          /* x, y, vitesse, sens, phase, taille, teinte */
+static float st_kelp[ST_SEA_KELP][5];          /* x, hauteur, lanières, phase, inclinaison */
+static float st_bub[ST_SEA_BUBBLES][4];        /* x, y0, vitesse, taille */
 
 static float st_rf(void) {
     st_seed = st_seed * 1664525u + 1013904223u;
@@ -597,6 +619,12 @@ static void st_darken(float px, float py, float rx, float ry, float alpha) {
 }
 /* --- décor (table 274×90 échantillonnée en « cover ») ----------------------- */
 
+static int st_bg_is(const char *id) {
+    return st_bg_sel >= 0 && st_bg_sel < ST_MAX_BG && st_bg_sel < st_nbg &&
+           !strcmp(st_bg_id[st_bg_sel], id);
+}
+static int st_bg_is_ocean(void) { return st_bg_is("ocean"); }
+
 static void st_build_bgmap(void) {
     free(st_bgmap);
     st_bgmap = malloc((size_t)GW * GH * sizeof *st_bgmap);
@@ -611,7 +639,7 @@ static void st_build_bgmap(void) {
         for (int i = 0; i < GW; i++) {
             float u = (i + .5f) / GW, v = (j + .5f) / GH, ur = u, vr = v;
             if (a > a0)
-                vr = .5f + (v - .5f) * (a0 / a);
+                vr = 1.f - (1.f - v) * (a0 / a);
             else
                 ur = .5f + (u - .5f) * (a / a0);
             int bi = MAX(0, MIN(bw - 1, (int)(ur * bw)));
@@ -629,10 +657,14 @@ static void st_geometry(StActor *a, int ai) {
     const StDef *d = &st_def[ai];
     float vw = GW * CW, vh = GH * CH;
     float curX = tail[0].x * vw;
+    int swimming = st_is_swimming(d);
+    int flyer = d->wing || swimming;
     float k = .72f + .56f * a->z;
-    float hover = d->wing ? vh * (.06f + .24f * a->y) +
-                                (4.f + 3.f * sinf(st_time * 2.6f + d->dex * 1.3f)) * k
-                          : 0.f;
+    float hover = flyer ? vh * (swimming ? .08f + .30f * a->y : .06f + .24f * a->y) +
+                              (4.f + 3.f * sinf(st_time * 2.6f + d->dex * 1.3f)) * k
+                        : 0.f;
+    if (swimming)
+        hover += sinf(st_time * 1.7f + d->dex * .9f) * 7.f * k;
     a->hover = hover;
     float groundY = vh * (.62f + .30f * a->z) - hover;
     float cx = a->x * vw;
@@ -652,6 +684,8 @@ static void st_geometry(StActor *a, int ai) {
     float lean = a->lookX * 2.6f + a->yaw * 3.f;
     float aim = a->attackKind >= 0 ? lunge * 7.f * (curX >= cx ? 1.f : -1.f) : 0.f;
     float tilt = rock + lean + aim;
+    if (swimming)
+        tilt += sinf(st_time * 2.1f + d->dex * 1.3f) * 5.f;
     a->k = k, a->sx = sx, a->sy = sy, a->tilt = tilt;
     a->cx = cx, a->groundY = groundY, a->topY = groundY - a->hopPx - a->divH * k * sy;
     float faceSign = a->face < 0.f ? -1.f : 1.f;
@@ -672,16 +706,16 @@ static void st_anchor(StActor *a, int ai, int focus, float *ox, float *oy) {
 
 /* Position à l'écran approchée : x horizontal, sy vertical (0 haut, 1 bas) en
    tenant compte de la profondeur et, pour les volants, de l'altitude. */
-static float st_sy(float z, int wing, float y) {
-    return .62f + .30f * z - (wing ? .06f + .24f * y : 0.f);
+static float st_sy(float z, int air, float y) {
+    return .62f + .30f * z - (air ? .06f + .24f * y : 0.f);
 }
 
 /* Marge de dégagement de la cible (x, z, y) par rapport aux autres Pokémon à
    l'écran, selon leur taille réelle : > 1 = aucun chevauchement. */
 static float st_clear_score(int ai, float x, float z, float y) {
-    int wing = st_def[ai].wing;
+    int air = st_airborne(&st_def[ai]);
     float vw = GW * CW, vh = GH * CH;
-    float sy = st_sy(z, wing, y);
+    float sy = st_sy(z, air, y);
     float ki = .72f + .56f * z;
     float wi = st_a[ai].divW * ki / vw, hi = st_a[ai].divH * ki / vh;
     float score = 9.f;
@@ -692,7 +726,7 @@ static float st_clear_score(int ai, float x, float z, float y) {
         float ko = .72f + .56f * b->z;
         float wo = b->divW * ko / vw, ho = b->divH * ko / vh;
         float sx = fabsf(x - b->x) / fmaxf(.05f, .27f * (wi + wo));
-        float syv = fabsf(sy - st_sy(b->z, st_def[o].wing, b->y)) / fmaxf(.05f, .28f * (hi + ho));
+        float syv = fabsf(sy - st_sy(b->z, st_airborne(&st_def[o]), b->y)) / fmaxf(.05f, .28f * (hi + ho));
         score = fminf(score, fmaxf(sx, syv));
     }
     return score;
@@ -700,7 +734,8 @@ static float st_clear_score(int ai, float x, float z, float y) {
 
 static void st_plan_wander(StActor *a, int ai) {
     const StDef *d = &st_def[ai];
-    float nx = a->x, nz = a->z, ny = d->wing ? a->y : 0.f;
+    int air = st_airborne(d);
+    float nx = a->x, nz = a->z, ny = air ? a->y : 0.f;
     int ok = 0;
     for (int k = 0; k < 60 && !ok; k++) {
         float cx = a->x, cz = a->z;
@@ -722,14 +757,14 @@ static void st_plan_wander(StActor *a, int ai) {
             cz = st_range(d->minZ, d->maxZ);
         }
         float cy = 0.f;
-        if (d->wing) {
-            /* Altitude choisie séparément de X et Z : le vol se fait sur les 3 axes. */
+        if (air) {
+            /* Altitude choisie séparément de X et Z : vol ou nage sur les 3 axes. */
             cy = st_range(.05f, 1.f);
             if (fabsf(cy - a->y) < .15f)
                 cy = a->y < .5f ? st_range(.55f, 1.f) : st_range(.05f, .45f);
         }
         if (fabsf(cx - a->x) < .05f && fabsf(cz - a->z) < .04f &&
-            (!d->wing || fabsf(cy - a->y) < .12f))
+            (!air || fabsf(cy - a->y) < .12f))
             continue;
         if (st_clear_score(ai, cx, cz, cy) >= 1.f) {
             nx = cx, nz = cz, ny = cy;
@@ -737,9 +772,9 @@ static void st_plan_wander(StActor *a, int ai) {
         }
     }
     if (!ok) /* aucune place libre : on reste sur place et on réessaie plus tard */
-        nx = a->x, nz = a->z, ny = d->wing ? a->y : 0.f;
+        nx = a->x, nz = a->z, ny = air ? a->y : 0.f;
     a->targetX = nx, a->targetZ = nz;
-    if (d->wing)
+    if (air)
         a->targetY = ny;
     a->walking = 1;
     a->nextWander = st_time + st_range(2.4f, 5.2f);
@@ -747,6 +782,7 @@ static void st_plan_wander(StActor *a, int ai) {
 
 static void st_walk(StActor *a, int ai, float dt) {
     const StDef *d = &st_def[ai];
+    int air = st_airborne(d);
     float vw = GW * CW;
     float marginX = fminf(.45f, (a->divW * (.72f + .56f * a->z) * .5f) / vw);
     float tx = fminf(fmaxf(a->targetX, marginX), 1.f - marginX);
@@ -755,7 +791,7 @@ static void st_walk(StActor *a, int ai, float dt) {
     float nx = a->x, nz = a->z, ny = a->y;
     float ndir = a->walkDir;
     if (fabsf(dx) > .003f) {
-        float spd = d->walkSpeed * (.55f + .65f * a->z);
+        float spd = d->walkSpeed * (.55f + .65f * a->z) * (st_is_swimming(d) ? 1.25f : 1.f);
         float step = (dx > 0.f ? 1.f : -1.f) * spd * dt;
         nx = fabsf(step) >= fabsf(dx) ? tx : a->x + step;
         ndir = dx > 0.f ? 1.f : -1.f;
@@ -766,9 +802,9 @@ static void st_walk(StActor *a, int ai, float dt) {
         nz = fabsf(step) >= fabsf(dz) ? a->targetZ : a->z + step;
         moved = 1;
     }
-    if (d->wing && fabsf(a->targetY - a->y) > .003f) {
+    if (air && fabsf(a->targetY - a->y) > .003f) {
         float dy = a->targetY - a->y;
-        float step = (dy > 0.f ? 1.f : -1.f) * .12f * dt;
+        float step = (dy > 0.f ? 1.f : -1.f) * (st_is_swimming(d) ? .09f : .12f) * dt;
         ny = fabsf(step) >= fabsf(dy) ? a->targetY : a->y + step;
         moved = 1;
     }
@@ -776,14 +812,14 @@ static void st_walk(StActor *a, int ai, float dt) {
         a->x = tx, a->z = a->targetZ;
         a->walking = 0;
         a->nextWander = st_time + st_range(2.6f, 5.6f);
-    } else if (st_clear_score(ai, nx, nz, d->wing ? ny : 0.f) < 1.f) {
+    } else if (st_clear_score(ai, nx, nz, air ? ny : 0.f) < 1.f) {
         /* Le pas suivant ferait chevaucher un autre Pokémon : on s'arrête là
            et on choisira une autre cible un peu plus tard. */
         a->walking = 0;
         a->nextWander = st_time + st_range(1.0f, 2.2f);
     } else {
         a->x = nx, a->z = nz;
-        if (d->wing)
+        if (air)
             a->y = ny;
         a->walkDir = ndir;
     }
@@ -1499,7 +1535,7 @@ static void st_simulate(float dt) {
         /* Rotation légère en perspective : le corps s'oriente vers le curseur. */
         float gyaw = fminf(fmaxf(gx, -1.f), 1.f) * (a->attackKind >= 0 ? .56f : .46f);
         a->yaw += (gyaw - a->yaw) * fminf(1.f, dt * 5.f);
-        float hopNow = (a->walking && !d->wing) ? fabsf(sinf(a->hopPhase)) * d->hop * a->divH : 0.f;
+        float hopNow = (a->walking && !st_airborne(d)) ? fabsf(sinf(a->hopPhase)) * d->hop * a->divH : 0.f;
         a->hopPx += (hopNow - a->hopPx) * fminf(1.f, dt * 16.f);
         if (!a->walking)
             a->hopPhase += dt * d->stepRate * .6f;
@@ -1534,6 +1570,33 @@ static void st_simulate(float dt) {
 
 /* --- rendu ------------------------------------------------------------------ */
 
+/* Volant au sprite à ailes repliées (Roucool 16 seulement) : deux ailes
+   déployées effilées sont dessinées et battent derrière le corps.
+   Couleurs : aile claire, bord sombre. */
+typedef struct { int dex; float r, g, b, dr, dg, db; } StFoldWing;
+static const StFoldWing st_foldwing[] = {
+    {16, .78f, .66f, .46f, .48f, .36f, .24f},
+};
+static const StFoldWing *st_foldwing_of(int dex) {
+    for (int i = 0; i < (int)(sizeof st_foldwing / sizeof st_foldwing[0]); i++)
+        if (st_foldwing[i].dex == dex)
+            return &st_foldwing[i];
+    return NULL;
+}
+
+/* Plume courbe effilée : largeur w0 à la racine, w1 à la pointe. */
+static void st_wing_feather(float x0, float y0, float cx, float cy, float x1, float y1,
+                            float w0, float w1, float r, float g, float b, float alpha) {
+    float px = x0, py = y0;
+    for (int k = 1; k <= 14; k++) {
+        float t = k / 14.f, u = 1.f - t;
+        float qx = u * u * x0 + 2 * u * t * cx + t * t * x1;
+        float qy = u * u * y0 + 2 * u * t * cy + t * t * y1;
+        st_line(px, py, qx, qy, w0 + (w1 - w0) * t, r, g, b, alpha, 0);
+        px = qx, py = qy;
+    }
+}
+
 static void st_draw_actor(int ai) {
     StActor *a = &st_a[ai];
     const StDef *d = &st_def[ai];
@@ -1550,6 +1613,41 @@ static void st_draw_actor(int ai) {
     float syw = sinf(a->yaw), cyw = cosf(a->yaw);
     float th = a->tilt * ST_PI / 180.f, c = cosf(th), s = sinf(th);
     float baseY = a->groundY - a->hopPx;
+    const StFoldWing *fw = d->wing && !st_is_swimming(d) ? st_foldwing_of(d->dex) : NULL;
+    if (fw) {
+        float kk = a->k, hs = a->divH * kk, ws = a->divW * kk;
+        float shY = baseY - hs * .52f;
+        float fl = st_time * 9.5f + d->dex * .7f;
+        float beat = sinf(fl), sweep = cosf(fl);
+        /* Envergure, largeur et amplitude bornées : lisibles sur les petits
+           sprites (réelsize). */
+        float reach0 = fminf(108.f, fmaxf(64.f, ws * .28f));
+        float wid = fminf(28.f, fmaxf(14.f, hs * .115f));
+        float lift = fminf(62.f, hs * .20f);
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            float rx = a->cx + sgn * ws * .07f, ry = shY;
+            float span = reach0 * (1.f + .08f * sweep);
+            float tipX = rx + sgn * span;
+            float tipY = ry - span * .18f - lift * beat;
+            /* Trois plumes effilées en éventail : longue, moyenne, courte. */
+            for (int f = 0; f < 3; f++) {
+                float ff = 1.f - .24f * f;
+                float fx = rx + sgn * span * ff;
+                float fy = ry - span * .18f * ff - lift * beat * (1.f - .10f * f) + hs * .085f * f;
+                float ctlx = rx + sgn * span * ff * .55f;
+                float ctly = ry - span * .27f * ff - lift * beat * (1.f - .22f * f) - hs * .02f * f;
+                float cr = f == 0 ? fw->r : f == 1 ? (fw->r + fw->dr) * .5f : fw->dr;
+                float cg = f == 0 ? fw->g : f == 1 ? (fw->g + fw->dg) * .5f : fw->dg;
+                float cb = f == 0 ? fw->b : f == 1 ? (fw->b + fw->db) * .5f : fw->db;
+                st_wing_feather(rx, ry + hs * .02f * f, ctlx, ctly, fx, fy,
+                                wid * (1.f - .20f * f), 1.2f, cr, cg, cb, .95f);
+            }
+            /* Nervure claire sur la plume de tête. */
+            st_wing_feather(rx, ry, rx + sgn * span * .50f, ry - span * .27f - lift * beat * .86f,
+                            tipX, tipY, fmaxf(1.2f, wid * .24f), 1.f,
+                            fminf(1.f, fw->r + .18f), fminf(1.f, fw->g + .18f), fminf(1.f, fw->b + .18f), .7f);
+        }
+    }
     float hw = .5f * (fabsf(a->divW * sxT) + fabsf(a->divH * syT)) + 10.f;
     int i0 = MAX(0, (int)floorf((a->cx - hw) / CW)), i1 = MIN(GW - 1, (int)floorf((a->cx + hw) / CW));
     int j0 = MAX(0, (int)floorf((baseY - hw) / CH)), j1 = MIN(GH - 1, (int)floorf((baseY + hw) / CH));
@@ -1566,7 +1664,7 @@ static void st_draw_actor(int ai) {
             float persp = 1.f / (1.f - .42f * syw * u0);
             float u = u0 * cyw + .5f;
             float v = ny * persp + 1.f;
-            if (d->wing) {
+            if (d->wing && !st_is_swimming(d) && !fw) {
                 /* Battement : les côtés (ailes) montent et descendent, le centre bouge peu. */
                 float wv = sinf(st_time * 8.5f + d->dex * .7f);
                 float side = MIN(1.f, fabsf(u - .5f) * 2.f);
@@ -1601,21 +1699,25 @@ static void st_draw_fx(void) {
     float vh = GH * CH, u = vh / 900.f;
     float curX = tail[0].x * (GW * CW), curY = tail[0].y * vh;
 
-    /* Pollen lumineux et feuilles qui tombent (mêmes positions que le web). */
-    for (int k = 0; k < ST_MAX_POLLEN; k++) {
-        float x = fmodf(fmodf(st_pollen[k][0] + st_time * .007f * st_pollen[k][3], 1.f) + 1.f, 1.f) * GW * CW;
-        float y = fmodf(fmodf(st_pollen[k][1] - st_time * .0045f * st_pollen[k][3] +
-                                  sinf(st_time * .5f + st_pollen[k][2]) * .012f, 1.f) + 1.f, 1.f) * vh;
-        float s = .5f + .5f * sinf(st_time * 1.3f + st_pollen[k][2]);
-        float a = .14f + .26f * s * s;
-        st_fx_glow(x, y, 10.f * st_pollen[k][3] * u, 1.f, .85f, .36f, a);
-    }
-    for (int k = 0; k < ST_AMBIENT_LEAVES; k++) {
-        float x = fmodf(fmodf(st_aleaf[k][0] - st_time * .012f * st_aleaf[k][4], 1.f) + 1.f, 1.f) * GW * CW +
-                  sinf(st_time * .7f + st_aleaf[k][3]) * 26.f * u;
-        float y = fmodf(fmodf(st_aleaf[k][1] + st_time * .017f * st_aleaf[k][4], 1.f) + 1.f, 1.f) * vh;
-        st_ellipse(x, y, 11.f * st_aleaf[k][2] * u * .58f, 11.f * st_aleaf[k][2] * u * .3f,
-                   st_aleaf[k][3] + st_time * st_aleaf[k][5], .55f, .81f, .37f, .95f, 0);
+    /* Pollen lumineux et feuilles qui tombent, réservés à la prairie : la
+       hauteur est bornée à la zone de marche (y = 0,54 à 0,77 de l'écran,
+       soit 583 à 831 px sur 1080 : les pieds vont de 580 à 828). */
+    if (st_bg_is("meadow")) {
+        for (int k = 0; k < ST_MAX_POLLEN; k++) {
+            float x = fmodf(fmodf(st_pollen[k][0] + st_time * .007f * st_pollen[k][3], 1.f) + 1.f, 1.f) * GW * CW;
+            float y = (.54f + .23f * fmodf(fmodf(st_pollen[k][1] - st_time * .0045f * st_pollen[k][3] +
+                                      sinf(st_time * .5f + st_pollen[k][2]) * .012f, 1.f) + 1.f, 1.f)) * vh;
+            float s = .5f + .5f * sinf(st_time * 1.3f + st_pollen[k][2]);
+            float a = .14f + .26f * s * s;
+            st_fx_glow(x, y, 10.f * st_pollen[k][3] * u, 1.f, .85f, .36f, a);
+        }
+        for (int k = 0; k < ST_AMBIENT_LEAVES; k++) {
+            float x = fmodf(fmodf(st_aleaf[k][0] - st_time * .012f * st_aleaf[k][4], 1.f) + 1.f, 1.f) * GW * CW +
+                      sinf(st_time * .7f + st_aleaf[k][3]) * 26.f * u;
+            float y = (.54f + .23f * fmodf(fmodf(st_aleaf[k][1] + st_time * .017f * st_aleaf[k][4], 1.f) + 1.f, 1.f)) * vh;
+            st_ellipse(x, y, 11.f * st_aleaf[k][2] * u * .58f, 11.f * st_aleaf[k][2] * u * .3f,
+                       st_aleaf[k][3] + st_time * st_aleaf[k][5], .55f, .81f, .37f, .95f, 0);
+        }
     }
 
     /* Anneaux d'impact. */
@@ -2060,8 +2162,194 @@ static void st_draw_fx(void) {
     }
 }
 
+/* --- ambiance discrète des autres décors : lucioles, brume, braises, neige,
+       reflets, scintillement (le décor ocean a sa propre couche st_draw_sea). --- */
+
+static void st_draw_ambient(void) {
+    float vw = GW * CW, vh = GH * CH, u = vh / 900.f;
+    int night = st_bg_is("night"), ruins = st_bg_is("ruins");
+    int forest = st_bg_is("forest"), bamboo = st_bg_is("bamboo"), swamp = st_bg_is("swamp");
+    int cave = st_bg_is("cave"), shore = st_bg_is("shore"), volcano = st_bg_is("volcano");
+    int snow = st_bg_is("snowpeak"), roof = st_bg_is("rooftop");
+    /* Lucioles qui dérivent lentement, avec un battement doux. */
+    if (night || ruins || forest || bamboo || swamp) {
+        int n = night ? 7 : ruins ? 6 : forest ? 8 : bamboo ? 5 : 7;
+        static const float lc[5][3] = {
+            {.82f, .88f, .48f}, {.86f, .94f, .78f}, {.80f, .92f, .58f},
+            {.82f, .88f, .48f}, {.84f, .94f, .58f},
+        };
+        int ci = night ? 0 : ruins ? 1 : forest ? 2 : bamboo ? 3 : 4;
+        for (int k = 0; k < n; k++) {
+            float x = fmodf(fmodf(st_amb[k][0] + st_time * .005f * (st_amb[k][4] + .3f), 1.f) + 1.f, 1.f) * vw +
+                      sinf(st_time * .6f + st_amb[k][3]) * 26.f * u;
+            /* Au-dessus du sol (y = 0,50 à 0,94), pas dans le ciel. */
+            float y = (.50f + .44f * st_amb[k][1] + sinf(st_time * .4f + st_amb[k][3] * 1.7f) * .03f) * vh;
+            float pul = .5f + .5f * sinf(st_time * 1.7f + st_amb[k][3] * 2.f);
+            st_glow(x, y, (7.f + 5.f * st_amb[k][2]) * u, lc[ci][0], lc[ci][1], lc[ci][2], .10f + .26f * pul);
+            st_glow(x, y, 2.4f * u, 1.f, 1.f, .78f, .35f + .35f * pul);
+        }
+    }
+    /* Scintillement de quelques étoiles (nuit, ruines). */
+    if (night || ruins) {
+        for (int k = 0; k < 9; k++) {
+            float x = st_amb[k][0] * vw;
+            float y = st_amb[k][1] * .42f * vh;
+            float pul = powf(.5f + .5f * sinf(st_time * (.7f + st_amb[k][2]) + st_amb[k][3]), 3.f);
+            st_glow(x, y, 4.5f * u, .86f, .92f, 1.f, .45f * pul);
+        }
+    }
+    /* Nappes de brume qui dérivent lentement. */
+    if (forest || bamboo || swamp) {
+        for (int k = 0; k < 3; k++) {
+            float x = fmodf(fmodf(st_amb[10 + k][0] + st_time * .004f * (st_amb[10 + k][4] + .2f), 1.f) + 1.f, 1.f) * vw;
+            /* Niveau de brume par décor : sur le sol (forêt), sur l'eau (marais),
+               au pied des tiges (bambouseraie, y = 389 à 497 px). */
+            float mb = forest ? .56f : swamp ? .42f : .36f;
+            float ms = forest ? .05f : swamp ? .04f : .05f;
+            float y = (mb + ms * k + sinf(st_time * .25f + k * 1.9f) * .015f) * vh;
+            float a = .05f + .025f * sinf(st_time * .3f + k * 1.3f);
+            st_glow(x, y, (150.f + 40.f * k) * u, .58f, .82f, .72f, a);
+        }
+    }
+    /* Caverne : halos des cristaux qui respirent + gouttes. */
+    if (cave) {
+        static const float cs[5][5] = {
+            {250.f / 1600.f, 604.f / 900.f, .55f, .95f, 1.f},
+            {1160.f / 1600.f, 612.f / 900.f, .45f, .90f, 1.f},
+            {1410.f / 1600.f, 584.f / 900.f, .72f, .62f, 1.f},
+            {500.f / 1600.f, 622.f / 900.f, .68f, .62f, 1.f},
+            {860.f / 1600.f, 640.f / 900.f, 1.f, .76f, .45f},
+        };
+        for (int k = 0; k < 5; k++) {
+            float a = .07f + .05f * sinf(st_time * 1.1f + k * 1.7f);
+            st_glow(cs[k][0] * vw, cs[k][1] * vh, 85.f * u, cs[k][2], cs[k][3], cs[k][4], a);
+        }
+        for (int k = 0; k < 4; k++) {
+            float y = fmodf(st_amb[16 + k][1] + st_time * .05f * (st_amb[16 + k][4] + .2f), 1.f) * .62f * vh;
+            float x = (.15f + .7f * st_amb[16 + k][0]) * vw;
+            st_line(x, y, x, y + 9.f * u, fmaxf(1.2f, 2.2f * u), .66f, .90f, .98f, .3f, 1);
+        }
+    }
+    /* Plage : reflets de lune qui glissent sur l'eau. */
+    if (shore) {
+        for (int k = 0; k < 10; k++) {
+            float x = (.62f + (st_amb[k][0] - .5f) * .16f + sinf(st_time * .55f + st_amb[k][3]) * .018f) * vw;
+            float y = (.385f + .021f * k + sinf(st_time * .9f + k * 1.1f) * .006f) * vh;
+            float len = (26.f + 40.f * st_amb[k][2]) * u;
+            float a = .10f + .28f * (.5f + .5f * sinf(st_time * 1.3f + st_amb[k][3] * 2.f));
+            st_line(x - len, y, x + len, y, fmaxf(1.4f, 3.f * u), 1.f, .93f, .80f, a, 1);
+        }
+    }
+    /* Volcan : braises qui montent + lueur du cratère qui pulse. */
+    if (volcano) {
+        for (int k = 0; k < 16; k++) {
+            float pr = fmodf(fmodf(st_amb[k][1] + st_time * .02f * (st_amb[k][4] + .35f), 1.f) + 1.f, 1.f);
+            float x = (.30f + .38f * st_amb[k][0] + sinf(st_time * 1.1f + k * 1.9f) * .018f * pr) * vw;
+            float y = (.38f - .34f * pr) * vh;
+            float fade = sinf(pr * ST_PI);
+            st_glow(x, y, (5.f + 5.f * st_amb[k][2]) * u, 1.f, .56f, .20f, .30f * fade);
+            st_glow(x, y, 2.2f * u, 1.f, .82f, .42f, .55f * fade);
+        }
+        st_glow(.475f * vw, .40f * vh, 70.f * u, 1.f, .58f, .22f, .10f + .06f * sinf(st_time * .9f));
+    }
+    /* Neige : flocons qui tombent + aurore qui ondule. */
+    if (snow) {
+        for (int k = 0; k < 18; k++) {
+            float x = fmodf(fmodf(st_amb[k][0] + st_time * .006f * (st_amb[k][4] + .3f) +
+                                  sinf(st_time * .5f + st_amb[k][3]) * .012f, 1.f) + 1.f, 1.f) * vw;
+            float y = fmodf(fmodf(st_amb[k][1] + st_time * .018f * (st_amb[k][4] + .35f), 1.f) + 1.f, 1.f) * vh;
+            st_glow(x, y, (4.f + 3.f * st_amb[k][2]) * u, .88f, .94f, 1.f, .30f);
+        }
+        st_glow(.38f * vw + sinf(st_time * .3f) * 60.f * u, .2f * vh, 150.f * u, .35f, .88f, .70f, .045f + .02f * sinf(st_time * .5f));
+        st_glow(.68f * vw + sinf(st_time * .25f + 2.f) * 70.f * u, .27f * vh, 140.f * u, .78f, .48f, .88f, .035f + .015f * sinf(st_time * .45f + 1.f));
+    }
+    /* Toits de ville : nuages bas et fenêtres qui clignotent. */
+    if (roof) {
+        for (int k = 0; k < 2; k++) {
+            float x = fmodf(fmodf(st_amb[k][0] + st_time * .008f * (st_amb[k][4] + .25f), 1.f) + 1.f, 1.f) * vw;
+            float y = (.20f + .09f * k) * vh;
+            st_glow(x, y, 130.f * u, .62f, .50f, .62f, .04f);
+        }
+        static const float win[3][2] = {{.17f, .44f}, {.48f, .36f}, {.74f, .48f}};
+        for (int k = 0; k < 3; k++) {
+            float a = .5f + .5f * sinf(st_time * (.7f + .25f * k) + k * 2.1f);
+            a = a > .72f ? (a - .72f) / .28f : 0.f;
+            st_glow(win[k][0] * vw, win[k][1] * vh, 10.f * u, 1.f, .86f, .52f, .38f * a);
+        }
+    }
+}
+
+/* --- ambiance sous-marine (décor « ocean ») : algues, poissons, bulles ------- */
+
+static void st_draw_sea(void) {
+    float vw = GW * CW, vh = GH * CH, u = vh / 900.f;
+    /* Rayons de lumière qui descendent de la surface. */
+    for (int s = 0; s < 5; s++) {
+        float x0 = vw * (.12f + .19f * s) + sinf(st_time * .22f + s * 1.7f) * 34.f * u;
+        float x1 = x0 + 220.f * u + sinf(st_time * .18f + s) * 46.f * u;
+        st_line(x0, -10.f, x1, vh, 42.f * u, .55f, .86f, .93f, .035f, 1);
+        st_line(x0, -10.f, x1, vh, 16.f * u, .70f, .92f, .97f, .045f, 1);
+    }
+    /* Algues : lanières qui ondulent depuis le fond marin. */
+    for (int k = 0; k < ST_SEA_KELP; k++) {
+        float bx = st_kelp[k][0] * vw;
+        float h = st_kelp[k][1] * u;
+        int blades = (int)st_kelp[k][2];
+        float ph = st_kelp[k][3], lean = st_kelp[k][4];
+        for (int b = 0; b < blades; b++) {
+            float off = (b - (blades - 1) * .5f) * 15.f * u + sinf(ph + b * 2.3f) * 6.f * u;
+            float len = h * (.62f + .14f * sinf(ph * 1.3f + b * 1.9f) + .16f * b / fmaxf(1.f, (float)(blades - 1)));
+            float sway = sinf(st_time * .85f + ph + b * .7f) * (16.f + len * .17f);
+            float x0 = bx + off;
+            float mx = x0 + lean * u * .4f + sway * .4f;
+            float my = vh + 8.f * u - len * .55f;
+            float tx = x0 + lean * u + sway;
+            float ty = vh + 8.f * u - len;
+            float w = (5.5f + (b & 1) * 1.5f) * u;
+            st_quad(x0, vh + 8.f * u, mx, my, tx, ty, w * 2.1f, .06f, .24f, .22f, .85f);
+            st_quad(x0, vh + 8.f * u, mx, my, tx, ty, w, .16f, .50f, .42f, .9f);
+            st_ellipse(tx, ty, w * 1.5f, w * .7f, atan2f(ty - my, tx - mx) + .4f,
+                       .24f, .62f, .50f, .85f, 0);
+        }
+    }
+    /* Poissons : corps ovale, queue qui bat, œil clair. */
+    static const float fcol[3][3] = {{.58f, .80f, .88f}, {.26f, .62f, .60f}, {.90f, .60f, .32f}};
+    for (int k = 0; k < ST_SEA_FISH; k++) {
+        float dir = st_fish[k][3] < 0.f ? -1.f : 1.f;
+        float px = fmodf(fmodf(st_fish[k][0] + dir * st_time * st_fish[k][2], 1.f) + 1.f, 1.f) * vw;
+        float py = (st_fish[k][1] + sinf(st_time * .55f + st_fish[k][4]) * .030f) * vh;
+        float sz = st_fish[k][5] * u;
+        float rx = sz * 1.35f, ry = sz * .56f;
+        float wig = sinf(st_time * 5.6f + st_fish[k][4]);
+        int ci = (int)st_fish[k][6] % 3;
+        float cr = fcol[ci][0], cg = fcol[ci][1], cb = fcol[ci][2];
+        float qx = px - dir * rx * 1.02f;
+        float qy = py + wig * ry * .45f;
+        st_ellipse(qx, qy, rx * .52f, ry * .85f, dir * .35f + wig * .25f, cr * .72f, cg * .72f, cb * .72f, .95f, 0);
+        st_ellipse(px, py, rx, ry, dir * -.06f, cr * .48f, cg * .52f, cb * .54f, .95f, 0);
+        st_ellipse(px, py, rx * .92f, ry * .82f, dir * -.06f, cr, cg, cb, .95f, 0);
+        st_ellipse(px - dir * rx * .12f, py - ry * .32f, rx * .58f, ry * .3f, dir * -.06f, 1.f, 1.f, 1.f, .32f, 0);
+        st_ellipse(px - dir * rx * .08f, py - ry * .95f, rx * .32f, ry * .42f, dir * .5f,
+                   cr * .78f, cg * .78f, cb * .78f, .9f, 0);
+        st_glow(px + dir * rx * .55f, py - ry * .12f, fmaxf(2.2f, 3.4f * u), .92f, .98f, 1.f, .85f);
+        st_blend_px((int)((px + dir * rx * .55f) / CW), (int)((py - ry * .12f) / CH), .06f, .10f, .14f, .95f);
+    }
+    /* Bulles qui remontent vers la surface. */
+    for (int k = 0; k < ST_SEA_BUBBLES; k++) {
+        float by = fmodf(fmodf(st_bub[k][1] - st_time * st_bub[k][2], 1.f) + 1.f, 1.f) * vh;
+        float bx = st_bub[k][0] * vw + sinf(st_time * 1.1f + k * 1.9f) * 9.f * u;
+        float rr = st_bub[k][3] * u;
+        float fade = sat(by / (vh * .18f)) * .55f;
+        st_ring_light(bx, by, rr, fmaxf(1.2f, rr * .28f), .66f, .90f, .96f, fade);
+    }
+}
+
 static void st_draw(void) {
     memcpy(st_fb, st_bgmap, (size_t)GW * GH * sizeof *st_fb);
+    if (st_bg_is_ocean())
+        st_draw_sea();
+    else
+        st_draw_ambient();
     for (int ai = 0; ai < ST_N; ai++)
         if (st_def[ai].dex)
             st_geometry(&st_a[ai], ai);
@@ -2108,7 +2396,7 @@ static void st_init(void) {
         if (!d->dex)
             continue;
         a->x = d->px, a->z = d->pz, a->targetX = d->px, a->targetZ = d->pz;
-        if (d->wing)
+        if (st_airborne(d))
             a->y = a->targetY = st_range(.15f, .65f);
         a->walkDir = 1.f, a->face = d->facing, a->gazeIdx = 4, a->fireBoost = 1.f;
         a->attackKind = -1;
@@ -2136,6 +2424,35 @@ static void st_init(void) {
         st_aleaf[k][3] = st_rf() * ST_TAU;
         st_aleaf[k][4] = .25f + st_rf() * .35f;
         st_aleaf[k][5] = (st_rf() - .5f) * 2.f;
+    }
+    for (int k = 0; k < ST_AMB_N; k++) {
+        st_amb[k][0] = st_rf();
+        st_amb[k][1] = st_rf();
+        st_amb[k][2] = st_rf();
+        st_amb[k][3] = st_rf() * ST_TAU;
+        st_amb[k][4] = st_rf();
+    }
+    for (int k = 0; k < ST_SEA_FISH; k++) {
+        st_fish[k][0] = st_rf();
+        st_fish[k][1] = .16f + st_rf() * .64f;
+        st_fish[k][2] = .014f + st_rf() * .022f;
+        st_fish[k][3] = st_rf() < .5f ? -1.f : 1.f;
+        st_fish[k][4] = st_rf() * ST_TAU;
+        st_fish[k][5] = 11.f + st_rf() * 8.f;
+        st_fish[k][6] = (float)((int)(st_rf() * 3.f) % 3);
+    }
+    for (int k = 0; k < ST_SEA_KELP; k++) {
+        st_kelp[k][0] = (k + .5f) / ST_SEA_KELP + (st_rf() - .5f) * .05f;
+        st_kelp[k][1] = 80.f + st_rf() * 140.f;
+        st_kelp[k][2] = (float)(2 + (int)(st_rf() * 3.f));
+        st_kelp[k][3] = st_rf() * ST_TAU;
+        st_kelp[k][4] = (st_rf() - .5f) * 26.f;
+    }
+    for (int k = 0; k < ST_SEA_BUBBLES; k++) {
+        st_bub[k][0] = st_rf();
+        st_bub[k][1] = st_rf();
+        st_bub[k][2] = .018f + st_rf() * .028f;
+        st_bub[k][3] = 2.5f + st_rf() * 3.5f;
     }
     st_seed = keep;
     free(st_fb);

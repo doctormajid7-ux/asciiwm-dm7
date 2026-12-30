@@ -1192,11 +1192,11 @@ def cmd_minimize(argv):
         return 0 if dl.restore_window(None, st) else 0
     if arg == '--id' and len(argv) > 3:
         wid = str(argv[3])
-        win = next((w for w in st.get('windows', []) if str(w.get('id')) == wid), None)
+        win = next((w for w in dl.all_windows(st) if str(w.get('id')) == wid), None)
         if win and dl.is_minimized(win, st):
             return 0 if dl.restore_window(wid, st) else 1
         return 0 if dl.minimize_window(wid, st) else 1
-    win = next((w for w in st.get('windows', []) if dl.is_app(w) and w.get('is_focused')), None)
+    win = next((w for w in dl.all_windows(st) if dl.is_app(w) and w.get('is_focused')), None)
     if not win:
         return 0
     wid = str(win['id'])

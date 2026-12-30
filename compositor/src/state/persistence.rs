@@ -264,18 +264,25 @@ impl AsciiWm {
 
     pub fn screen_space_inventory(&self) -> (Vec<OutputFullscreen>, Vec<OutputPinned>) {
         let mut fullscreen: Vec<OutputFullscreen> = Vec::new();
+        let focused = self.focused_window();
         for (output, fs) in self.stage.fullscreen_entries() {
             let Some(id) = self.stage.id_of(&fs.window) else {
                 continue;
             };
             if let Some(surface) = fs.window.wl_surface() {
                 let (app_id, title) = window_app_id_title(&surface);
+                let chrome = self.element_chrome(&fs.window);
+                let (rx, ry) = asciiwm::canvas::content_to_rule(fs.saved_location, fs.saved_size, chrome);
+                let size = chrome.frame_size(fs.saved_size);
                 fullscreen.push(OutputFullscreen {
                     id: id.0,
                     output: output.clone(),
                     app_id,
                     title,
                     pid: self.client_pid(&surface),
+                    position: [rx, ry],
+                    size: [size.w, size.h],
+                    is_focused: focused.as_ref().is_some_and(|f| &fs.window == f),
                 });
             }
         }

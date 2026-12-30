@@ -174,3 +174,4 @@ flat accents, bold 1.3x line icons, high contrast, no blur, no gradients.
 Window animation styles (pop, fade, fold, burn, genie, drop, shatter) stay independent
 of the theme family.
 A concrete redesign plan for all shipped themes, including the Caribbean pirate direction for Ink, lives in `docs/THEMES_REDESIGN.md`.
+A plan for new themes inspired by `dhrruvsharma/shell` (HUD, Neon Noir, Broadsheet, Art Deco, Cathedral…) lives in `docs/THEMES_SHELL.md`.

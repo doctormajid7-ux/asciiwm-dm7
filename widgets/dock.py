@@ -342,7 +342,7 @@ class Dock:
         self.last_state = st
         saved = dl.minimized_map()
         windows, by_id = [], {}
-        for win in st.get('windows', []) or []:
+        for win in dl.all_windows(st):
             if not dl.is_app(win):
                 continue
             item = dict(win)

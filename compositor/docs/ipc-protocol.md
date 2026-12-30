@@ -39,6 +39,7 @@ A window is its `id` as a number, or a part of its `app_id` as a string, see
 | get / set focus   | `{"Focus":null}` / `{"Focus":"alacritty"}` / `{"Focus":5}`                          |
 | play open style   | `{"OpenAnimation":null}` / `{"OpenAnimation":"foot"}` / `{"OpenAnimation":5}`       |
 | play minimize style | `{"MinimizeAnimation":{"window":5,"to":[100,200]}}` (both fields optional; `to` moves the window in the same call, even when no animation can be drawn) |
+| minimize off-screen in one request | `{"MinimizeWindow":{"window":5,"to":[100,200],"animate":true}}` (captures the picture, leaves maximized/filled/fullscreen without animating, moves the window off-screen and hides its live window; `animate` is optional) |
 | restore window    | `{"RestoreAnimation":{"window":5,"to":[100,200],"animate":true}}` (all fields optional; `animate` defaults to true; moves, focuses and plays the kept picture) |
 | get / set move    | `{"Move":{}}` / `{"Move":{"window":5,"to":[100,200]}}` (both optional)              |
 | get / set resize  | `{"Resize":{}}` / `{"Resize":{"window":5,"to":[800,600]}}` (both optional)          |

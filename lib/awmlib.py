@@ -273,6 +273,25 @@ def windows(st: dict | None = None) -> list[dict]:
     return [w for w in st.get('windows', []) if w.get('position') and w.get('size')]
 
 
+def all_windows(st: dict | None = None) -> list[dict]:
+    """Canvas windows plus fullscreen windows, in the same shape."""
+    st = st or state() or {}
+    out = list(st.get('windows', []) or [])
+    seen = {str(w.get('id')) for w in out if w.get('id') is not None}
+    for f in st.get('fullscreen', []) or []:
+        if not isinstance(f, dict) or f.get('id') is None or str(f.get('id')) in seen:
+            continue
+        if 'position' not in f or 'size' not in f:
+            continue
+        item = dict(f)
+        item['is_fullscreen'] = True
+        item['is_widget'] = False
+        item['suspended'] = False
+        item['mode'] = 'Normal'
+        out.append(item)
+    return out
+
+
 def viewport(st: dict | None = None) -> tuple[float, float]:
     st = st or state() or {}
     outs = st.get('outputs') or []
@@ -819,7 +838,7 @@ def minimized_map() -> dict:
 def prune_minimized(st: dict | None = None) -> dict:
     """Drop closed or already-visible windows from minimized.json."""
     st = st or state() or {}
-    by_id = {str(w['id']): w for w in st.get('windows', []) if w.get('id') is not None}
+    by_id = {str(w['id']): w for w in all_windows(st) if w.get('id') is not None}
     cur = minimized_map()
     clean = {}
     for k, v in cur.items():
@@ -853,29 +872,38 @@ def minimize_window(wid, st: dict | None = None) -> bool:
     """Hide a window off-screen (even if maximized/fullscreen) and remember its position for restore."""
     st = st or state() or {}
     wid_s = str(wid)
-    win = next((w for w in st.get('windows', []) if str(w.get('id')) == wid_s and w.get('position') and w.get('size')), None)
+    win = next((w for w in all_windows(st) if str(w.get('id')) == wid_s
+                and w.get('position') and w.get('size')
+                and w['size'][0] > 0 and w['size'][1] > 0), None)
     if not win:
         return False
     saved = prune_minimized(st)
-    was_max = str(win.get('mode') or '').lower() in ('fit', 'fill', 'maximized')
     was_fs = bool(win.get('is_fullscreen'))
+    was_max = not was_fs and str(win.get('mode') or '').lower() in ('fit', 'fill', 'maximized')
     saved[wid_s] = {'pos': [round(win['position'][0]), round(win['position'][1])],
                     'maximized': was_max, 'fullscreen': was_fs}
     tx, ty = tuck_spot(win, st)
     ty = min(ty, view_box(st)[1] - win['size'][1] - 6000)
     to = (round(tx), round(ty))
     animate = _minimize_animation_enabled()
-    if was_fs or was_max:
-        # The window must leave its mode before it can move; animate it where it is.
-        # Only focus this window when it is not already focused, so minimizing never moves the view.
+    # One request captures the picture, leaves a maximized or fullscreen mode
+    # without animating, moves the window off-screen and hides its live window.
+    reply = _ipc_reply({'MinimizeWindow': {
+        'window': int(wid_s), 'to': [to[0], to[1]], 'animate': bool(animate)}}, timeout=1.0)
+    if reply is not None:
+        moved = True
+    elif was_fs or was_max:
+        # Older compositor: leave the mode and move with separate requests.
         if animate:
             minimize_animation(wid_s)
         if not win.get('is_focused'):
-            focus_window(wid_s)
-        msg_ok('action', 'toggle-fullscreen' if was_fs else 'maximize-window')
-        moved = msg_ok('move', '--id', wid_s, str(to[0]), str(to[1]))
+            _ipc_request({'Focus': int(wid_s)})
+        _ipc_request({'Action': 'toggle-fullscreen' if was_fs else 'maximize-window'})
+        moved = _ipc_request({'Move': {'window': int(wid_s), 'to': [to[0], to[1]]}})
+        if not moved:
+            moved = msg_ok('move', '--id', wid_s, str(to[0]), str(to[1]))
     else:
-        # One request plays the minimize animation and moves the window off-screen.
+        # Older compositor, normal window: play the close style and move.
         if animate and minimize_animation(wid_s, to):
             moved = True
         else:
@@ -1006,6 +1034,7 @@ WEB_PRESETS = {
     'midnight': {'name': 'Midnight Drive', 'accent': '#ff7a85'},
     'sahara': {'name': 'Sahara', 'accent': '#f2b84b'},
     'diamond': {'name': 'Greedy Diamond', 'accent': '#8fd3ff'},
+    'starters': {'name': 'Pokemon Starters', 'accent': '#f7c948'},
 }
 
 
@@ -1052,6 +1081,10 @@ WEB_BACKGROUND_OPTIONS = {
         _web_slider('gemFire', 'Dispersion fire', 3.5, 1, 6, 0.1, 1, tip='Colour fire inside the gems'),
         _web_slider('gemCaustics', 'Caustics', 1.35, 0, 3, 0.05, tip='Light patterns on the marble'),
         _web_slider('gemGlow', 'Afterglow', 0.1, 0, 0.4, 0.01, tip='Residual glow of the gems'),
+    ],
+    'starters': [
+        _web_slider('activity', 'Wander', 1, 0, 2, 0.05, tip='How often the Pokemon walk around'),
+        _web_slider('attackRate', 'Attack rate', 1, 0, 2.5, 0.05, tip='How often they attack the pointer'),
     ],
 }
 WEB_OPTION_SPECS = {opt['key']: opt for opts in WEB_BACKGROUND_OPTIONS.values() for opt in opts}
@@ -1147,6 +1180,111 @@ def web_bg_reset(preset: str) -> None:
 def web_bg_host_ready() -> bool:
     web = root() / 'backgrounds-web'
     return (web / 'host.py').is_file() and (web / 'clickthrough.so').is_file()
+
+
+# --- Scène native « starters » : décor + 3 Pokémon (starters.cfg) -----------
+STARTERS_DEFAULT_BACKDROP = 'night'
+STARTERS_DEFAULT_POKEMON = (1, 4, 7)
+STARTERS_DEFAULT_REALSIZE = False
+STARTERS_DEFAULT_ATTACK = 70   # fréquence des attaques en % (25..200)
+STARTERS_BACKDROPS = [
+    ('night', 'Nuit étoilée'),
+    ('forest', 'Forêt sombre'),
+    ('cave', 'Caverne'),
+    ('shore', 'Plage de nuit'),
+    ('meadow', 'Prairie (jour)'),
+    ('volcano', 'Volcan nocturne'),
+    ('bamboo', 'Bambouseraie'),
+    ('ruins', 'Ruines lunaires'),
+    ('swamp', 'Marais brumeux'),
+    ('snowpeak', 'Montagne enneigée'),
+    ('rooftop', 'Toits de ville'),
+    ('ocean', 'Fond sous-marin'),
+]
+_starter_names_cache = None
+
+
+def starters_config_path() -> Path:
+    return root() / 'starters.cfg'
+
+
+def starters_pokemon_names() -> dict[int, str]:
+    global _starter_names_cache
+    if _starter_names_cache is None:
+        names = {}
+        try:
+            path = root() / 'assets' / 'pokemon' / 'kanto.json'
+            for entry in json.loads(path.read_text()):
+                names[int(entry['dex'])] = str(entry.get('fr') or entry['dex'])
+        except (OSError, ValueError, KeyError, TypeError):
+            names = {}
+        _starter_names_cache = names
+    return _starter_names_cache
+
+
+def starters_prefs() -> dict:
+    """All options of starters.cfg: backdrop, pokemon, realsize, attack (%)."""
+    opts = {
+        'backdrop': STARTERS_DEFAULT_BACKDROP,
+        'pokemon': list(STARTERS_DEFAULT_POKEMON),
+        'realsize': STARTERS_DEFAULT_REALSIZE,
+        'attack': STARTERS_DEFAULT_ATTACK,
+    }
+    try:
+        text = starters_config_path().read_text()
+    except OSError:
+        return opts
+    ids = {key for key, _ in STARTERS_BACKDROPS}
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('backdrop='):
+            name = line[9:].strip()
+            if name in ids:
+                opts['backdrop'] = name
+        elif line.startswith('pokemon='):
+            vals = []
+            for part in line[8:].split(','):
+                part = part.strip()
+                if part.isdigit() and 1 <= int(part) <= 251:
+                    vals.append(int(part))
+                else:
+                    vals.append(0)
+                if len(vals) == 3:
+                    break
+            if vals:
+                opts['pokemon'] = (vals + [0, 0, 0])[:3]
+        elif line.startswith('realsize='):
+            opts['realsize'] = line[9:].strip().lower() in ('1', 'true', 'on', 'yes', 'oui')
+        elif line.startswith('attack='):
+            raw = line[7:].strip().rstrip('%').strip()
+            if raw.isdigit() and 25 <= int(raw) <= 200:
+                opts['attack'] = int(raw)
+    return opts
+
+
+def starters_config() -> tuple[str, list[int]]:
+    """Backdrop id and the three dex numbers (0 = empty slot) read from starters.cfg."""
+    opts = starters_prefs()
+    return opts['backdrop'], opts['pokemon']
+
+
+def starters_write(backdrop: str | None = None, pokemon: list[int] | None = None,
+                   realsize: bool | None = None, attack: int | None = None) -> None:
+    cur = starters_prefs()
+    ids = {key for key, _ in STARTERS_BACKDROPS}
+    bg = backdrop if backdrop in ids else cur['backdrop']
+    if pokemon is None:
+        pk = cur['pokemon']
+    else:
+        pk = [int(v) if isinstance(v, int) and 1 <= v <= 251 else 0 for v in pokemon][:3]
+        pk = (pk + [0, 0, 0])[:3]
+    rs = cur['realsize'] if realsize is None else bool(realsize)
+    atk = cur['attack'] if attack is None else max(25, min(200, int(round(attack))))
+    path = starters_config_path()
+    tmp = path.with_name('.starters.cfg.tmp')
+    tmp.write_text(f'backdrop={bg}\npokemon={pk[0]},{pk[1]},{pk[2]}\n'
+                   f'realsize={1 if rs else 0}\nattack={atk}\n')
+    os.replace(tmp, path)
 
 
 def hidden_backgrounds() -> set[str]:

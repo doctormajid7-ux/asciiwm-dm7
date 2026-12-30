@@ -36,6 +36,13 @@ pub enum Request {
         #[serde(default)]
         to: Option<(i64, i64)>,
     },
+    MinimizeWindow {
+        #[serde(default)]
+        window: Option<WindowSelector>,
+        to: (i64, i64),
+        #[serde(default = "restore_animate_default")]
+        animate: bool,
+    },
     RestoreAnimation {
         #[serde(default)]
         window: Option<WindowSelector>,
@@ -379,6 +386,12 @@ pub struct OutputFullscreen {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    #[serde(default)]
+    pub position: [i64; 2],
+    #[serde(default)]
+    pub size: [i32; 2],
+    #[serde(default)]
+    pub is_focused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -712,6 +725,9 @@ mod tests {
                 app_id: "mpv".into(),
                 title: "video".into(),
                 pid: Some(4343),
+                position: [10, -20],
+                size: [640, 480],
+                is_focused: false,
             }],
             pinned: vec![OutputPinned {
                 id: 3,

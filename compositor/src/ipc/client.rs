@@ -1472,6 +1472,9 @@ mod tests {
                 app_id: "mpv".into(),
                 title: "video".into(),
                 pid: None,
+                position: [10, -20],
+                size: [640, 480],
+                is_focused: false,
             }],
             pinned: vec![OutputPinned {
                 id: 3,
