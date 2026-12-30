@@ -214,6 +214,7 @@ window {{ background: transparent; }}
 .panel button.thumb:hover {{ box-shadow: inset 0 0 0 2px {design.rgba(design.TEXT, .28)}; background: transparent; }}
 .panel button.thumb.lit {{ box-shadow: inset 0 0 0 2px {accent}; background: transparent; border-color: transparent; }}
 .thumb picture {{ border-radius: {px(max(0, design.RADIUS_CARD - 3))}px; background: {design.SURFACE_2}; }}
+.panel .thumb-name {{ color: {design.MUTED}; font-size: {px(11)}px; }}
 .panel .remove-mark {{ background: #d9535f; color: #ffffff; border-radius: 99px; padding: 0 5px; font-weight: 700; }}
 .panel scale {{ padding: 4px 6px; min-height: 22px; }}
 .panel scale trough {{ background: {design.BORDER}; border: 0; border-radius: {px(design.RADIUS_SLIDER)}px; min-height: 5px; outline: none; }}
@@ -2692,7 +2693,11 @@ class Settings:
                 over.add_overlay(label('✕', 'remove-mark', halign=Gtk.Align.START, valign=Gtk.Align.START,
                                        margin_start=4, margin_top=4))
                 child = over
-            b = Gtk.Button(child=child, css_classes=['thumb'], tooltip_text=title)
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tile.append(child)
+            tile.append(label(title, 'thumb-name', xalign=.5, ellipsize=Pango.EllipsizeMode.END,
+                              max_width_chars=15))
+            b = Gtk.Button(child=tile, css_classes=['thumb'], tooltip_text=title)
             b.connect('clicked', lambda *_, n=name, p=path, preset=is_preset: self.click_background(n, p, preset))
             self.controls['bg-' + name] = b
             self.pictures[path] = pic
