@@ -208,7 +208,10 @@ class RenderCarryOver(unittest.TestCase):
     def test_scenes_have_one_order_everywhere(self):
         source = (ROOT / 'lib/eye/scenes.h').read_text()
         names = source.split('names[] = {')[1].split('}')[0]
-        self.assertEqual(re.findall(r'"(\w+)"', names), list(dl.BACKDROPS))
+        # Hyphenated names (gengar-psyduck) count too; scenes.h may list extra
+        # scenes after the shipped backdrops, such as starters.
+        scenes = re.findall(r'"([\w-]+)"', names)
+        self.assertEqual(scenes[:len(dl.BACKDROPS)], list(dl.BACKDROPS))
 
     def test_reset_restores_the_shipped_speeds(self):
         self.tuned_install()

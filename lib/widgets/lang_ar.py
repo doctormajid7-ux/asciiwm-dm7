@@ -1289,4 +1289,11 @@ WORDS = {
     'Move down': 'تحريك لأسفل',
     'Unpin from dock': 'إلغاء التثبيت من الشريط',
     'Pin to dock': 'تثبيت في الشريط',
+    'QUICK ACTIONS': 'إجراءات سريعة',
+    'PERSONALIZATION': 'التخصيص',
+    'HARDWARE & INPUT': 'العتاد والإدخال',
+    'SYSTEM & SECURITY': 'النظام والأمان',
+    'Search settings…': 'ابحث في الإعدادات…',
+    'Wallpapers': 'الخلفيات',
+    'In use': 'مستخدم',
 }

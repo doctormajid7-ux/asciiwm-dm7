@@ -6,16 +6,19 @@ live config.toml after the compositor has checked them, and render_config keeps
 them across a re-install. Esc, × or the bar's gear closes the panel.
 """
 import fcntl
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import threading
 import time
 import tomllib
+import unicodedata
 
 LIB = 'libgtk4-layer-shell.so.0'
 if 'libgtk4-layer-shell' not in os.environ.get('LD_PRELOAD', ''):
@@ -66,14 +69,17 @@ SCREEN_OFFS = (0, 2, 5, 10, 15, 30)
 AWM, AWMW, ASCIIWM = (str(ROOT / n) for n in ('awm', 'awmw', 'asciiwm'))
 CONFIG = ROOT / 'config.toml'
 SOCK = str(Path(os.environ['XDG_RUNTIME_DIR']) / 'asciiwm' / f'ipc-{WL}.sock')
-WIDTH, SIDEBAR_W, THUMB = 490, 186, (104, 60)
+WIDTH, SIDEBAR_W, THUMB = 830, 232, (104, 60)
+THEMES_W, THEME_COLS = 830, 5
+PANEL_H = 755
 BG_ROWS = 2
 BG_CONTROLS = ('bg-scan', 'bg-import', 'bg-ascii-size', 'bg-remove', 'bg-enabled', 'bg-restore')
 
 TITLES = 'The characters in title bars glow where the mouse is, like the status bar'
 PAGES = {
     'wallpaper': ('Wallpaper', 'wallpaper', 'folder-pictures-symbolic'),
-    'look': ('Appearance', 'palette', 'applications-graphics-symbolic'),
+    'themes': ('Themes', 'palette', 'applications-graphics-symbolic'),
+    'look': ('Appearance', 'brush', 'applications-graphics-symbolic'),
     'bar': ('Bar', 'dock_to_bottom', 'view-dual-symbolic'),
     'display': ('Display', 'monitor', 'computer-symbolic'),
     'network': ('Network', 'wifi', 'network-wireless-symbolic'),
@@ -87,8 +93,15 @@ PAGES = {
     'passwords': ('Passwords', 'key', 'dialog-password-symbolic'),
     'system': ('System', 'settings', 'preferences-system-symbolic'),
 }
+NAV_GROUPS = (
+    ('PERSONALIZATION', ('wallpaper', 'themes', 'look', 'bar', 'widgets')),
+    ('HARDWARE & INPUT', ('display', 'mouse', 'keys', 'control', 'battery')),
+    ('CONNECTIVITY', ('network', 'notifications')),
+    ('SYSTEM & SECURITY', ('accounts', 'passwords', 'system')),
+)
 SEARCH_HINTS = {
     'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck gengar-psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond starters bulbasaur charmander squirtle rain speed mouse brightness off disable remove hide restore',
+    'themes': 'themes theme theme colors colours look apparence thème apparence sombre clair dark light wallpaper custom accent panel text ink paper pirate motif',
     'look': 'appearance look apparence theme dark light sombre clair dolphin blur flou opacity transparence title titre font police taille size launcher apps categories terminal texte text placement new windows nouvelles fenetres proximite pointer pointeur souris animation animations fenetres windows pop scale vitesse',
     'bar': 'bar barre status position top bottom left right clock horloge music musique lyrics profile profil maximize agrandir favorites favoris apps icones icons',
     'display': 'display screen monitor ecran resolution scale echelle hidpi dpi hz refresh',
@@ -122,112 +135,247 @@ PULSE = {'pulse_mode': {'subtle': 'Subtle', 'full': 'Full motion'},
          'pulse_lyrics': {'off': 'Off', 'local': 'Local', 'online': 'Local + online'}}
 
 
+STARTERS_ATLAS = ROOT / 'assets' / 'pokemon' / 'starters.bin'
+STARTERS_BG_ORDER = ('night', 'forest', 'cave', 'shore', 'meadow', 'volcano', 'bamboo',
+                     'ruins', 'swamp', 'snowpeak', 'rooftop', 'ocean')
+_STARTER_TEX = {}
+_STARTER_TEX_LOCK = threading.Lock()
+
+
+def _starter_atlas_cells(bg_key=None, dex=None):
+    """Read one backdrop or Pokemon frame from the starter atlas."""
+    try:
+        with STARTERS_ATLAS.open('rb') as f:
+            head = f.read(12)
+            if len(head) < 12 or head[:4] != b'AWMS':
+                return None
+            _magic, version, nbg = struct.unpack('<4sII', head)
+            if version < 2:
+                return None
+            bg_idx = STARTERS_BG_ORDER.index(bg_key) if bg_key in STARTERS_BG_ORDER else -1
+            for k in range(nbg):
+                hdr = f.read(8)
+                if len(hdr) < 8:
+                    return None
+                w, h = struct.unpack('<II', hdr)
+                if k == bg_idx:
+                    cells = f.read(w * h * 4)
+                    return w, h, cells, True
+                f.seek(w * h * 4, 1)
+            if bg_key is not None:
+                return None
+            count = f.read(4)
+            if len(count) < 4:
+                return None
+            for _ in range(struct.unpack('<I', count)[0]):
+                hdr = f.read(44)
+                if len(hdr) < 44:
+                    return None
+                d, w, h, nf = struct.unpack_from('<HHHH', hdr)
+                if d == dex:
+                    return w, h, f.read(w * h * 4), False
+                f.seek(w * h * 4 * nf, 1)
+    except (OSError, struct.error):
+        return None
+    return None
+
+
+def _starter_ocean_cells():
+    """Simple ocean thumbnail for the extra backdrop without atlas art."""
+    w, h = 160, 90
+    cells = bytearray(w * h * 4)
+    for y in range(h):
+        t = y / (h - 1)
+        for x in range(w):
+            wave = .5 + .25 * (math.sin(x * .08 + y * .27) + math.sin(x * .04 - y * .15))
+            r = int(8 + 16 * wave + 8 * (1 - t))
+            g = int(26 + 44 * wave + 20 * (1 - t))
+            b = int(54 + 78 * wave + 34 * (1 - t))
+            i = (y * w + x) * 4
+            cells[i:i + 4] = bytes((min(255, b), min(255, g), min(255, r), 126))
+    return w, h, bytes(cells)
+
+
+def _starter_cells_rgba(cells, w, h, background):
+    out = bytearray(w * h * 4)
+    for i in range(w * h):
+        j = i * 4
+        c = cells[j + 3]
+        if background:
+            r, g, b = (4, 6, 10) if c == 0 else (cells[j + 2], cells[j + 1], cells[j])
+            out[j:j + 4] = bytes((r, g, b, 255))
+        elif c:
+            out[j:j + 4] = bytes((cells[j + 2], cells[j + 1], cells[j], 255))
+    return out
+
+
+def _starter_texture(bg_key=None, dex=None):
+    key = ('bg', bg_key) if bg_key is not None else ('dex', dex)
+    with _STARTER_TEX_LOCK:
+        tex = _STARTER_TEX.get(key)
+    if tex is not None:
+        return tex
+    got = _starter_atlas_cells(bg_key, dex)
+    if got is None and bg_key == 'ocean':
+        w, h, cells = _starter_ocean_cells()
+        got = (w, h, cells, True)
+    if got is None:
+        return None
+    w, h, cells, background = got
+    rgba = _starter_cells_rgba(cells, w, h, background)
+    tex = Gdk.MemoryTexture.new(w, h, Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
+                               GLib.Bytes.new(rgba), w * 4)
+    with _STARTER_TEX_LOCK:
+        _STARTER_TEX[key] = tex
+    return tex
+
+
 def css(p, accent, scale=1.0):
-    """Ferron x dotmatrix settings: same dark glass, Doto titles and red LED states as the menus."""
-    px = lambda n: design.px(n, scale)  # noqa: E731
+    """Settings after the ergonomic refonte: grouped sidebar, cards, rows, pills and soft accent states."""
+    px = lambda n: max(1, round(n * .87 * scale))  # noqa: E731
     accent = accent or design.LED
+    bg, side, raised, raised2 = design.SURFACE, design.SURFACE_2, design.RAISED, design.RAISED_HOVER
+    text, dim, line = design.TEXT, design.MUTED, design.BORDER
+    accent_fg, soft = design.ink_on(accent), design.rgba(accent, .16)
+    danger, success = '#f07178', '#5ad48b'
+    shapes = {'dotmatrix': (20, 14, 10, 6, 1), 'paper': (6, 4, 4, 3, 1), 'ink': (6, 4, 4, 3, 1),
+              'slate': (12, 8, 6, 4, 1), 'phosphor': (0, 0, 0, 0, 1), 'brutal': (0, 0, 0, 0, 2.5)}
+    r_shell, r_card, r_ctrl, r_pill, border_w = shapes.get(design.STYLE, shapes['dotmatrix'])
+    bw = max(1, round(border_w * .87 * scale))
     return f"""
 window {{ background: transparent; }}
-.panel {{ background-color: {design.rgba(design.SURFACE, .985)}; {design.SCANLINE}color: {design.TEXT};
-          border: {px(design.CARD_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_PANEL)}px;
-          box-shadow: {design.SHADOW_PANEL}; }}
-.sidebar {{ background: {design.rgba(design.SURFACE_2, .72)}; border-right: 1px solid {design.BORDER_SOFT};
-            padding: {px(14)}px {px(10)}px; }}
-.body {{ padding: {px(12)}px {px(18)}px {px(18)}px; }}
-.content-head {{ padding: {px(12)}px {px(14)}px {px(10)}px {px(20)}px;
-                 border-bottom: 1px solid {design.BORDER_SOFT}; }}
-.panel label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
-.panel .brand {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_BRAND}; font-size: {px(9)}px; font-weight: {design.BRAND_WEIGHT};
-                letter-spacing: {px(1.6)}px; margin: {px(2)}px 0 0 {px(2)}px; }}
-.panel .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(21)}px; font-weight: {design.TITLE_WEIGHT};
-                letter-spacing: .3px; }}
-.panel .section {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_DOT}; font-size: {px(11)}px; font-weight: {design.TITLE_WEIGHT};
-                   letter-spacing: {px(1.5)}px; margin-top: {px(4)}px; }}
-.panel .side-label {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_DOT}; font-size: {px(9)}px; font-weight: {design.TITLE_WEIGHT};
-                      letter-spacing: {px(1.4)}px; }}
-.panel .dim {{ color: {design.MUTED}; font-size: {px(12)}px; }}
-.panel .tiny {{ color: {design.MUTED}; font-size: {px(10)}px; letter-spacing: {px(1.1)}px; font-weight: 700; }}
-.panel .shape {{ color: {design.MUTED}; font-size: {px(12)}px; }}
-.panel .value {{ color: {design.dot_ink(design.MUTED)}; font-family: {design.FONT_DOT}; font-size: {px(13)}px; font-weight: {design.DISPLAY_WEIGHT};
-                 letter-spacing: .2px; }}
-.panel .kbd {{ font-family: {design.FONT_MONO}; font-size: {px(11)}px; color: {design.LED_SOFT}; font-weight: 700; }}
-.panel .glyph {{ font-family: {design.FONT_ICON}; font-size: {px(18)}px; color: {design.MUTED}; font-weight: 400; }}
-.panel .account-name {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(17)}px; font-weight: {design.TITLE_WEIGHT};
-                       letter-spacing: .2px; }}
-.panel .account-role {{ color: {design.MUTED}; font-size: {px(12)}px; }}
-.panel .avatar {{ background: {design.SURFACE_2}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_PILL)}px;
-                 min-width: {px(70)}px; min-height: {px(70)}px; }}
-.panel .avatar-text {{ color: {design.dot_ink(design.LED_SOFT)}; font-family: {design.FONT_DOT}; font-size: {px(25)}px; font-weight: {design.TITLE_WEIGHT}; }}
-.panel .avatar picture {{ border-radius: {px(design.RADIUS_PILL)}px; }}
-.panel .secret {{ color: {design.LED_SOFT}; font-family: {design.FONT_MONO}; font-size: {px(12)}px; }}
-.panel .value-label {{ color: {design.MUTED}; font-size: {px(12)}px; }}
-.panel .qr {{ background: #ffffff; border-radius: {px(min(8, design.RADIUS_CARD))}px; padding: {px(6)}px; }}
-.panel colordialogbutton {{ padding: 0; min-height: {px(26)}px; min-width: {px(44)}px; }}
-.panel colordialogbutton button {{ min-height: {px(24)}px; min-width: {px(40)}px; padding: 0; border-radius: {px(design.RADIUS_ITEM)}px; }}
-.panel .nav-icon {{ color: {design.MUTED}; opacity: .85; }}
-.panel .row-card {{ background: {design.rgba(design.TEXT, .03)}; border: 1px solid {design.BORDER_SOFT};
-                    border-radius: {px(design.RADIUS_ITEM)}px; padding: {px(8)}px {px(10)}px; }}
-.panel button.nav {{ background: transparent; border: {px(design.BUTTON_BORDER)}px solid transparent; border-radius: {px(design.RADIUS_ITEM)}px;
-                     min-height: {px(29)}px; padding: {px(4)}px {px(8)}px; box-shadow: none; }}
-.panel button.nav:hover {{ background: {design.rgba(design.TEXT, .07)}; border-color: {design.rgba(design.TEXT, .08)}; }}
-.panel button.nav.lit {{ background: {design.rgba(accent, .15)}; border-color: {design.rgba(accent, .42)};
-                         box-shadow: inset {px(2)}px 0 0 {accent}; }}
-.panel button.nav.lit label {{ color: {design.LED_SOFT}; font-weight: 700; }}
-.panel button.nav.lit .nav-icon {{ color: {accent}; opacity: 1; }}
-.panel button.nav.lit .glyph {{ color: {design.LED_SOFT}; }}
-.panel button.nav:hover .glyph, .panel button.nav:hover .nav-icon {{ color: {design.TEXT}; }}
-.panel button.nav.dimmed {{ opacity: .32; }}
-.panel entry, .panel passwordentry {{ background: {design.FIELD}; color: {design.TEXT}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER};
-    border-radius: {px(design.RADIUS_FIELD)}px; padding: {px(5)}px {px(10)}px; font-family: {design.FONT_UI};
-    font-size: {px(13)}px; min-height: {px(30)}px; caret-color: {accent}; box-shadow: none; }}
-.panel entry:focus, .panel passwordentry:focus {{ border-color: {accent}; }}
-.panel entry placeholder, .panel passwordentry placeholder {{ color: {design.DIM}; }}
-.panel entry selection {{ background: {design.rgba(accent, .35)}; }}
-.panel entry.search {{ margin-bottom: {px(4)}px; }}
-.panel button {{ background: {design.RAISED}; color: {design.TEXT}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER}; box-shadow: none; outline: none;
-    border-radius: {px(design.RADIUS_ITEM)}px; min-height: {px(32)}px; min-width: 0; padding: 2px {px(11)}px;
-    font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 600;
-    transition: background 120ms ease, border-color 120ms ease; }}
-.panel button label {{ font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
-.panel button:hover {{ background: {design.RAISED_HOVER}; border-color: {design.BORDER_HOVER}; }}
+.panel {{ background-color: {bg}; color: {text}; border: {bw}px solid {line}; border-radius: {px(r_shell)}px;
+          box-shadow: 0 28px 70px rgba(0,0,0,.56); }}
+.sidebar {{ background: {side}; border-right: {bw}px solid {line}; padding: {px(16)}px {px(13)}px {px(12)}px; }}
+.side-footer {{ border-top: {bw}px solid {line}; padding-top: {px(8)}px; }}
+.body {{ padding: {px(15)}px {px(22)}px {px(28)}px; }}
+.content-head {{ padding: {px(13)}px {px(22)}px {px(11)}px {px(20)}px; border-bottom: {bw}px solid {line}; }}
+.panel label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(12.2)}px; }}
+.panel .dim {{ color: {dim}; font-size: {px(11)}px; }}
+.panel .tiny {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(9.5)}px; font-weight: 700; }}
+.panel .value, .panel .value-label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(11)}px; font-weight: 700; }}
+.panel .shape {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .kbd {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; background: {raised};
+               border: 1px solid {line}; border-bottom: 2px solid {line}; border-radius: {px(4.5)}px; padding: {px(1.5)}px {px(6)}px; }}
+.panel .glyph {{ color: {dim}; font-family: {design.FONT_ICON}; font-size: {px(15.5)}px; font-weight: 400; }}
+.panel .secret {{ color: {design.LED_SOFT}; font-family: {design.FONT_MONO}; font-size: {px(10.5)}px; }}
+.panel .qr {{ background: #ffffff; border-radius: {px(6)}px; padding: {px(5)}px; }}
+.panel .remove-mark {{ background: {danger}; color: #ffffff; border-radius: 99px; padding: 0 {px(4.5)}px; font-weight: 700; }}
+.panel .brand {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(9)}px; font-weight: 700; letter-spacing: {px(1.5)}px; }}
+.panel .title {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(24)}px; font-weight: 900; letter-spacing: .3px; }}
+.panel .section {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
+.panel .side-label, .panel .nav-group-label {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(8.7)}px;
+                                               font-weight: 700; letter-spacing: {px(1.2)}px; }}
+.panel .card {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(13)}px {px(15)}px; }}
+.panel .card-title {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
+.panel .pill {{ background: {bg}; border: 1px solid {line}; border-radius: {px(r_pill)}px; color: {dim};
+                font-family: {design.FONT_MONO}; font-size: {px(9.5)}px; font-weight: 700; padding: {px(1.5)}px {px(6)}px; }}
+.panel .pill.accent, .panel .badge {{ background: {soft}; border-color: {accent}; color: {accent}; }}
+.panel .pill.ok {{ background: rgba(90,212,139,.14); border-color: rgba(90,212,139,.45); color: {success}; }}
+.panel .pill.bad {{ background: rgba(240,113,120,.15); border-color: rgba(240,113,120,.5); color: {danger}; }}
+.panel button {{ background: {raised2}; color: {text}; border: {bw}px solid {line}; box-shadow: none; outline: none;
+    border-radius: {px(r_ctrl)}px; min-height: {px(27)}px; min-width: 0; padding: {px(2)}px {px(11)}px;
+    font-family: {design.FONT_UI}; font-size: {px(11.3)}px; font-weight: 600; }}
+.panel button label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(11.3)}px; }}
+.panel button:hover {{ background: {raised2}; border-color: {accent}; }}
 .panel button:active {{ background: {design.RAISED_ACTIVE}; }}
+.panel button:disabled {{ opacity: .4; }}
 .panel button:focus-visible, .panel switch:focus-visible, .panel scale:focus-visible {{ outline: 2px solid {accent}; outline-offset: 1px; }}
-.panel button.quiet {{ background: transparent; border-color: transparent; color: {design.MUTED}; min-height: {px(28)}px;
-                       padding: 2px {px(8)}px; box-shadow: none; }}
-.panel button.quiet label {{ color: {design.MUTED}; font-weight: 500; }}
+.panel button.sm {{ min-height: {px(21)}px; padding: 0 {px(8)}px; }}
+.panel button.sm label {{ font-size: {px(10.8)}px; }}
+.panel button.lang {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_pill)}px; min-height: {px(15)}px; padding: {px(2)}px {px(6)}px; }}
+.panel button.lang label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(9)}px; font-weight: 700; }}
+.panel button.quiet {{ background: transparent; border-color: transparent; color: {dim}; }}
+.panel button.quiet label {{ color: {dim}; font-weight: 500; }}
 .panel button.quiet:hover {{ background: {design.rgba(design.TEXT, .08)}; border-color: transparent; }}
-.panel button.quiet:hover label {{ color: {design.TEXT}; }}
-.panel button.compact {{ border-radius: {px(max(0, design.RADIUS_ITEM - 3))}px; min-height: {px(26)}px; padding: 0 {px(6)}px; }}
-.panel button.compact label {{ font-size: {px(11)}px; font-weight: 500; }}
-.panel button.mute {{ padding: 0; }}
-.panel button.mute label {{ color: {design.MUTED}; }}
-.panel button.lit, .panel button.tab.lit {{ background: {design.rgba(accent, .16)}; border-color: {design.rgba(accent, .45)};
-    box-shadow: inset {px(2)}px 0 0 {accent}; }}
-.panel button.lit label, .panel button.tab.lit label {{ color: {design.LED_SOFT}; font-weight: 700; }}
-.panel button.tab {{ background: transparent; border-color: transparent; }}
-.panel button.primary {{ background: {accent}; border-color: {accent}; color: {design.ink_on(accent)}; }}
+.panel button.quiet:hover label {{ color: {text}; }}
+.panel button.danger label {{ color: {danger}; }}
+.panel button.primary {{ background: {accent}; border-color: {accent}; }}
+.panel button.primary label {{ color: {accent_fg}; font-weight: 700; }}
 .panel button.primary:hover {{ background: {design.LED_SOFT}; border-color: {design.LED_SOFT}; }}
-.panel button.primary label {{ color: {design.ink_on(accent)}; font-weight: 700; }}
-.panel button:disabled {{ opacity: .42; }}
-.panel button.thumb {{ padding: {px(2)}px; border-radius: {px(design.RADIUS_ITEM)}px; background: transparent; border-color: transparent;
-                      min-height: 0; box-shadow: inset 0 0 0 2px transparent; }}
-.panel button.thumb:hover {{ box-shadow: inset 0 0 0 2px {design.rgba(design.TEXT, .28)}; background: transparent; }}
+.panel button.lit, .panel button.tab.lit {{ background: {soft}; border-color: {design.rgba(accent, .55)}; box-shadow: none; }}
+.panel button.lit label {{ color: {accent}; font-weight: 700; }}
+.panel button.tab {{ background: transparent; border-color: transparent; }}
+.panel button.tab label {{ color: {dim}; }}
+.panel button.tab:hover {{ background: {design.rgba(design.TEXT, .06)}; }}
+.panel button.compact {{ background: transparent; border-color: transparent; border-radius: {px(max(0, r_ctrl - 2))}px;
+                         min-height: {px(20)}px; padding: 0 {px(7)}px; }}
+.panel button.compact label {{ color: {dim}; font-size: {px(10.5)}px; font-weight: 500; }}
+.panel button.compact.lit {{ background: {soft}; border-color: {design.rgba(accent, .55)}; }}
+.panel button.compact.lit label {{ color: {accent}; font-weight: 700; }}
+.panel button.mute {{ background: transparent; border-color: transparent; padding: 0; }}
+.panel button.mute label {{ color: {dim}; }}
+.panel button.quick {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_ctrl)}px; min-height: {px(24)}px; padding: 0 {px(6)}px; }}
+.panel button.quick label {{ color: {dim}; font-size: {px(10.4)}px; font-weight: 600; }}
+.panel button.quick .glyph {{ color: {dim}; font-size: {px(12.5)}px; }}
+.panel button.quick:hover {{ border-color: {accent}; }}
+.panel button.quick:hover label, .panel button.quick:hover .glyph {{ color: {text}; }}
+.panel button.nav {{ background: transparent; border: {bw}px solid transparent; border-radius: {px(r_ctrl)}px;
+                     min-height: {px(24)}px; padding: {px(6)}px {px(9)}px; box-shadow: none; }}
+.panel button.nav label {{ color: {text}; font-size: {px(11.7)}px; font-weight: 500; }}
+.panel button.nav .glyph {{ color: {dim}; font-size: {px(15.5)}px; }}
+.panel button.nav .nav-icon {{ color: {dim}; opacity: .85; }}
+.panel button.nav:hover {{ background: {design.rgba(design.TEXT, .07)}; border-color: transparent; }}
+.panel button.nav.lit {{ background: {soft}; border-color: {design.rgba(accent, .45)}; box-shadow: inset {px(3)}px 0 0 {accent}; }}
+.panel button.nav.lit label {{ color: {accent}; font-weight: 700; }}
+.panel button.nav.lit .glyph, .panel button.nav.lit .nav-icon {{ color: {accent}; opacity: 1; }}
+.panel button.nav.dimmed {{ opacity: .28; }}
+.panel entry, .panel passwordentry {{ background: {bg}; color: {text}; border: {bw}px solid {line}; border-radius: {px(r_ctrl)}px;
+    padding: {px(4)}px {px(9)}px; font-family: {design.FONT_UI}; font-size: {px(11.3)}px; min-height: {px(24)}px;
+    caret-color: {accent}; box-shadow: none; }}
+.panel entry:focus, .panel passwordentry:focus {{ border-color: {accent}; }}
+.panel entry placeholder, .panel passwordentry placeholder {{ color: {dim}; }}
+.panel entry selection {{ background: {design.rgba(accent, .35)}; }}
+.panel .search-wrap entry {{ padding-left: {px(28)}px; padding-right: {px(52)}px; }}
+.panel .search-ic {{ color: {dim}; font-size: {px(13)}px; }}
+.panel .search-kbd {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(8.7)}px; font-weight: 700; background: {raised};
+                      border: 1px solid {line}; border-radius: {px(3.5)}px; padding: {px(1)}px {px(4.5)}px; }}
+.panel button.thumb {{ padding: {px(2)}px; border-radius: {px(r_ctrl)}px; background: transparent; border-color: transparent;
+                       min-height: 0; box-shadow: inset 0 0 0 2px transparent; }}
+.panel button.thumb:hover {{ box-shadow: inset 0 0 0 2px {design.rgba(design.TEXT, .28)}; background: transparent; border-color: transparent; }}
 .panel button.thumb.lit {{ box-shadow: inset 0 0 0 2px {accent}; background: transparent; border-color: transparent; }}
-.thumb picture {{ border-radius: {px(max(0, design.RADIUS_CARD - 3))}px; background: {design.SURFACE_2}; }}
-.panel .thumb-name {{ color: {design.MUTED}; font-size: {px(11)}px; }}
-.panel .remove-mark {{ background: #d9535f; color: #ffffff; border-radius: 99px; padding: 0 5px; font-weight: 700; }}
-.panel scale {{ padding: 4px 6px; min-height: 22px; }}
-.panel scale trough {{ background: {design.BORDER}; border: 0; border-radius: {px(design.RADIUS_SLIDER)}px; min-height: 5px; outline: none; }}
-.panel scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: {px(design.RADIUS_SLIDER)}px; min-height: 5px; }}
-.panel scale slider {{ background: {design.TEXT}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER_HOVER}; box-shadow: none; border-radius: {px(design.RADIUS_SLIDER)}px;
-                      min-width: 15px; min-height: 15px; margin: -6px; }}
-.panel switch {{ background: {design.BORDER}; border: {px(design.BUTTON_BORDER)}px solid {design.BORDER}; border-radius: {px(design.RADIUS_SWITCH)}px; min-height: 22px; min-width: 38px; }}
+.thumb picture {{ border-radius: {px(max(0, r_card - 3))}px; background: {bg}; }}
+.panel .thumb-name {{ color: {dim}; font-size: {px(9.6)}px; }}
+.panel .starter-thumb {{ background: {design.rgba(design.TEXT, .05)}; border-radius: {px(max(0, r_card - 4))}px; }}
+.panel button.tcard {{ padding: {px(8)}px {px(9)}px; border-radius: {px(r_card)}px; background: {bg}; border: {bw}px solid {line};
+    min-height: {px(46)}px; box-shadow: none; }}
+.panel button.tcard:hover {{ background: {bg}; border-color: {accent}; }}
+.panel button.tcard.sel {{ border-color: {accent}; box-shadow: 0 0 0 1px {accent}; }}
+.panel button.tcard.lit {{ background: {soft}; border-color: {accent}; box-shadow: none; }}
+.panel button.tcard.lit.sel {{ box-shadow: 0 0 0 1px {accent}; }}
+.panel button.tcard label {{ font-weight: 500; }}
+.panel button.tcard .tname {{ color: {text}; font-size: {px(11.3)}px; font-weight: 700; }}
+.panel button.tcard .ttag {{ color: {dim}; font-size: {px(9.6)}px; font-weight: 400; }}
+.panel button.tcard.lit .tname {{ color: {accent}; }}
+.panel button.tcard .glyph {{ font-size: {px(13)}px; }}
+.panel .canvas-box {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(7)}px; }}
+.panel .tdetails {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(12)}px; }}
+.panel .theading {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(21)}px; font-weight: 900; }}
+.panel .tsub {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .tdesc {{ color: {text}; font-size: {px(11.5)}px; }}
+.panel .tchange {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .tswatch {{ border-radius: {px(5)}px; border: 1px solid rgba(255,255,255,.28); min-width: {px(22)}px; min-height: {px(22)}px; }}
+.panel .tpreview {{ border-radius: {px(max(0, r_card - 4))}px; border: 0; background: {bg}; }}
+.panel .row-card {{ background: {bg}; border: 1px solid {line}; border-radius: {px(r_ctrl)}px; padding: {px(7)}px {px(9)}px; }}
+.panel .gallery {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; }}
+.panel .account-name {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(19)}px; font-weight: 900; }}
+.panel .account-role {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .avatar {{ background: {soft}; border: 2px solid {accent}; border-radius: 99px; min-width: {px(54)}px; min-height: {px(54)}px; }}
+.panel .avatar-text {{ color: {accent}; font-family: {design.FONT_DOT}; font-size: {px(22)}px; font-weight: 900; }}
+.panel .avatar picture {{ border-radius: 99px; }}
+.panel colordialogbutton {{ padding: 0; min-height: {px(23)}px; min-width: {px(38)}px; }}
+.panel colordialogbutton button {{ min-height: {px(21)}px; min-width: {px(35)}px; padding: 0; border-radius: {px(5)}px; }}
+.panel scale {{ padding: {px(2)}px {px(4)}px; min-height: {px(18)}px; }}
+.panel scale trough {{ background: {bg}; border: 1px solid {line}; border-radius: 99px; min-height: {px(4)}px; outline: none; }}
+.panel scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: 99px; min-height: {px(4)}px; }}
+.panel scale slider {{ background: {text}; border: 1.5px solid {accent}; box-shadow: none; border-radius: {px(4.5)}px;
+                      min-width: {px(13)}px; min-height: {px(13)}px; margin: -5px; }}
+.panel switch {{ background: {bg}; border: {bw}px solid {line}; border-radius: 99px; min-height: {px(18)}px; min-width: {px(34)}px; }}
 .panel switch:checked {{ background: {accent}; border-color: {accent}; }}
-.panel switch slider {{ background: {design.TEXT}; border: 0; box-shadow: none; border-radius: {px(max(0, design.RADIUS_SWITCH - 2))}px;
-                       min-width: 16px; min-height: 16px; margin: 2px; }}
-.panel switch:checked slider {{ background: {design.SURFACE}; }}
-.panel separator {{ background: {design.BORDER_SOFT}; min-height: 1px; }}
-.panel scrollbar slider {{ background: {design.BORDER_HOVER}; border-radius: {px(design.RADIUS_PILL)}px; min-width: 5px; min-height: 5px; }}
+.panel switch slider {{ background: {text}; border: 0; box-shadow: none; border-radius: 99px; min-width: {px(14)}px; min-height: {px(14)}px; margin: {px(2)}px; }}
+.panel switch:checked slider {{ background: {accent_fg}; }}
+.panel separator {{ background: {line}; min-height: 1px; }}
+.panel scrollbar slider {{ background: {line}; border-radius: 99px; min-width: 4px; min-height: 4px; }}
 .panel scrollbar trough {{ background: transparent; }}
 """
 
@@ -314,6 +462,12 @@ class Settings:
         self.color_buttons = {}
         self.custom_colors = dict(dl.custom_theme() or dl.CUSTOM_DEFAULT)
         self.theme_style = dl.theme_style()
+        self.theme_names = dl.theme_names()
+        self.theme_cards = None
+        self.theme_entries = []
+        self.theme_sel = dl.current_theme_name() or ''
+        self._theme_state = None
+        self.theme_mock_state = None
         design.apply_palette(self.colors, self.accent, self.theme_style)
 
         win = self.win = Gtk.Window(title='AsciiWm Settings', decorated=False, resizable=False)
@@ -331,8 +485,11 @@ class Settings:
         self.gallery_style = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(win.get_display(), self.gallery_style,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
+        self.swatch_style = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(win.get_display(), self.swatch_style,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER + 4)
         keys = Gtk.EventControllerKey()
-        keys.connect('key-pressed', lambda _c, val, *_: val == Gdk.KEY_Escape and self.escape())
+        keys.connect('key-pressed', self.on_key)
         win.add_controller(keys)
         win.connect('notify::is-active', self.focus_changed)
         self.focused = False
@@ -344,13 +501,15 @@ class Settings:
         self.scale = dl.ui_scale()
         self.panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0, css_classes=['panel'])
         self.panel.set_overflow(Gtk.Overflow.HIDDEN)
-        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['sidebar'])
-        self.sidebar.set_size_request(round(SIDEBAR_W * max(1.0, self.scale)), -1)
+        side_w = round(SIDEBAR_W * max(1.0, self.scale))
+        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(7 * max(1.0, self.scale)),
+                               css_classes=['sidebar'])
+        self.sidebar.set_size_request(side_w, -1)
         self.right_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, hexpand=True)
         self.body = self.outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=['body'])
         scroll = Gtk.ScrolledWindow(child=self.body, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-                                    propagate_natural_height=True,
+                                    propagate_natural_height=False,
                                     min_content_width=round(WIDTH * max(1.0, self.scale)))
         scroll.set_vexpand(True)
         scroll.set_overflow(Gtk.Overflow.HIDDEN)
@@ -384,8 +543,8 @@ class Settings:
         self.build_shell()
         page = dl.prefs().get('page')
         self.start_page = page if page in PAGES else 'wallpaper'
-        self.build_page(self.start_page)
         self.page = self.start_page
+        self.build_page(self.start_page)
         self.pages.set_visible_child_name(self.start_page)
         self.page_title.set_text(PAGES[self.start_page][0])
         for name in PAGES:
@@ -393,17 +552,28 @@ class Settings:
         self.dress()
 
     def place(self):
-        """Clear of the bar, so its gear can close this again. It hangs from the top, so the tabs keep
-        their place on every page, and stays where it is as far as it can when the bar moves."""
+        """A large page in the middle of the screen, clear of the bar, with room for cards and previews."""
         self.side = dl.bar_side()
         left, top, right, bottom = dl.bar_room()
-        self.top, self.aside = max(self.top, top, 12), max(12, left if self.left else right)
+        self.top, self.aside = max(12, top), max(12, left if self.left else right)
+        scale = max(1.0, self.scale)
+        vw, vh = self.view
+        margin = 20
+        area_w = max(1.0, vw - left - right)
+        area_h = max(1.0, vh - top - bottom)
+        w = min(round((SIDEBAR_W + WIDTH) * scale), max(360, round(area_w - 2 * margin)))
+        h = min(round(PANEL_H * scale), max(320, round(area_h - 2 * margin)))
+        self.panel.set_size_request(w, h)
+        x = max(round(left), round(left + (area_w - w) / 2))
+        y = max(round(top), round(top + (area_h - h) / 2))
+        for edge in (LS.Edge.LEFT, LS.Edge.RIGHT, LS.Edge.TOP, LS.Edge.BOTTOM):
+            LS.set_anchor(self.win, edge, False)
         LS.set_anchor(self.win, LS.Edge.TOP, True)
-        LS.set_margin(self.win, LS.Edge.TOP, self.top)
-        side = LS.Edge.LEFT if self.left else LS.Edge.RIGHT
-        LS.set_anchor(self.win, side, True)
-        LS.set_margin(self.win, side, self.aside)
-        self.scroll.set_max_content_height(max(300, int(self.view[1] - self.top - max(14, bottom) - 68)))
+        LS.set_anchor(self.win, LS.Edge.LEFT, True)
+        LS.set_margin(self.win, LS.Edge.LEFT, x)
+        LS.set_margin(self.win, LS.Edge.TOP, y)
+        LS.set_margin(self.win, LS.Edge.RIGHT, 0)
+        LS.set_margin(self.win, LS.Edge.BOTTOM, 0)
 
     def dress(self):
         """Characters that follow the pointer or the plain look, as chosen on the Look page."""
@@ -429,16 +599,35 @@ class Settings:
                               skin.rgb(self.colors['text']), b'SETTINGS'))
         return found
 
+    def _cards_target(self):
+        return self._cards_parent if self._cards_parent is not None else self.page_box
+
+    def _row_card(self):
+        """A plain card for rows added before any named section."""
+        sc = max(1.0, self.scale)
+        if self.card is None or self.body is not self.card:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(9 * sc), css_classes=['card'])
+            self._cards_target().append(card)
+            self.card = card
+            self.body = card
+        return self.card
+
     def section(self, text, *extra):
-        row = Gtk.Box(spacing=6, margin_top=6)
-        row.append(label(text.upper(), 'section'))
+        sc = max(1.0, self.scale)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(9 * sc), css_classes=['card'])
+        head = Gtk.Box(spacing=round(7 * sc), css_classes=['card-head'])
+        head.append(label(text.upper(), 'card-title', hexpand=True))
         for child in extra:
-            row.append(child)
-        self.body.append(row)
+            head.append(child)
+        card.append(head)
+        self._cards_target().append(card)
+        self.card = card
+        self.body = card
+        return card
 
     def button(self, name, text, action, glyph='', cls='', tip=None):
         if glyph and self.symbols:
-            child = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+            child = Gtk.Box(spacing=round(5 * max(1.0, self.scale)), halign=Gtk.Align.CENTER)
             child.append(label(glyph, 'glyph'))
             child.append(label(text))
         else:
@@ -449,7 +638,10 @@ class Settings:
         return b
 
     def even(self, widgets, columns, gap=6):
-        grid = Gtk.Grid(column_spacing=gap, row_spacing=6, column_homogeneous=True)
+        sc = max(1.0, self.scale)
+        grid = Gtk.Grid(column_spacing=max(2, round(gap * sc)), row_spacing=max(2, round(gap * sc)),
+                        column_homogeneous=True)
+        self._row_card()
         for i, w in enumerate(widgets):
             w.set_hexpand(True)
             grid.attach(w, i % columns, i // columns, 1, 1)
@@ -457,18 +649,20 @@ class Settings:
 
     def slider(self, name, caption, low, high, step, change, tip, side=None):
         """`change(value)` runs shortly after the last movement."""
-        row = Gtk.Box(spacing=6, tooltip_text=tip)
-        row.append(label(caption, width_chars=10))
+        sc = max(1.0, self.scale)
+        row = Gtk.Box(spacing=round(9 * sc), tooltip_text=tip)
+        row.append(label(caption, hexpand=True, xalign=0))
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
         scale.set_draw_value(False)
         scale.set_direction(Gtk.TextDirection.LTR)
-        scale.set_hexpand(True)
+        scale.set_size_request(round(150 * sc), -1)
         for c in list(scale.observe_controllers()):
             if isinstance(c, Gtk.EventControllerScroll):
                 scale.remove_controller(c)
         row.append(scale)
-        value = side or label('', 'value', xalign=1, width_chars=5)
+        value = side or label('', 'value', xalign=1, width_chars=7)
         row.append(value)
+        self._row_card()
         self.body.append(row)
         self.controls[name] = scale
 
@@ -486,8 +680,9 @@ class Settings:
         return row
 
     def switch(self, name, caption, action, tip):
-        box = Gtk.Box(spacing=8, tooltip_text=tip, height_request=30)
-        box.append(label(caption, hexpand=True))
+        sc = max(1.0, self.scale)
+        box = Gtk.Box(spacing=round(10 * sc), tooltip_text=tip, height_request=round(29 * sc))
+        box.append(label(caption, hexpand=True, xalign=0))
         s = Gtk.Switch(valign=Gtk.Align.CENTER)
         s.connect('notify::active', lambda w, _: self.syncing or self.do(lambda: action(w.get_active())))
         s.connect('notify::state', lambda *_: self.touch(.4))
@@ -497,7 +692,9 @@ class Settings:
         return box
 
     def switches(self, items):
-        grid = Gtk.Grid(column_spacing=22, row_spacing=2, column_homogeneous=True)
+        sc = max(1.0, self.scale)
+        grid = Gtk.Grid(column_spacing=round(20 * sc), row_spacing=round(1 * sc), column_homogeneous=True)
+        self._row_card()
         for i, w in enumerate(items):
             w.set_hexpand(True)
             grid.attach(w, i % 2, i // 2, 1, 1)
@@ -517,66 +714,112 @@ class Settings:
         self.tunes(group)
 
     def nav_button(self, key, text, glyph, icon_name):
-        row = Gtk.Box(spacing=9, halign=Gtk.Align.START)
+        sc = max(1.0, self.scale)
+        row = Gtk.Box(spacing=round(8 * sc))
         if self.symbols:
             row.append(label(glyph, 'glyph'))
         else:
             img = Gtk.Image.new_from_icon_name(icon_name)
-            img.set_pixel_size(max(16, round(18 * self.scale)))
+            img.set_pixel_size(max(15, round(16 * sc)))
             img.add_css_class('nav-icon')
             row.append(img)
-        row.append(label(text, hexpand=True))
-        b = Gtk.Button(child=row, css_classes=['nav'])
+        row.append(label(text, hexpand=True, ellipsize=Pango.EllipsizeMode.END, max_width_chars=16))
+        b = Gtk.Button(child=row, css_classes=['nav'], hexpand=True)
         b.connect('clicked', lambda *_: self.turn(key))
         self.controls['tab-' + key] = b
         return b
 
     def build_shell(self):
         self.pages_built = set()
-        # Left sidebar: brand line + title + EN/FR switch + vertical categories + quick actions
-        side_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_bottom=8)
-        self.brand = label('AWM   /   SETTINGS', 'brand')
-        side_box.append(self.brand)
-        side_head = Gtk.Box(spacing=6)
+        sc = max(1.0, self.scale)
+        u = lambda n: max(1, round(n * .87 * sc))  # noqa: E731
+        # Sidebar: brand row, title, search, groups of categories, quick actions at the foot
+        brand_row = Gtk.Box(spacing=u(6), margin_start=u(3), margin_end=u(3))
+        self.brand = label('AWM / SETTINGS', 'brand', hexpand=True)
+        brand_row.append(self.brand)
+        brand_row.append(self.button('language', lang.own(lang.SHORT[lang.now]),
+                                     lambda: self.speak('en' if lang.now == 'fr' else 'fr'),
+                                     cls='lang', tip='Language'))
+        self.sidebar.append(brand_row)
+        side_head = Gtk.Box(spacing=u(6), margin_start=u(3), margin_top=u(1))
         self.title = label('Settings', 'title', hexpand=True)
         side_head.append(self.title)
         if self.skin:
             self.name = chars.heading('SETTINGS', self.skin.lib, self.colors['text'])
             self.name.set_hexpand(True)
             side_head.append(self.name)
-        side_head.append(self.button('language', lang.own(lang.SHORT[lang.now]),
-                                     lambda: self.speak('en' if lang.now == 'fr' else 'fr'),
-                                     cls='quiet', tip='Language'))
-        side_box.append(side_head)
-        self.sidebar.append(side_box)
+        self.sidebar.append(side_head)
 
-        self.search_entry = Gtk.Entry(placeholder_text='Search…', css_classes=['search'], margin_bottom=6)
+        wrap = Gtk.Overlay(css_classes=['search-wrap'])
+        self.search_entry = Gtk.Entry(placeholder_text='Search settings…', css_classes=['search'], hexpand=True)
         self.search_entry.connect('changed', self.filter_pages)
-        self.sidebar.append(self.search_entry)
+        wrap.set_child(self.search_entry)
+        if self.symbols:
+            ic = label('search', 'glyph search-ic', halign=Gtk.Align.START, valign=Gtk.Align.CENTER, margin_start=u(9))
+        else:
+            ic = Gtk.Image.new_from_icon_name('edit-find-symbolic')
+            ic.set_pixel_size(u(14))
+            ic.set_halign(Gtk.Align.START)
+            ic.set_valign(Gtk.Align.CENTER)
+            ic.set_margin_start(u(9))
+            ic.add_css_class('search-ic')
+        ic.set_can_target(False)
+        wrap.add_overlay(ic)
+        kbd = label('Ctrl+K', 'search-kbd', halign=Gtk.Align.END, valign=Gtk.Align.CENTER, margin_end=u(7))
+        kbd.set_can_target(False)
+        wrap.add_overlay(kbd)
+        self.sidebar.append(wrap)
 
-        nav = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        for key, (text, glyph, icon_name) in PAGES.items():
-            nav.append(self.nav_button(key, text, glyph, icon_name))
-        self.sidebar.append(nav)
-        self.sidebar.append(label('QUICK ACTIONS', 'side-label', margin_top=8, margin_bottom=2, margin_start=2))
-        quick = Gtk.Grid(column_spacing=4, row_spacing=4, column_homogeneous=True)
+        nav_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                        vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                        propagate_natural_height=False)
+        nav_scroll.set_vexpand(True)
+        nav_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(8))
+        def alpha(key):
+            name = str(lang.t(PAGES[key][0]))
+            plain = ''.join(c for c in unicodedata.normalize('NFD', name)
+                            if unicodedata.category(c) != 'Mn')
+            return plain.casefold()
+        for group, keys in NAV_GROUPS:
+            grp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(1))
+            grp.append(label(group, 'nav-group-label', margin_start=u(6), margin_bottom=u(1)))
+            for key in sorted(keys, key=alpha):
+                text, glyph, icon_name = PAGES[key]
+                grp.append(self.nav_button(key, text, glyph, icon_name))
+            nav_holder.append(grp)
+        nav_scroll.set_child(nav_holder)
+        self.nav_scroll = nav_scroll
+        self.sidebar.append(nav_scroll)
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(3), css_classes=['side-footer'])
+        footer.append(label('QUICK ACTIONS', 'nav-group-label', margin_start=u(2)))
+        quick = Gtk.Grid(column_spacing=u(4), row_spacing=u(4), column_homogeneous=True)
         for i, btn in enumerate((
             self.button('home', 'Home', lambda: self.start(ASCIIWM, 'msg', 'action', 'home-toggle'), 'home',
-                        cls='quiet', tip='Back to the middle, and back again'),
-            self.button('fit', 'Fit', lambda: self.start(AWM, 'fit'), 'fit_screen', cls='quiet', tip='Fit the focused window'),
+                        cls='quick', tip='Back to the middle, and back again'),
+            self.button('fit', 'Fit', lambda: self.start(AWM, 'fit'), 'fit_screen', cls='quick',
+                        tip='Fit the focused window'),
             self.button('mission', 'Windows', lambda: self.start(AWMW, 'toggle', 'mission'), 'grid_view',
-                        cls='quiet', tip='Mission Control'),
-            self.button('keys', 'Keys', lambda: self.start(AWM, 'sheet'), 'keyboard', cls='quiet', tip='Keyboard shortcuts'),
+                        cls='quick', tip='Mission Control'),
+            self.button('keys', 'Keys', lambda: self.start(AWM, 'sheet'), 'keyboard', cls='quick',
+                        tip='Keyboard shortcuts'),
         )):
             btn.set_hexpand(True)
             quick.attach(btn, i % 2, i // 2, 1, 1)
-        self.sidebar.append(quick)
+        footer.append(quick)
+        self.sidebar.append(footer)
 
-        # Right pane: active category header + close button + scrollable options stack
-        rhead = Gtk.Box(spacing=8, css_classes=['content-head'])
-        self.page_title = label('', 'title', hexpand=True)
-        rhead.append(self.page_title)
-        rhead.append(self.button('close', '✕', self.quit, cls='quiet', tip='Close · Esc'))
+        # Right pane: active category header + close button + scrollable cards
+        rhead = Gtk.Box(spacing=u(8), css_classes=['content-head'])
+        head_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=u(1), hexpand=True)
+        self.page_title = label('', 'title')
+        self.page_sub = label('', 'dim')
+        head_text.append(self.page_title)
+        head_text.append(self.page_sub)
+        rhead.append(head_text)
+        rhead.append(self.button('cmd', '⌘K', lambda: self.search_entry.grab_focus(), cls='quiet sm',
+                                 tip='Search settings'))
+        rhead.append(self.button('close', '✕', self.quit, cls='quiet sm', tip='Close · Esc'))
         self.right_pane.append(rhead)
         self.right_pane.append(self.scroll)
 
@@ -586,9 +829,13 @@ class Settings:
     def build_page(self, key):
         if key in self.pages_built:
             return
-        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sc = max(1.0, self.scale)
+        self.page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(11 * sc), css_classes=['page'])
+        self._cards_parent = self.page_box
+        self.card = None
+        self.body = self.page_box
         getattr(self, 'page_' + key)()
-        self.pages.add_named(self.body, key)
+        self.pages.add_named(self.page_box, key)
         self.pages_built.add(key)
 
     def build(self):
@@ -617,6 +864,8 @@ class Settings:
         self.page = key
         self.pages.set_visible_child_name(key)
         self.page_title.set_text(PAGES[key][0])
+        self.page_sub.set_text('')
+        self.apply_width()
         for name in PAGES:
             self._lit('tab-' + name, name == key)
         self.scroll.get_vadjustment().set_value(0)
@@ -628,6 +877,10 @@ class Settings:
             self.power = None
         if key == 'wallpaper':
             self.start_thumbs('backgrounds', self.load_bg_thumbs)
+        elif key == 'themes':
+            self.theme_sel = dl.current_theme_name() or ''
+            self.select_theme(self.theme_sel)
+            self.page_sub.set_text(self.theme_summary())
         elif key == 'mouse':
             self.start_thumbs('pointers', self.load_pointer_thumbs)
         elif key == 'battery':
@@ -652,80 +905,121 @@ class Settings:
                 GLib.idle_add(self.ensure_gallery)
 
     def page_wallpaper(self):
-        self.scene = label('', 'dim')
+        self.scene = label('', 'badge')
         self.removing = False
         self.section('Background', self.scene, Gtk.Box(hexpand=True),
-                     self.button('bg-scan', 'Scan', self.scan_backgrounds, cls='quiet',
+                     self.button('bg-scan', 'Scan', self.scan_backgrounds, cls='sm',
                                  tip='Rescan backgrounds folder and refresh thumbnail cache'),
-                     self.button('bg-import', 'Import', self.import_background, cls='quiet',
+                     self.button('bg-import', 'Import', self.import_background, cls='sm',
                                  tip='Import an image (.jpg/.png/.webp) or shader (.glsl)'),
-                     self.button('bg-remove', 'Remove', self.toggle_background_removal, cls='quiet',
-                                 tip='Remove backgrounds from the list'))
+                     self.button('bg-remove', 'Remove', self.toggle_background_removal, cls='danger sm',
+                                 tip='Remove backgrounds from the list'),
+                     self.button('bg-restore', 'Restore removed', self.restore_removed_backgrounds, cls='quiet sm',
+                                 tip='Bring back backgrounds removed from the list'))
         self.body.append(self.switch('bg-enabled', 'Show background', self.set_background_enabled,
                                      'Keep a background behind windows. Off stops the animated background and saves energy'))
-        self.bg_scroll = Gtk.ScrolledWindow(vexpand=False, hexpand=True,
-                                            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-                                            vscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6,
-                                margin_bottom=round(14 * max(1.0, self.scale)))
-        self.bg_scroll.set_child(self.bg_grid)
-        self.body.append(self.bg_scroll)
-        self.bg_tools = Gtk.Box(spacing=6)
-        self.bg_hint = label('', 'dim', wrap=True, hexpand=True)
-        self.bg_restore = self.button('bg-restore', 'Restore removed', self.restore_removed_backgrounds,
-                                      cls='quiet', tip='Bring back backgrounds removed from the list')
-        self.bg_tools.append(self.bg_hint)
-        self.bg_tools.append(self.bg_restore)
-        self.body.append(self.bg_tools)
-        self.pictures = {}
-        self.populate_backgrounds()
         self.slider('bg-ascii-size', 'ASCII size', 7, 24, 1,
                     self.set_bg_ascii_size,
                     'Size of characters in the animated background')
         self.web_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.body.append(self.web_box)
         self.web_preset = None
+        self.section('Wallpapers')
+        self.bg_scroll = Gtk.ScrolledWindow(vexpand=False, hexpand=True,
+                                            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                            vscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6,
+                                margin_bottom=round(10 * max(1.0, self.scale)))
+        self.bg_scroll.set_child(self.bg_grid)
+        self.body.append(self.bg_scroll)
+        self.bg_tools = Gtk.Box(spacing=6)
+        self.bg_hint = label('', 'dim', wrap=True, hexpand=True)
+        self.bg_restore = self.controls['bg-restore']
+        self.bg_tools.append(self.bg_hint)
+        self.body.append(self.bg_tools)
+        self.pictures = {}
+        self.populate_backgrounds()
 
-    def page_look(self):
-        self.section('Color scheme')
-        self.even([self.button('scheme-dark', 'Dark', lambda: self.set_scheme('dark'),
-                               tip='Dark theme for GTK, Qt/Dolphin and apps'),
-                   self.button('scheme-light', 'Light', lambda: self.set_scheme('light'),
-                               tip='Light theme for GTK, Qt/Dolphin and apps')], 2)
-        self.section('Theme')
-        self.theme_names = dl.theme_names()
-        short_names = {'lickintosh-dark': 'Lick. Dark'}
+    def apply_width(self):
+        """Every page has the same width, so the page never jumps when the category changes."""
+        self.scroll.set_min_content_width(round(WIDTH * max(1.0, self.scale)))
+        self.scroll.set_max_content_width(round(WIDTH * max(1.0, self.scale)))
 
-        def theme_grid(entries):
-            grid = Gtk.Grid(column_spacing=4, row_spacing=4, column_homogeneous=True, hexpand=True)
-            for i, (control, key, text, tip) in enumerate(entries):
-                b = self.button(control, short_names.get(key, text), lambda n=key: self.set_theme(n),
-                                cls='compact', tip=tip)
-                b.set_hexpand(True)
-                grid.attach(b, i % 4, i // 4, 1, 1)
-            self.body.append(grid)
-
-        theme_grid([('theme-default', '', 'Wallpaper', 'Follow the wallpaper colours (default)'),
-                    ('theme-custom', 'custom', 'Custom', 'Choose your own accent, panels and text colours')])
-        by_mode = {'light': [], 'dark': []}
+    def page_themes(self):
+        self.theme_entries = [('', 'Wallpaper', 'Follow the wallpaper colours', 'wallpaper', None),
+                              ('custom', 'Custom', 'Your own accent and colours', 'palette', None)]
         for name, theme in dl.themes().items():
             if not isinstance(theme, dict):
                 continue
-            entry = ('theme-' + name, name, theme.get('name', name),
-                     theme.get('about', 'Bar, widgets and window colours'))
-            by_mode[dl.theme_mode(theme)].append(entry)
-        for mode, title in (('light', 'Light themes'), ('dark', 'Dark themes')):
-            if not by_mode[mode]:
-                continue
-            self.section(title)
-            by_mode[mode].sort(key=lambda entry: str(entry[2]).lower())
-            theme_grid(by_mode[mode])
-        self.section('Custom colours')
-        colors_grid = Gtk.Grid(column_spacing=8, row_spacing=6, column_homogeneous=True)
+            self.theme_entries.append((name, theme.get('name', name),
+                                       theme.get('tagline') or theme.get('about', 'Bar, widgets and window colours'),
+                                       theme.get('icon', ''), theme))
+        self.theme_entries.sort(key=lambda e: (e[0] not in ('', 'custom'), str(e[1]).lower()))
+        sc = max(1.0, self.scale)
+        self.section('Themes', Gtk.Box(hexpand=True), label('← ↑ ↓ → choose · Enter use', 'tiny'))
+        grid = Gtk.Grid(column_spacing=round(6 * sc), row_spacing=round(6 * sc), column_homogeneous=True, hexpand=True)
+        self.theme_cards = {}
+        for i, (key, title, tagline, icon, theme) in enumerate(self.theme_entries):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(2 * sc))
+            head = Gtk.Box(spacing=round(5 * sc))
+            if self.symbols and icon:
+                head.append(label(icon, 'glyph'))
+            head.append(label(title, 'tname', ellipsize=Pango.EllipsizeMode.END, hexpand=True))
+            card.append(head)
+            tag = label(tagline, 'ttag', ellipsize=Pango.EllipsizeMode.END)
+            card.append(tag)
+            card.append(self.theme_dots(key, theme))
+            tip = theme.get('about', '') if theme else tagline
+            b = Gtk.Button(child=card, css_classes=['tcard'], tooltip_text=tip or None)
+            b.connect('clicked', lambda *_, k=key: self.select_theme(k))
+            b._theme_tag = tag
+            b._theme_tagline = tagline
+            grid.attach(b, i % THEME_COLS, i // THEME_COLS, 1, 1)
+            self.controls['theme-' + (key or 'default')] = b
+            self.theme_cards[key] = b
+        self.body.append(grid)
+        row = Gtk.Box(spacing=round(10 * sc), margin_top=round(1 * sc))
+        canvas_box = Gtk.Box(css_classes=['canvas-box'], hexpand=True)
+        mock = Gtk.DrawingArea(css_classes=['tpreview'])
+        mock.set_content_width(round(380 * sc))
+        mock.set_content_height(round(266 * sc))
+        mock.set_hexpand(False)
+        mock.set_halign(Gtk.Align.CENTER)
+        mock.set_overflow(Gtk.Overflow.HIDDEN)
+        mock.set_draw_func(self.draw_theme_mock)
+        canvas_box.append(mock)
+        self.theme_mock = mock
+        row.append(canvas_box)
+        details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(7 * sc), hexpand=True, css_classes=['tdetails'])
+        head = Gtk.Box(spacing=round(7 * sc))
+        self.theme_name = label('', 'theading', hexpand=True)
+        self.theme_badge = label('', 'pill')
+        head.append(self.theme_name)
+        head.append(self.theme_badge)
+        details.append(head)
+        self.theme_sub = label('', 'tsub', wrap=True)
+        details.append(self.theme_sub)
+        self.theme_desc = label('', 'tdesc', wrap=True, max_width_chars=46)
+        details.append(self.theme_desc)
+        self.theme_btn = Gtk.Button(child=label('', xalign=.5), css_classes=['primary'], margin_top=2)
+        self.theme_btn.connect('clicked', lambda *_: self.use_selected_theme())
+        details.append(self.theme_btn)
+        swatches = Gtk.Box(spacing=round(5 * sc))
+        self.theme_swatches = [Gtk.Box(css_classes=['tswatch', f'tswatch-{i}']) for i in range(6)]
+        for sw in self.theme_swatches:
+            swatches.append(sw)
+        details.append(swatches)
+        self.theme_changes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(2 * sc), margin_top=round(2 * sc))
+        details.append(self.theme_changes)
+        row.append(details)
+        self.body.append(row)
+        self.wcag_badges = Gtk.Box(spacing=round(5 * sc))
+        self.section('Custom colours', self.wcag_badges)
+        colors_grid = Gtk.Grid(column_spacing=round(7 * sc), row_spacing=round(7 * sc), column_homogeneous=True)
         names = (('accent', 'Accent'), ('bg', 'Panel'), ('raised', 'Raised'), ('text', 'Text'),
                  ('dim', 'Dim text'), ('line', 'Lines'))
         for i, (key, text) in enumerate(names):
-            cell = Gtk.Box(spacing=6, hexpand=True)
+            cell = Gtk.Box(spacing=round(5 * sc), hexpand=True, css_classes=['row-card'])
             cell.append(label(text, 'dim', hexpand=True))
             btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(title=text + ' colour'))
             btn.set_rgba(self._rgba(self.custom_colors.get(key, dl.CUSTOM_DEFAULT[key])))
@@ -735,6 +1029,277 @@ class Settings:
             self.controls['custom-' + key] = btn
             colors_grid.attach(cell, i % 2, i // 2, 1, 1)
         self.body.append(colors_grid)
+        self.update_wcag_badges()
+        self.select_theme(self.theme_sel)
+
+    def theme_dots(self, key, theme):
+        """Three colour dots on a theme card: accent, panel and raised."""
+        if key == '':
+            accent, bar = self.accent, self.colors
+        elif key == 'custom':
+            accent, bar = self.custom_colors.get('accent'), self.custom_colors
+        else:
+            theme = theme or {}
+            bar = theme.get('bar') or {}
+            accent = theme.get('accent') or self.accent
+
+        def rgb(value):
+            try:
+                v = str(value).lstrip('#')
+                if len(v) == 3:
+                    v = ''.join(c * 2 for c in v)
+                return tuple(int(v[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            except (ValueError, IndexError):
+                return (.2, .2, .2)
+        cols = [rgb(accent), rgb(bar.get('bg') or '#0d1118'), rgb(bar.get('raised') or '#1c212b')]
+        sc = max(1.0, self.scale)
+        area = Gtk.DrawingArea()
+        area.set_content_width(round(40 * sc))
+        area.set_content_height(round(13 * sc))
+        area.set_halign(Gtk.Align.START)
+
+        def draw(_a, cr, w, h):
+            r = min(h * .34, w / 9)
+            step = r * 2.9
+            for i, c in enumerate(cols):
+                cr.set_source_rgba(*c, 1)
+                cr.arc(r + i * step, h / 2, r, 0, 6.2832)
+                cr.fill_preserve()
+                cr.set_source_rgba(1, 1, 1, .25)
+                cr.set_line_width(1)
+                cr.stroke()
+        area.set_draw_func(draw)
+        return area
+
+    @staticmethod
+    def _contrast(a, b):
+        def lum(value):
+            try:
+                v = str(value).lstrip('#')
+                if len(v) == 3:
+                    v = ''.join(c * 2 for c in v)
+                rgb = [int(v[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            except (ValueError, IndexError):
+                return 0.0
+            lin = [c / 12.92 if c <= .03928 else ((c + .055) / 1.055) ** 2.4 for c in rgb]
+            return .2126 * lin[0] + .7152 * lin[1] + .0722 * lin[2]
+        la, lb = lum(a), lum(b)
+        hi, lo = max(la, lb), min(la, lb)
+        return (hi + .05) / (lo + .05)
+
+    def update_wcag_badges(self):
+        box = getattr(self, 'wcag_badges', None)
+        if box is None:
+            return
+        while child := box.get_first_child():
+            box.remove(child)
+        c = self.custom_colors
+        for name, fg, bg in (('Text/Panel', c.get('text', '#ffffff'), c.get('bg', '#000000')),
+                             ('Accent/Panel', c.get('accent', '#f7c948'), c.get('bg', '#000000'))):
+            ratio = self._contrast(fg, bg)
+            grade = 'AAA' if ratio >= 7 else 'AA' if ratio >= 4.5 else 'Low'
+            box.append(label(f'{name}: {ratio:.1f}:1 ({grade})', 'pill ok' if ratio >= 4.5 else 'pill bad'))
+
+    def select_theme(self, key):
+        keys = [e[0] for e in self.theme_entries]
+        self.theme_sel = key if key in keys else ''
+        for k, b in self.theme_cards.items():
+            (b.add_css_class if k == self.theme_sel else b.remove_css_class)('sel')
+        self._theme_state = None
+        self.refresh_theme_details()
+        self.touch(.3)
+
+    def use_selected_theme(self):
+        self.set_theme(self.theme_sel)
+        self._theme_state = None
+
+    def theme_summary(self):
+        current = dl.current_theme_name() or ''
+        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Wallpaper')
+        return f'{cur_name} is on'
+
+    def refresh_theme_details(self):
+        if not self.theme_cards:
+            return
+        current = dl.current_theme_name() or ''
+        key = self.theme_sel
+        entry = next((e for e in self.theme_entries if e[0] == key), self.theme_entries[0])
+        _k, title, tagline, _icon, theme = entry
+        state = (current, key, tuple(sorted(self.custom_colors.items())), self.accent,
+                 tuple(sorted(self.colors.items())), self.theme_style)
+        if state == self._theme_state:
+            return
+        self._theme_state = state
+        for k, b in self.theme_cards.items():
+            tag = 'In use' if k == current else b._theme_tagline
+            if b._theme_tag.get_text() != tag:
+                b._theme_tag.set_text(tag)
+        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Wallpaper')
+        if getattr(self, 'page', '') == 'themes':
+            self.page_sub.set_text(f'{cur_name} is on')
+        motif = ''
+        if theme is not None:
+            bar = dict(theme.get('bar', {}))
+            win_cfg = dict(theme.get('windows', {}))
+            accent = theme.get('accent', self.accent)
+            sub = ' · '.join(x for x in (theme.get('tagline', ''), (theme.get('mode', '') or '').capitalize()) if x)
+            desc = theme.get('description') or theme.get('about', '')
+            style = theme.get('style', 'dotmatrix')
+            motif = theme.get('motif', '') if isinstance(theme.get('motif'), str) else ''
+            badge = (motif or style).upper()
+            tb = win_cfg.get('title_bar_style', 'plain')
+            tbm = theme.get('title_bar_motif', '')
+            changes = [f"{style.capitalize()} look" + (f" with the {motif} motif" if motif else '')]
+            changes.append(f"Windows: {win_cfg.get('corner_radius', 0)} px corners, " +
+                           (f'{tbm} title bar' if tbm else f'{tb} title bar') +
+                           (', shadow' if win_cfg.get('shadow') else ', no shadow'))
+            changes.append(f"Accent {str(accent).upper()} on panels {str(bar.get('bg', '')).upper()}")
+            fonts = theme.get('fonts') if isinstance(theme.get('fonts'), dict) else {}
+            if fonts:
+                changes.append('Fonts: ' + ', '.join(str(v) for v in fonts.values() if v))
+            if theme.get('icon_pack'):
+                changes.append('Icons: ' + str(theme.get('icon_pack')))
+        else:
+            if key == 'custom':
+                bar = {k: self.custom_colors.get(k, dl.CUSTOM_DEFAULT[k]) for k in ('bg', 'raised', 'text', 'dim', 'line')}
+                accent = self.custom_colors.get('accent', dl.CUSTOM_DEFAULT['accent'])
+                sub = 'Your own accent and colours'
+                desc = 'Choose the accent, panel, raised, text, dim and line colours below. Changes apply at once to the bar, cards and icons.'
+                badge = 'CUSTOM'
+                changes = ['Your colour choices apply to the bar, cards, icons and menus',
+                           'Windows keep their own colours from config.toml']
+            else:
+                bar = {k: self.colors.get(k, design.SURFACE) for k in ('bg', 'raised', 'text', 'dim', 'line')}
+                accent = self.accent
+                sub = 'Follow the wallpaper colours'
+                desc = 'No fixed theme: the bar, cards and icons take their colours from the current background picture.'
+                badge = 'AUTO'
+                changes = ['Follows the background palette', 'Windows keep the compositor default look',
+                           'Pick a theme above to change every surface at once']
+            win_cfg = {'bg_color': bar['bg'], 'fg_color': bar['text'], 'corner_radius': 8,
+                       'title_bar_style': 'plain', 'border_width': 1, 'border_color': bar['line'],
+                       'border_color_focused': accent, 'shadow': True}
+            style = self.theme_style
+        self.theme_name.set_text(title)
+        self.theme_badge.set_text(badge)
+        self.theme_sub.set_text(sub)
+        self.theme_desc.set_text(desc)
+        on = key == current
+        self.theme_btn.get_child().set_text(('✓ ' + title + ' is on') if on else ('Use ' + title))
+        if on:
+            self.theme_btn.remove_css_class('primary')
+            self.theme_btn.add_css_class('lit')
+        else:
+            self.theme_btn.remove_css_class('lit')
+            self.theme_btn.add_css_class('primary')
+        colours = (accent, bar.get('bg', '#000000'), bar.get('raised', '#111111'), bar.get('text', '#ffffff'),
+                   bar.get('dim', '#888888'), bar.get('line', '#333333'))
+        self.swatch_style.load_from_string('\n'.join(f'.tswatch-{i} {{ background: {c}; }}' for i, c in enumerate(colours)))
+        while child := self.theme_changes.get_first_child():
+            self.theme_changes.remove(child)
+        for line in changes:
+            self.theme_changes.append(label('◆  ' + line, 'tchange', wrap=True))
+        self.theme_mock_state = {'accent': accent, 'bar': bar, 'win': win_cfg, 'style': style, 'motif': motif}
+        self.theme_mock.queue_draw()
+
+    def draw_theme_mock(self, _area, cr, w, h):
+        """Miniature of the desktop in the selected theme: wallpaper glow, bar, dock, card and two windows."""
+        st = self.theme_mock_state
+        if not st:
+            return
+
+        def rgb(value, fallback=(40, 40, 40)):
+            try:
+                v = str(value).lstrip('#')
+                if len(v) == 3:
+                    v = ''.join(c * 2 for c in v)
+                return tuple(int(v[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            except (ValueError, IndexError):
+                return tuple(c / 255 for c in fallback)
+
+        def rr(x, y, bw, bh, r, fill=None, stroke=None, lw=1.0, alpha=1.0, keep=False):
+            r = max(0.0, min(r, bw / 2, bh / 2))
+            cr.new_sub_path()
+            cr.arc(x + bw - r, y + r, r, -1.5708, 0)
+            cr.arc(x + bw - r, y + bh - r, r, 0, 1.5708)
+            cr.arc(x + r, y + bh - r, r, 1.5708, 3.1416)
+            cr.arc(x + r, y + r, r, 3.1416, 4.7124)
+            cr.close_path()
+            if fill is not None:
+                cr.set_source_rgba(*fill, alpha)
+                cr.fill_preserve()
+            if stroke is not None:
+                cr.set_source_rgba(*stroke, alpha)
+                cr.set_line_width(lw)
+                cr.stroke()
+            elif not keep:
+                cr.new_path()
+
+        bar, win, accent = st['bar'], st['win'], rgb(st['accent'], (255, 112, 100))
+        bg, raised = rgb(bar.get('bg'), (24, 24, 28)), rgb(bar.get('raised'), (40, 40, 46))
+        text, dim, line = rgb(bar.get('text'), (235, 235, 235)), rgb(bar.get('dim'), (150, 150, 150)), rgb(bar.get('line'), (70, 70, 80))
+        wbg, wfg = rgb(win.get('bg_color'), (28, 30, 40)), rgb(win.get('fg_color'), (230, 232, 240))
+        wbor, wfoc = rgb(win.get('border_color'), line), rgb(win.get('border_color_focused'), accent)
+        cr.save()
+        rr(0, 0, w, h, 14, fill=wbg, keep=True)
+        cr.clip()
+        cr.set_source_rgba(*accent, .22)
+        cr.arc(w * .22, h * .78, w * .34, 0, 6.2832)
+        cr.fill()
+        cr.set_source_rgba(*raised, .35)
+        cr.arc(w * .86, h * .2, w * .28, 0, 6.2832)
+        cr.fill()
+        dw, dh = w * .3, max(10, h * .075)
+        dx, dy = (w - dw) / 2, h - dh - h * .055
+        rr(dx, dy, dw, dh, min(dh / 2, 6), fill=bg, stroke=line, alpha=.96)
+        for i in range(5):
+            sz = dh * .42
+            rr(dx + dw * .09 + i * dw * .17, dy + (dh - sz) / 2, sz, sz, 2, fill=accent if i == 0 else text,
+               alpha=.9 if i == 0 else .55)
+        m, bh = w * .045, max(9, h * .085)
+        rr(m, m, w - 2 * m, bh, min(bh / 2, 7), fill=bg, stroke=line, alpha=.97)
+        rr(m + bh * .55, m + bh * .22, bh * 1.3, bh * .56, min(bh * .28, 4), fill=accent)
+        x = m + bh * 2.6
+        for bw in (w * .085, w * .07, w * .06):
+            rr(x, m + bh * .22, bw, bh * .56, min(bh * .28, 4), fill=raised, stroke=line, alpha=.95)
+            rr(x + bw * .14, m + bh * .42, bw * .62, max(2, bh * .16), 1, fill=text, alpha=.7)
+            x += bw + bh * .35
+        rr(w - m - bh * 2.4, m + bh * .26, bh * 1.7, bh * .48, min(bh * .24, 4), fill=raised, stroke=line)
+        rr(w - m - bh * 1.6, m + bh * .42, bh * .9, max(2, bh * .16), 1, fill=accent, alpha=.85)
+        cw, ch = w * .2, h * .17
+        cx, cy = w * .055, h * .68
+        rr(cx, cy, cw, ch, min(win.get('corner_radius', 8) * .45, 8), fill=raised, stroke=line, alpha=.94)
+        rr(cx + cw * .1, cy + ch * .18, cw * .45, max(2, ch * .1), 1, fill=accent)
+        for i in range(3):
+            rr(cx + cw * .1, cy + ch * (.36 + i * .16), cw * (.78 - i * .16), max(2, ch * .08), 1, fill=dim, alpha=.7)
+
+        def window(x, y, ww, wh, focused):
+            radius = min(max(win.get('corner_radius', 8), 0) * .55, ww * .08, wh * .12)
+            if win.get('shadow', True):
+                rr(x + 4, y + 5, ww, wh, radius, fill=(0, 0, 0), alpha=.35)
+            rr(x, y, ww, wh, radius, fill=wbg, stroke=wfoc if focused else wbor, lw=2.0 if focused else 1.0)
+            th = max(9, wh * .15)
+            if win.get('title_bar_style') == 'ascii':
+                for i in range(int(ww * .5) // 8):
+                    rr(x + ww * .08 + i * 8, y + th * .3, 4, th * .4, 0, fill=wfoc if focused else wfg, alpha=.75)
+            elif focused and st['motif'] == 'caribbean':
+                rr(x + ww * .2, y + th * .16, ww * .6, th * .68, 2, fill=(232 / 255, 216 / 255, 180 / 255))
+                rr(x + ww * .3, y + th * .42, ww * .4, max(2, th * .16), 1, fill=(42 / 255, 29 / 255, 20 / 255))
+            else:
+                rr(x + ww * .3, y + th * .42, ww * .4, max(2, th * .16), 1, fill=wfoc if focused else wfg, alpha=.8)
+            for i in range(3 if focused else 2):
+                rr(x + ww * .1, y + th + wh * (.12 + i * .16), ww * (.8 - i * .2), max(2, wh * .05), 1, fill=wfg, alpha=.32)
+
+        window(w * .17, h * .25, w * .4, h * .42, False)
+        window(w * .44, h * .37, w * .42, h * .4, True)
+        cr.restore()
+
+    def page_look(self):
+        self.section('Color scheme')
+        self.even([self.button('scheme-dark', 'Dark', lambda: self.set_scheme('dark'),
+                               tip='Dark theme for GTK, Qt/Dolphin and apps'),
+                   self.button('scheme-light', 'Light', lambda: self.set_scheme('light'),
+                               tip='Light theme for GTK, Qt/Dolphin and apps')], 2)
         self.section('Dot-matrix')
         self.slider('dot-brightness', 'Text and icon brightness', 40, 140, 5, self.set_dot_brightness,
                     'Brightness of dot-matrix writing and LED icons')
@@ -1526,20 +2091,20 @@ class Settings:
         mute.get_child().set_width_chars(5)
         mute.get_child().set_xalign(1)
         self.section('Sound and screen')
-        self.sound_head = self.body.get_last_child()
+        self.sound_card = self.card
         self.volume_row = self.slider('volume', 'Volume', 0, 100, 1, lambda v: dd.level('volume', v),
                                       'Speaker volume', side=mute)
         self.light_row = self.slider('brightness', 'Brightness', 5, 100, 1, lambda v: dd.level('brightness', v),
                                      'Screen brightness')
         self.section('Power')
-        self.power_head = self.body.get_last_child()
+        self.power_card = self.card
         tips = {'power-saver': 'Longest battery life', 'balanced': 'The everyday setting',
                 'performance': 'Full speed, more heat and noise'}
         self.even([self.button('power-' + key, text, lambda k=key: self.set_power(k), tip=tips[key])
                    for key, text in POWER.items()], 3)
         self.power_row = self.body.get_last_child()
-        for row in (self.sound_head, self.volume_row, self.light_row, self.power_head, self.power_row):
-            row.set_visible(False)
+        for widget in (self.sound_card, self.volume_row, self.light_row, self.power_card, self.power_row):
+            widget.set_visible(False)
         self.section('Connections')
         self.even([self.button('net-wifi', 'Wi-Fi', lambda: self.start(AWMW, 'toggle', 'wifi'), 'wifi', tip='Networks nearby'),
                    self.button('net-bluetooth', 'Bluetooth', lambda: self.start(AWMW, 'toggle', 'bluetooth'), 'bluetooth',
@@ -1671,6 +2236,12 @@ class Settings:
             row.set_visible(True)
             val.set_text(values[key])
 
+    def _gallery_width(self):
+        sc = max(1.0, self.scale)
+        u = lambda n: round(n * .87 * sc)  # noqa: E731
+        # Page side padding, card padding, card border and gallery border
+        return max(320, round(WIDTH * sc) - 2 * u(22) - 2 * u(15) - 6)
+
     def page_widgets(self):
         part = lambda n: lambda on: run(AWM, 'widgets', 'on' if on else 'off', n)  # noqa: E731
         self.section('Widgets', label('add, size, settings and copies', 'dim'))
@@ -1678,11 +2249,14 @@ class Settings:
         self.gallery_box = Gtk.Box(css_classes=['gallery'])
         self.gallery_placeholder = label('Loading widgets…', 'dim')
         self.gallery_box.append(self.gallery_placeholder)
-        self.body.append(self.gallery_box)
-        page = self.body
-        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.START)
-        self.body.set_size_request(round(WIDTH * max(1.0, self.scale)), -1)
-        page.append(self.body)
+        self.gallery_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                 vscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                 propagate_natural_height=True,
+                                                 propagate_natural_width=False,
+                                                 min_content_width=self._gallery_width())
+        self.gallery_scroll.set_child(self.gallery_box)
+        self.gallery_scroll.set_overflow(Gtk.Overflow.HIDDEN)
+        self.body.append(self.gallery_scroll)
         self.section('On screen')
         self.switches([self.switch('dock', 'Dock', part('dock'), 'Show the app dock'),
                        self.switch('hud', 'Small clock', part('hud'), 'Show the pinned clock')])
@@ -1736,7 +2310,6 @@ class Settings:
             self.button('wplace-previous', 'Previous position', lambda: self.set_widget_placement('previous'),
                         tip='Open each widget where you left it last time'),
         ], 3)
-        self.body = page
 
     def ensure_gallery(self):
         """Build the widget gallery the first time its page is opened."""
@@ -1749,8 +2322,18 @@ class Settings:
         if placeholder is not None:
             self.gallery_box.remove(placeholder)
             self.gallery_placeholder = None
-        self.gallery_view = GalleryPanel(overlay=False)
-        self.gallery_box.append(self.gallery_view.panel)
+        view = GalleryPanel(overlay=False)
+        # Fit the gallery in the page card instead of its own 960 px panel width.
+        avail = self._gallery_width()
+        side = view.panel.get_first_child()
+        if side is not None:
+            sc = max(1.0, self.scale)
+            side_w = min(round(270 * sc), max(182, int(avail * .36)))
+            side.set_size_request(max(140, side_w - 12), -1)
+        view.panel_w = avail
+        view.panel.set_size_request(avail, -1)
+        self.gallery_view = view
+        self.gallery_box.append(view.panel)
 
     def toggle_dock_apps(self):
         self.dock_add_expanded = not self.dock_add_expanded
@@ -2356,11 +2939,17 @@ class Settings:
         self.even([self.button('bar-parts', 'Status bar', lambda: choose('parts'), cls='tab quiet'),
                    self.button('bar-favorites', 'Favorites', lambda: choose('favorites'), cls='tab quiet'),
                    self.button('bar-music', 'Music', lambda: choose('music'), cls='tab quiet')], 3)
+        parent = self._cards_parent
         for name, build in (('parts', self.bar_parts), ('favorites', self.bar_favs), ('music', self.music)):
-            self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5 if name != 'music' else 7)
+            pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(10 * max(1.0, self.scale)))
+            self.body = pane
+            self._cards_parent = pane
+            self.card = None
             build()
-            views.add_named(self.body, name)
+            views.add_named(pane, name)
+        self._cards_parent = parent
         self.body = outer
+        self.card = None
         outer.append(views)
         choose('parts')
 
@@ -2835,7 +3424,7 @@ class Settings:
             GLib.source_remove(self.waiting[key][0])
             self.waiting.pop(key, None)
         self.web_preset = name
-        for key in [k for k in self.controls if k.startswith('web-')]:
+        for key in [k for k in self.controls if k.startswith(('web-', 'starters-'))]:
             del self.controls[key]
         while child := self.web_box.get_first_child():
             self.web_box.remove(child)
@@ -2848,9 +3437,14 @@ class Settings:
             head = Gtk.Box(spacing=6, margin_top=5)
             head.append(label(preset['name'] + ' options', 'section'))
             head.append(Gtk.Box(hexpand=True))
-            head.append(self.button('web-reset', 'Reset', lambda n=name: self.web_reset(n), cls='quiet',
-                                    tip='Back to the shipped WebGL options'))
+            native = name == 'starters'
+            head.append(self.button('web-reset', 'Reset',
+                                    lambda n=name: self.starters_reset() if n == 'starters' else self.web_reset(n),
+                                    cls='quiet', tip='Back to the shipped options'))
             self.web_box.append(head)
+            if native:
+                self.starters_options()
+                return
             if not dl.web_bg_host_ready():
                 self.web_box.append(label('WebGL host not built yet: run setup.sh or install.sh to animate this background.', 'dim'))
             paused_box = self.switch('web-paused', 'Freeze animation', lambda on, n=name: self.web_pause(n, on),
@@ -2930,6 +3524,130 @@ class Settings:
         self.web_preset = None
         self.show_web_options(name, force=True)
 
+    def starters_options(self):
+        """Backdrop thumbnails and Pokemon pickers of the native scene."""
+        prefs = dl.starters_prefs()
+        bg, pk = prefs['backdrop'], prefs['pokemon']
+        names = dl.starters_pokemon_names()
+        cols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+        self.web_box.append(cols)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+        left.append(label('BACKDROP', 'section'))
+        choices = Gtk.Grid(column_spacing=4, row_spacing=4, column_homogeneous=True)
+        left.append(choices)
+        thumb_w, thumb_h = round(64 * self.scale), round(38 * self.scale)
+        self.starter_bg_pics = {}
+        for i, (key, text) in enumerate(dl.STARTERS_BACKDROPS):
+            pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True, alternative_text=text)
+            pic.set_size_request(thumb_w, thumb_h)
+            pic.set_overflow(Gtk.Overflow.HIDDEN)
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tile.append(pic)
+            tile.append(label(text, 'thumb-name', xalign=.5, ellipsize=Pango.EllipsizeMode.END,
+                              max_width_chars=9))
+            b = Gtk.Button(child=tile, css_classes=['thumb'], tooltip_text=text)
+            b.connect('clicked', lambda *_, k=key: self.starters_set(backdrop=k))
+            if key == bg:
+                b.add_css_class('lit')
+            choices.attach(b, i % 3, i // 3, 1, 1)
+            self.controls[f'starters-bg-{key}'] = b
+            self.starter_bg_pics[key] = pic
+        cols.append(left)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+        right.append(label('POKEMONS', 'section'))
+        options = [(0, 'Aucun')] + [(d, f'{d:03d} {names.get(d, d)}') for d in range(1, 252)]
+        self.starter_slot_pics = {}
+        self.starter_slot_gen = [0, 0, 0]
+        slot_px = round(44 * self.scale)
+        for slot in range(3):
+            row = Gtk.Box(spacing=6, tooltip_text=f'Pokemon in slot {slot + 1}')
+            pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
+                              width_request=slot_px, height_request=slot_px,
+                              css_classes=['starter-thumb'])
+            pic.set_overflow(Gtk.Overflow.HIDDEN)
+            row.append(pic)
+            combo = Gtk.DropDown.new_from_strings([text for _, text in options])
+            idx = next((i for i, (v, _) in enumerate(options) if v == pk[slot]), 0)
+            combo.set_selected(idx)
+            combo.set_hexpand(True)
+            combo.connect('notify::selected',
+                          lambda dd, _p, s=slot, o=options: self.starters_pick(s, o[dd.get_selected()][0]))
+            row.append(combo)
+            right.append(row)
+            self.controls[f'starters-slot-{slot}'] = combo
+            self.starter_slot_pics[slot] = pic
+            if pk[slot]:
+                self._starter_sprite_async(slot, pk[slot])
+        cols.append(right)
+        self._load_starter_backdrops()
+        rs = self.switch('starters-realsize', 'Taille réelle',
+                         lambda on: self.starters_set(realsize=bool(on)),
+                         'Afficher chaque Pokemon a sa taille reelle du Pokedex')
+        dl.show_switch(self.controls['starters-realsize'], bool(prefs['realsize']))
+        self.web_box.append(rs)
+        self.web_slider('starters-attack', 'Fréquence des attaques', 25, 200, 5,
+                        float(prefs['attack']), lambda v: f'{int(round(v))} %',
+                        lambda v: self.starters_set(attack=int(round(v))),
+                        'Vitesse a laquelle les Pokemon lancent leurs attaques (100 % = rythme de reference)')
+
+    def _load_starter_backdrops(self):
+        items = list(getattr(self, 'starter_bg_pics', {}).items())
+
+        def work():
+            for key, pic in items:
+                tex = _starter_texture(bg_key=key)
+                if tex is not None:
+                    GLib.idle_add(lambda p=pic, t=tex: p.set_paintable(t) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _starter_sprite_async(self, slot, dex):
+        pics = getattr(self, 'starter_slot_pics', {})
+        pic = pics.get(slot)
+        gen_list = getattr(self, 'starter_slot_gen', None)
+        if pic is None or gen_list is None:
+            return
+        gen_list[slot] += 1
+        gen = gen_list[slot]
+        if not dex:
+            pic.set_paintable(None)
+            return
+
+        def done(tex):
+            if gen_list[slot] == gen:
+                pic.set_paintable(tex)
+            return False
+
+        def work():
+            tex = _starter_texture(dex=dex)
+            if tex is not None:
+                GLib.idle_add(done, tex)
+        threading.Thread(target=work, daemon=True).start()
+
+    def starters_set(self, backdrop=None, slot=None, dex=None, realsize=None, attack=None):
+        bg, pk = dl.starters_config()
+        if backdrop is not None:
+            bg = backdrop
+            for key, _ in dl.STARTERS_BACKDROPS:
+                b = self.controls.get(f'starters-bg-{key}')
+                if b is not None:
+                    (b.add_css_class if key == backdrop else b.remove_css_class)('lit')
+        if slot is not None and dex is not None:
+            pk = list(pk)
+            pk[slot] = dex
+        dl.starters_write(bg, pk, realsize=realsize, attack=attack)
+
+    def starters_pick(self, slot, dex):
+        if self.syncing:
+            return
+        self.starters_set(slot=slot, dex=dex)
+        self._starter_sprite_async(slot, dex)
+
+    def starters_reset(self):
+        dl.starters_write(dl.STARTERS_DEFAULT_BACKDROP, list(dl.STARTERS_DEFAULT_POKEMON),
+                          realsize=dl.STARTERS_DEFAULT_REALSIZE, attack=dl.STARTERS_DEFAULT_ATTACK)
+        self.web_preset = None
+        self.show_web_options('starters', force=True)
+
     @staticmethod
     def _rgba(colour):
         rgba = Gdk.RGBA()
@@ -2945,6 +3663,7 @@ class Settings:
                 btn.set_rgba(self._rgba(self.custom_colors[key]))
         finally:
             self.syncing_color = False
+        self.update_wcag_badges()
 
     def custom_color_changed(self, btn, _pspec, key):
         if self.syncing_color:
@@ -2964,6 +3683,10 @@ class Settings:
         for name in self.theme_names:
             self._lit('theme-' + name, False)
         self.do(lambda c=dict(self.custom_colors): dl.save_custom_theme(c))
+        if self.theme_cards is not None:
+            self._theme_state = None
+            self.refresh_theme_details()
+        self.update_wcag_badges()
 
     def set_dot_brightness(self, value):
         dl.set_pref('dot_brightness', int(round(value)))
@@ -3108,6 +3831,30 @@ class Settings:
             return bool(now) and dd.change('speaker', not now[1])
         self.do(flip)
 
+    def on_key(self, _c, val, *_):
+        if val == Gdk.KEY_Escape:
+            return self.escape()
+        if getattr(self, 'page', '') == 'themes' and self.theme_entries:
+            keys = [Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space]
+            if val not in keys:
+                return False
+            n = len(self.theme_entries)
+            idx = next((i for i, e in enumerate(self.theme_entries) if e[0] == self.theme_sel), 0)
+            if val == Gdk.KEY_Right:
+                idx = (idx + 1) % n
+            elif val == Gdk.KEY_Left:
+                idx = (idx - 1) % n
+            elif val == Gdk.KEY_Down:
+                idx = min(n - 1, idx + THEME_COLS)
+            elif val == Gdk.KEY_Up:
+                idx = max(0, idx - THEME_COLS)
+            else:
+                self.use_selected_theme()
+                return True
+            self.select_theme(self.theme_entries[idx][0])
+            return True
+        return False
+
     def escape(self):
         if (getattr(self, 'page', None) == 'widgets' and self.gallery_view is not None
                 and self.gallery_view.moving):
@@ -3121,12 +3868,40 @@ class Settings:
         self.loop.quit()
         return True
 
+    def _popup_open(self):
+        """Vrai si un menu déroulant (popover) du panneau est ouvert : il prend le
+        focus clavier sans que l'utilisateur ait quitté les réglages."""
+        stack = [self.win]
+        while stack:
+            w = stack.pop()
+            if isinstance(w, Gtk.Popover) and w.get_visible():
+                return True
+            try:
+                kids = w.observe_children()
+                for i in range(kids.get_n_items()):
+                    stack.append(kids.get_item(i))
+            except Exception:
+                pass
+        return False
+
+    def _focus_lost(self):
+        self._focus_timer = None
+        if not self.win.is_active() and not self._popup_open():
+            self.quit()
+        return False
+
     def focus_changed(self, *_):
         """Close when a click on another window or the canvas takes the keyboard away."""
         if self.win.is_active():
             self.focused = True
         elif self.focused:
-            self.quit()
+            # Un menu déroulant ouvert (liste des Pokémon) fait perdre « is-active »
+            # le temps du clic : on laisse une courte marge et on vérifie qu'aucun
+            # popover n'est ouvert avant de fermer.
+            if self._popup_open():
+                return
+            if getattr(self, '_focus_timer', None) is None:
+                self._focus_timer = GLib.timeout_add(120, self._focus_lost)
 
     def _lit(self, target, on):
         b = self.controls.get(target) if isinstance(target, str) else target
@@ -3211,7 +3986,8 @@ class Settings:
         look = '' if not self.fancy else ascii_css(self.accent, self.scale) if self.skin else chars.PANEL
         self.style.load_from_string(css(self.colors, self.accent, self.scale) + look)
         self.sidebar.set_size_request(round(SIDEBAR_W * max(1.0, self.scale)), -1)
-        self.scroll.set_min_content_width(round(WIDTH * max(1.0, self.scale)))
+        self.apply_width()
+        self.place()
         if self.skin:
             c = self.colors
             self.skin.colours(self.accent, c['text'], c['dim'], c['line'], c['bg'], c['raised'])
@@ -3403,6 +4179,8 @@ class Settings:
             self._lit('theme-custom', theme == 'custom')
             for name in self.theme_names:
                 self._lit('theme-' + name, name == theme)
+            if self.theme_cards is not None:
+                self.refresh_theme_details()
             for prefix, key in (('open-', 'open_animation'), ('close-', 'close_animation')):
                 style = getattr(self, 'animations', {}).get(key, 'pop')
                 for choice, _ in dl.ANIMATION_STYLES:
@@ -3458,7 +4236,7 @@ class Settings:
                        if last and when is not None else 'No backup yet')
             apps = [w for w in st.get('windows', []) if dl.is_app(w)]
             self._text(self.about, f'{len(apps)} app windows · zoom {dl.zoom(st)*100:.0f}% · running {self.uptime()}')
-            self._visible(self.power_head, bool(self.power))
+            self._visible(self.power_card, bool(self.power))
             self._visible(self.power_row, bool(self.power))
             for key in POWER:
                 b = self.controls['power-' + key]
@@ -3466,7 +4244,7 @@ class Settings:
                 self._lit(b, self.power and self.power[0] == key)
             self._visible(self.volume_row, bool(audio))
             self._visible(self.light_row, light is not None)
-            self._visible(self.sound_head, bool(audio) or light is not None)
+            self._visible(self.sound_card, bool(audio) or light is not None)
             if audio and 'volume' not in self.waiting:
                 self._scale('volume', min(100, audio[0]))
                 if audio[1]:

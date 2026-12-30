@@ -1293,4 +1293,11 @@ WORDS = {
     'Move down': 'Descendre',
     'Unpin from dock': 'Désépingler du dock',
     'Pin to dock': 'Épingler au dock',
+    'QUICK ACTIONS': 'ACTIONS RAPIDES',
+    'PERSONALIZATION': 'PERSONNALISATION',
+    'HARDWARE & INPUT': 'MATÉRIEL & ENTRÉES',
+    'SYSTEM & SECURITY': 'SYSTÈME & SÉCURITÉ',
+    'Search settings…': 'Rechercher un réglage…',
+    'Wallpapers': 'Fonds d’écran',
+    'In use': 'Utilisé',
 }
