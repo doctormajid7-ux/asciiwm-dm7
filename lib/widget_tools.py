@@ -25,6 +25,8 @@ for _p in (ROOT, Path(__file__).resolve().parent):
         sys.path.insert(0, str(_p))
         break
 import awmlib as dl  # noqa: E402
+import widget_catalog as wc  # noqa: E402
+import widget_gallery as wg  # noqa: E402
 
 PY = '/usr/bin/python3'
 DIM = '\033[2m' if sys.stdout.isatty() else ''
@@ -98,17 +100,27 @@ def _log(name: str) -> Path:
     return d / f'{name}.log'
 
 
-def _spawn(name: str) -> int:
+def _spawn(name: str, *, app_id=None, size=None, settings=None) -> int:
     """Start the widget process (call only inside the canvas). Returns its pid."""
-    script = ROOT / 'widgets' / dl.WIDGET_SCRIPTS[name]
-    if not script.is_file():
+    script = ROOT / 'widgets' / widget_script(name)
+    if not widget_script(name) or not script.is_file():
         return 0
-    log = _log(name).open('a')
-    log.write(f'\n--- {time.strftime("%Y-%m-%d %H:%M:%S")} start {name}\n')
+    log_name = app_id if app_id and app_id != f'awm-{name}' else name
+    log = _log(log_name).open('a')
+    log.write(f'\n--- {time.strftime("%Y-%m-%d %H:%M:%S")} start {log_name}\n')
     log.flush()
     env = dict(os.environ)
     env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
     env['NO_AT_BRIDGE'] = '1'
+    if app_id:
+        env['WIDGET_APP_ID'] = app_id
+        env['AWM_WIDGET_COPY_ID'] = app_id
+    if size is not None:
+        env['WIDGET_SIZE'] = json.dumps(size, sort_keys=True)
+    if settings is not None:
+        env['WIDGET_SETTINGS'] = json.dumps(settings, sort_keys=True)
+    if name == 'settings' and 'libgtk4-layer-shell' not in env.get('LD_PRELOAD', ''):
+        env['LD_PRELOAD'] = ':'.join(p for p in ('libgtk4-layer-shell.so.0', env.get('LD_PRELOAD')) if p)
     if dl.cards_ascii():
         env.setdefault('GSK_RENDERER', 'cairo')
     p = sp.Popen([PY, str(script)] + (['--mission'] if name == 'mission' else []), start_new_session=True, env=env,
@@ -178,8 +190,13 @@ def _place(name: str, wid: int, st: dict, anchor=None, size=None) -> None:
 
 
 OVERLAYS = {'hud': 'Small clock · pinned HUD', 'dock': 'Dock · app shortcuts'}
-LAYERS = ('map', 'jump', 'mission', 'settings')
-ALL_NAMES = (*dl.WIDGET_NAMES, *OVERLAYS)
+LAYERS = ('map', 'jump', 'mission', 'settings', 'gallery')
+LAYER_SCRIPTS = {'gallery': 'gallery.py'}
+ALL_NAMES = (*dl.WIDGET_NAMES, *OVERLAYS, 'gallery')
+
+
+def widget_script(name: str) -> str | None:
+    return LAYER_SCRIPTS.get(name) or dl.WIDGET_SCRIPTS.get(name)
 
 
 def _overlay(name, action):
@@ -216,7 +233,7 @@ def _raise_widget(wid: int) -> None:
 def open_widget(name: str, anchor=None) -> int:
     if name in OVERLAYS:
         return _overlay(name, 'on')
-    if name not in dl.WIDGET_NAMES:
+    if name not in LAYERS and name not in dl.WIDGET_NAMES:
         print(f'unknown widget: {name} (try: {", ".join(ALL_NAMES)})', file=sys.stderr)
         return 2
     st = dl.state() or {}
@@ -282,7 +299,7 @@ def close_widget(name: str) -> int:
     st = dl.state() or {}
     closed = 0
     for w in st.get('windows', []) + st.get('pinned', []):
-        if (w.get('app_id') or '') == f'awm-{name}':
+        if dl.widget_copy_match(w.get('app_id') or '', name):
             pos = w.get('position')
             if isinstance(pos, (list, tuple)) and len(pos) >= 2:
                 dl.remember_widget_position(name, pos[0], pos[1])
@@ -290,6 +307,217 @@ def close_widget(name: str) -> int:
     dl.clear_pid(name)
     print(f'closed {name}' if closed else f'{name} is not running')
     return 0
+
+
+# ---- widget gallery copies: add, apply, remove and persistence --------------
+
+def _manifest_for(type_id: str) -> dict | None:
+    if type_id in dl.WIDGET_NAMES:
+        try:
+            return wc.builtin_manifest(type_id)
+        except Exception:
+            return None
+    folder = wc.user_widgets_dir() / type_id
+    if not folder.is_dir():
+        return None
+    entry = wc.load_user_widget(folder)
+    return entry.get('manifest') if not entry.get('error') else None
+
+
+def _wait_app(app_id: str, timeout: float = 6.0) -> dict | None:
+    end = time.time() + timeout
+    while time.time() < end:
+        w = dl.window_by_app(app_id, dl.state() or {})
+        if w:
+            return w
+        time.sleep(0.1)
+    return None
+
+
+def _wait_gone(app_id: str, timeout: float = 2.0) -> None:
+    end = time.time() + timeout
+    while time.time() < end:
+        if not dl.window_by_app(app_id, dl.state() or {}):
+            return
+        time.sleep(0.1)
+
+
+def _free_spot(type_id: str, st: dict, dimensions) -> tuple[int, int]:
+    """Place a new copy where it covers the fewest windows, starting near target."""
+    width, height = dimensions or dl.WIDGET_SIZES.get(type_id, (320, 320))
+    if dl.widget_placement() == 'center':
+        base_x, base_y = dl.widget_center_target(type_id, st)
+    else:
+        base_x, base_y = dl.widget_target(type_id, st)
+    live = [w for w in (st or {}).get('windows', []) + (st or {}).get('pinned', [])
+            if isinstance(w, dict) and w.get('position') and w.get('size')]
+
+    def overlap(x, y):
+        total = 0.0
+        for w in live:
+            ox, oy = w['position'][0], w['position'][1]
+            ow, oh = w['size'][0], w['size'][1]
+            dx = max(0.0, min(x + width / 2, ox + ow / 2) - max(x - width / 2, ox - ow / 2))
+            dy = max(0.0, min(y + height / 2, oy + oh / 2) - max(y - height / 2, oy - oh / 2))
+            total += dx * dy
+        return total
+
+    step_x, step_y = width + 18, height + 18
+    offsets = [(0, 0), (step_x, 0), (-step_x, 0), (0, step_y), (0, -step_y),
+               (step_x, step_y), (step_x, -step_y), (-step_x, step_y), (-step_x, -step_y),
+               (2 * step_x, 0), (-2 * step_x, 0)]
+    best = None
+    for dx, dy in offsets:
+        x, y = base_x + dx, base_y + dy
+        area = overlap(x, y)
+        if area <= 0:
+            return round(x), round(y)
+        if best is None or area < best[0]:
+            best = (area, x, y)
+    return round(best[1]), round(best[2])
+
+
+def _size_env(manifest: dict | None, size_name: str):
+    dimensions = wg.intrinsic_size(manifest, size_name)
+    if not dimensions:
+        return None, None
+    return {'name': size_name, 'width': dimensions[0], 'height': dimensions[1]}, dimensions
+
+
+def _launch_copy(copy: dict, manifest: dict, *, relaunch: bool):
+    """Start (or restart) one built-in copy with its saved size, settings and place."""
+    type_id, app_id = copy['type'], copy['id']
+    if type_id not in dl.WIDGET_NAMES or type_id in wg.NON_COPY:
+        return False, f'{type_id} cannot be copied'
+    if not (ROOT / 'widgets' / widget_script(type_id)).is_file():
+        return False, f'widget script missing: {type_id}'
+    if not dl.ipc_socket():
+        return False, 'canvas IPC unavailable'
+    if relaunch:
+        old = dl.window_by_app(app_id, dl.state() or {})
+        if old:
+            dl.close_window(old)
+            _wait_gone(app_id)
+    size_name = copy.get('size') or wg.DEFAULT_SIZE
+    size_json, dimensions = _size_env(manifest, size_name)
+    pid = _spawn(type_id, app_id=app_id, size=size_json, settings=copy.get('settings') or {})
+    if not pid:
+        return False, f'widget script missing: {type_id}'
+    window = _wait_app(app_id)
+    if not window:
+        log_name = app_id if app_id != f'awm-{type_id}' else type_id
+        return False, f'{type_id} did not map — see {_log(log_name)}'
+    st = dl.state() or {}
+    if dimensions:
+        dl.canvas_msg('resize', '--id', str(window['id']), str(dimensions[0]), str(dimensions[1]))
+    position = copy.get('position') or _free_spot(type_id, st, dimensions or window.get('size'))
+    dl.canvas_msg('move', '--id', str(window['id']), str(int(position[0])), str(int(position[1])))
+    copy['position'] = [int(position[0]), int(position[1])]
+    dl.remember_widget_position(type_id, position[0], position[1])
+    fresh = dl.window_by_app(app_id, dl.state() or st)
+    if fresh:
+        _raise_widget(fresh['id'])
+    return True, (f'{type_id} copy {app_id.rsplit("-", 1)[-1]} '
+                 f'{"relaunched" if relaunch else "added"}')
+
+
+def gallery_sync():
+    """Load widgets.json, adopt live widget windows and refresh copy positions."""
+    store = wg.load_store()
+    st = dl.state() or {}
+    changed = wg.adopt_live(store, st)
+    changed = wg.sync_store_positions(store, st) or changed
+    if changed:
+        wg.save_store(store)
+    return store
+
+
+def gallery_add(type_id: str, size=None, settings=None):
+    """Add a new copy; returns (ok, message, copy id)."""
+    if type_id in wg.NON_COPY:
+        return False, f'{type_id} is an overlay and cannot be copied', None
+    manifest = _manifest_for(type_id)
+    if not manifest:
+        return False, f'unknown widget: {type_id}', None
+    store = wg.load_store()
+    st = dl.state() or {}
+    wg.adopt_live(store, st)
+    wg.sync_store_positions(store, st)
+    copy = wg.add_copy(store, type_id, size, settings, manifest=manifest)
+    wg.save_store(store)
+    if type_id not in dl.WIDGET_NAMES:
+        return True, f'Added copy {copy["id"]} (saved; user widgets need approval to start)', copy['id']
+    ok, message = _launch_copy(copy, manifest, relaunch=False)
+    wg.save_store(store)
+    return ok, message, copy['id']
+
+
+def gallery_apply(copy_id: str, size=None, settings=None):
+    """Save one copy's size/settings and relaunch only that copy."""
+    store = wg.load_store()
+    st = dl.state() or {}
+    wg.sync_store_positions(store, st)
+    copy = wg.copy_by_id(store, copy_id)
+    if copy is None:
+        return False, f'copy not found: {copy_id}', None
+    manifest = _manifest_for(copy['type'])
+    if not manifest:
+        return False, f'unknown widget: {copy["type"]}', copy_id
+    if wg.update_copy(store, copy_id, size=size, settings=settings, manifest=manifest) is None:
+        return False, f'size not available: {size}', copy_id
+    copy = wg.copy_by_id(store, copy_id)
+    wg.save_store(store)
+    if copy['type'] not in dl.WIDGET_NAMES:
+        return True, f'Saved settings for {copy_id} (user widgets need approval to start)', copy_id
+    ok, message = _launch_copy(copy, manifest, relaunch=True)
+    wg.save_store(store)
+    return ok, message, copy_id
+
+
+def gallery_move_apply():
+    """Lock Move widgets: save widgets.json and move every running copy on the canvas."""
+    store = wg.load_store()
+    st = dl.state() or {}
+    moved = 0
+    failed = 0
+    for copy in store.get('copies', []):
+        pos = copy.get('position')
+        if not pos:
+            continue
+        window = dl.window_by_app(copy['id'], st)
+        if window:
+            ok = dl.canvas_msg('move', '--id', str(window['id']),
+                               str(int(pos[0])), str(int(pos[1]))) is not None
+            moved += int(ok)
+            failed += int(not ok)
+            if ok and copy.get('type') in dl.WIDGET_NAMES:
+                dl.remember_widget_position(copy['type'], pos[0], pos[1])
+    store['moving'] = False
+    wg.save_store(store)
+    parts = ['Positions saved']
+    if moved:
+        parts.append(f'{moved} window moved' if moved == 1 else f'{moved} windows moved')
+    if failed:
+        parts.append(f'{failed} failed')
+    return True, ' · '.join(parts), None
+
+
+def gallery_remove(copy_id: str):
+    """Close one copy window and remove it from widgets.json."""
+    store = wg.load_store()
+    copy = wg.copy_by_id(store, copy_id)
+    if copy is None:
+        return False, f'copy not found: {copy_id}', None
+    closed = False
+    if copy['type'] in dl.WIDGET_NAMES:
+        st = dl.state() or {}
+        window = dl.window_by_app(copy_id, st)
+        if window:
+            closed = bool(dl.close_window(window))
+            _wait_gone(copy_id)
+    wg.remove_copy(store, copy_id)
+    wg.save_store(store)
+    return True, f'Removed {copy_id}' + (' (closed)' if closed else ''), copy_id
 
 
 WIDGET_TITLES = {
@@ -301,6 +529,7 @@ WIDGET_TITLES = {
     'wifi': 'Wi-Fi · networks nearby',
     'bluetooth': 'Bluetooth · headphones and other devices',
     'weather': 'Weather · now and the next five days',
+    'cat': 'Cat · Ink, the goo cat from goo-shell',
     'risk': 'Risk calculator · lot size from your stop',
     'power': 'Power · lock, log out, sleep, restart, shut down',
     'clipboard': 'Clipboard · history and favorites',
@@ -335,7 +564,7 @@ def is_open(name, st):
 
 
 def picker_rows(st):
-    titles = {**OVERLAYS, **WIDGET_TITLES}
+    titles = {'gallery': 'Widget gallery · browse and preview widgets', **OVERLAYS, **WIDGET_TITLES}
     active = {n for n in titles if is_open(n, st)}
     names = sorted(titles, key=lambda n: n not in active)
     rows = []
@@ -428,11 +657,15 @@ def map_cmd(argv) -> int:
     return layer_cmd('map', argv)
 
 
+def gallery_cmd(argv) -> int:
+    return layer_cmd('gallery', argv)
+
+
 def layer_cmd(name, argv) -> int:
     sub = argv[0] if argv else 'toggle'
     pid = dl.read_pid(name)
     alive = pid and dl.pid_alive(pid)
-    if alive and name == 'jump' and not is_open(name, dl.state() or {}):
+    if alive and name in ('jump', 'gallery') and not is_open(name, dl.state() or {}):
         alive = False
     if sub == 'status':
         print(f'{name} running (pid {pid})' if alive else f'{name} off')
@@ -445,7 +678,7 @@ def layer_cmd(name, argv) -> int:
             fd = os.pidfd_open(pid)
             try:
                 args = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
-                if os.fsencode(ROOT/'widgets'/dl.WIDGET_SCRIPTS[name]) not in args[1:3]:
+                if os.fsencode(ROOT/'widgets'/widget_script(name)) not in args[1:3]:
                     print(f'Not our {name} process; refusing to signal it', file=sys.stderr)
                     return 1
                 signal.pidfd_send_signal(fd, signal.SIGTERM)
@@ -545,6 +778,7 @@ def palette(argv) -> int:
         (f'{awmw} open todo', 'Widget   Todo'),
         (f'{awmw} toggle jump', 'Canvas   Window Jump'),
         (f'{awmw} map toggle', 'Canvas   Minimap'),
+        (f'{awmw} gallery', 'Widgets  Widget gallery'),
         (f'{awmw} zoom overview', 'Canvas   Overview 25%'),
         (f'{awmw} zoom fit', 'Canvas   Fit every window'),
         (f'{awmw} zoom reset', 'Canvas   Zoom 100%'),
@@ -696,7 +930,7 @@ def windows(argv) -> int:
 
 def completions(argv) -> int:
     shell = argv[0] if argv else 'bash'
-    cmds = ('open close restart toggle pick list map note todo switch zoom palette scene windows completions')
+    cmds = ('open close restart toggle pick list map gallery note todo switch zoom palette scene windows completions')
     names = ' '.join(ALL_NAMES)
     if shell == 'bash':
         print(f'''_awmw() {{
@@ -705,7 +939,7 @@ def completions(argv) -> int:
     prev="${{COMP_WORDS[COMP_CWORD-1]}}"
     case "$prev" in
         open|close|restart|toggle) COMPREPLY=($(compgen -W "{names}" -- "$cur")); return ;;
-        map) COMPREPLY=($(compgen -W "on off toggle status" -- "$cur")); return ;;
+        map|gallery) COMPREPLY=($(compgen -W "on off toggle status" -- "$cur")); return ;;
         todo) COMPREPLY=($(compgen -W "list add done undone rm clear open" -- "$cur")); return ;;
         zoom) COMPREPLY=($(compgen -W "in out fit overview map reset 25% 10% 50% 100%" -- "$cur")); return ;;
     esac
@@ -721,7 +955,7 @@ _awmw() {{
     _arguments '1:command:({cmds})' '*::arg:->args'
     case $words[2] in
         open|close|restart|toggle) _values widget {names} ;;
-        map) _values action on off toggle status ;;
+        map|gallery) _values action on off toggle status ;;
     esac
 }}
 _awmw "$@"''')
@@ -745,6 +979,7 @@ HELP = '''awmw — canvas widgets and quick tools
   close NAME               close one
   restart NAME             close, then start again
   map [on|off|toggle|status]   layer-shell minimap overlay
+  gallery [on|off|toggle|status]   widget gallery overlay
   note ["text"|--list]     save a note (no text: open the notes widget)
   todo [list|add TEXT|done N|undone N|rm N|clear]
   switch [QUERY]           window picker (or focus directly)
@@ -793,6 +1028,8 @@ def main(argv) -> int:
         return list_widgets()
     if cmd == 'map':
         return map_cmd(args)
+    if cmd == 'gallery':
+        return gallery_cmd(args)
     if cmd == 'note':
         return note(args)
     if cmd == 'todo':

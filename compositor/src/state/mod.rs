@@ -738,6 +738,7 @@ pub struct AsciiWm {
     pub ipc_server: Option<crate::ipc::IpcServer>,
     pub ipc_subscribers: Vec<crate::ipc::Subscriber>,
     pub ipc_last_event_hash: Option<u64>,
+    pub ipc_last_cursor: Option<(f64, f64)>,
     pub ipc_pick: Option<PendingPickRequest>,
     pub urgent_windows: HashSet<smithay::reexports::wayland_server::backend::ObjectId>,
     pub last_casts: (usize, usize),
@@ -753,6 +754,8 @@ pub struct AsciiWm {
     pub render: RenderCache,
     pub(crate) window_animations: window_animation::WindowAnimations,
     pub(crate) closing_snapshots: Vec<crate::render::ClosingSnapshot>,
+    pub(crate) minimized_pictures:
+        HashMap<asciiwm::stage::ElementId, crate::render::ClosingSnapshot>,
     pub(crate) standin_fades: Vec<crate::render::StandInFade>,
     pub(crate) close_pixels: std::collections::HashMap<
         smithay::reexports::wayland_server::backend::ObjectId,

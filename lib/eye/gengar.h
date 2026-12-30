@@ -65,6 +65,7 @@ static const GeMove ge_move[GE_MOVES] = {
 
 typedef struct {
     float x, y, px, py, orbit;
+    float z, zt, ztimer; /* depth offset (positive = towards viewer), target, timer */
     int state; /* 0 float, 1 charge, 2 attack underway */
     int move; /* current / next move in ge_move[] */
     int attacks;
@@ -94,6 +95,11 @@ static float ge_randf(unsigned *s) {
     *s = *s * 1664525u + 1013904223u;
     return ((*s >> 8) & 0xffff) / 65535.f;
 }
+
+#define GE_FOCUS 1.70f
+/* Pinhole depth scale: closer (z > 0) enlarges every local sprite coordinate
+ * uniformly, so body, ears, face, hands and feet keep the same proportions. */
+static float ge_depth(void) { return GE_FOCUS / (GE_FOCUS - ge.z); }
 
 static void ge_put(int i, int j, char ch, float r, float g, float b) {
     if ((unsigned)i < (unsigned)GW && (unsigned)j < (unsigned)GH)
@@ -195,6 +201,13 @@ static void ge_update(float dt) {
         ge.drain = fmaxf(0.f, ge.drain - dt);
     if (ge.recoil > 0.f)
         ge.recoil = fmaxf(0.f, ge.recoil - dt);
+    ge.ztimer -= dt;
+    if (ge.ztimer <= 0.f) {
+        ge.zt = -.25f + .54f * ge_randf(&ge.seed);
+        ge.ztimer = 3.2f + 3.6f * ge_randf(&ge.seed);
+    }
+    float zk = 1.f - expf(-dt * 1.05f);
+    ge.z += (ge.zt - ge.z) * zk;
     float k = 1.f - expf(-dt * 5.2f);
     if (ge.state == 2)
         k *= .12f; /* hangs back while the attack goes out */
@@ -206,7 +219,8 @@ static void ge_update(float dt) {
     float wob = 1.f + .07f * sinf(t * 1.7f);
     float txp = lg_px + cosf(ang) * rx * wob;
     float typ = lg_py + sinf(ang) * ry * wob + .022f * sinf(t * 2.6f);
-    float xmax = side - .38f, ymax = 1.f - .42f;
+    float ps = ge_depth();
+    float xmax = side - .38f * ps, ymax = 1.f - .42f * ps;
     if (xmax < .36f)
         xmax = .36f;
     if (ymax < .36f)
@@ -216,6 +230,9 @@ static void ge_update(float dt) {
     ge.px = ge.x, ge.py = ge.y;
     ge.x += (txp - ge.x) * k;
     ge.y += (typ - ge.y) * k;
+    /* Depth scale can grow while hovering; keep the scaled sprite inside the screen. */
+    ge.x = fminf(fmaxf(ge.x, -xmax), xmax);
+    ge.y = fminf(fmaxf(ge.y, -ymax), ymax);
     if (ge.state == 0) {
         if (ge.iage >= 0.f) {
             ge.iage += dt;
@@ -234,9 +251,9 @@ static void ge_update(float dt) {
         ge.phase += dt;
         float charge = sat(ge.phase / mv->charge);
         float a = atan2f(lg_py - ge.y, lg_px - ge.x);
-        float dist = ge.move == GE_THUNDERBOLT ? .235f + .035f * charge : .37f + .04f * charge;
+        float dist = (ge.move == GE_THUNDERBOLT ? .235f + .035f * charge : .37f + .04f * charge) * ps;
         ge.ox = ge.x + cosf(a) * dist;
-        ge.oy = ge.y + sinf(a) * dist - .015f;
+        ge.oy = ge.y + sinf(a) * dist - .015f * ps;
         if (ge.phase >= mv->charge) {
             ge.state = 2, ge.phase = 0.f, ge.blife = 0.f, ge.trn = 0;
             ge.bx = ge.ox, ge.by = ge.oy;
@@ -740,7 +757,8 @@ static void ge_draw_icepunch(float t) {
     float a = atan2f(lg_py - ge.y, lg_px - ge.x);
     float ca = cosf(a), sa = sinf(a);
     /* Heel of the palm comes forward with the lunge. */
-    float hx = ge.x + ca * (.21f + .05f * u), hy = ge.y + sa * (.21f + .05f * u) - .014f;
+    float ps = ge_depth();
+    float hx = ge.x + ca * (.21f + .05f * u) * ps, hy = ge.y + sa * (.21f + .05f * u) * ps - .014f * ps;
     for (int s = 1; s <= 15; s++) {
         float f = s / 15.f;
         float cx = hx + (lg_px - hx) * f, cy = hy + (lg_py - hy) * f;
@@ -898,14 +916,15 @@ static float ge_capsule(float px, float py, float ax, float ay, float bx, float 
  * three claws and stubby feet with three toes. World units, y down. */
 static void ge_draw_sprite(float t, int charging, float charge, float orbx, float orby) {
     float gx = ge.x, gy = ge.y;
+    float ps = ge_depth(); /* whole sprite scales around its anchor as Gengar moves in Z */
     float tx = ge.state == 2 ? ge.bx : lg_px, ty = ge.state == 2 ? ge.by : lg_py;
-    float gax = tx - gx, gay = ty - gy;
+    float gax = (tx - gx) / fmaxf(ps, .5f), gay = (ty - gy) / fmaxf(ps, .5f);
     float lookx = fminf(fmaxf(gax * 1.2f, -1.f), 1.f);
     float looky = fminf(fmaxf(gay * 1.2f, -1.f), 1.f);
     float open = charging ? .45f + .55f * charge : ge.state == 2 ? .55f : 0.f;
     float lift = charging ? .45f + .55f * charge : ge.state == 2 ? .40f : 0.f;
-    int j0 = MAX(0, lg_j(gy - .37f)), j1 = MIN(GH - 1, lg_j(gy + .40f));
-    int i0 = MAX(0, lg_i(gx - .36f)), i1 = MIN(GW - 1, lg_i(gx + .36f));
+    int j0 = MAX(0, lg_j(gy - .37f * ps)), j1 = MIN(GH - 1, lg_j(gy + .40f * ps));
+    int i0 = MAX(0, lg_i(gx - .36f * ps)), i1 = MIN(GW - 1, lg_i(gx + .36f * ps));
     const float lx = -.34f, ly = -.42f, lz = .84f;
     const GeMove *mv = &ge_move[ge.move];
     float tw = .005f * sinf(t * 1.8f); /* ear tips breathe a little */
@@ -969,7 +988,7 @@ static void ge_draw_sprite(float t, int charging, float charge, float orbx, floa
     for (int j = j0; j <= j1; j++)
         for (int i = i0; i <= i1; i++) {
             float x = lg_x(i), y = lg_y(j);
-            float u0 = x - gx, v0 = y - gy;
+            float u0 = (x - gx) / ps, v0 = (y - gy) / ps;
             float head = sat((.10f - v0) / .38f);
             float u = u0 - lean * head;
             float v = v0 - tl * .012f * head;
@@ -1414,8 +1433,8 @@ static void ge_draw_status(float t) {
             float life = fmodf(k * .17f + du * 1.6f, 1.f);
             float sx = lg_px + cosf(a) * .14f * (1.f - .4f * life);
             float sy = lg_py + sinf(a) * .12f * (1.f - .4f * life);
-            float ex = ge.x + cosf(a + 1.3f) * .12f;
-            float ey = ge.y + sinf(a + 1.3f) * .12f;
+            float ex = ge.x + cosf(a + 1.3f) * .12f * ge_depth();
+            float ey = ge.y + sinf(a + 1.3f) * .12f * ge_depth();
             float cx = sx + (ex - sx) * life, cy = sy + (ey - sy) * life - .06f * sinf(life * 3.14159f);
             char ch = k % 4 == 0 ? 'Z' : k % 4 == 1 ? 'z' : k % 2 ? 'x' : '.';
             float v = fade * (.4f + .6f * (1.f - life));
@@ -1460,6 +1479,7 @@ static void gengar_scene(bool first) {
         ge.sleep = ge.drain = ge.recoil = 0.f;
         ge.drain_max = 1.f;
         ge.poison = ge.venom_boost = 0;
+        ge.z = 0.f, ge.zt = .16f, ge.ztimer = 2.0f;
     }
     if (dt > .06f)
         dt = .06f;
@@ -1471,10 +1491,11 @@ static void gengar_scene(bool first) {
     int orb_on = ge.state == 1 || ge.state == 2;
     float orbx = ge.state == 1 ? ge.ox : ge.bx;
     float orby = ge.state == 1 ? ge.oy : ge.by;
-    float orbr = ge.state == 1 ? .025f + .065f * charge : .090f;
+    float ps = ge_depth();
+    float orbr = (ge.state == 1 ? .025f + .065f * charge : .090f) * ps;
     float orbpower = ge.state == 1 ? .25f + .75f * charge : 1.f;
     if (ge.move == GE_WILL_O_WISP && ge.state == 2)
-        orbr = .066f;
+        orbr = .066f * ps;
     size_t ncell = (size_t)GW * GH;
     /* Restore the precomputed sky, then only touch cells inside active effect boxes. */
     for (int j = 0; j < GH; j++) {
@@ -1499,7 +1520,7 @@ static void gengar_scene(bool first) {
 } while (0)
     {
         /* soft Gengar glow */
-        float rad = .70f, rad2 = rad * rad;
+        float rad = .70f * ps, rad2 = rad * rad;
         int i0 = MAX(0, lg_i(ge.x - rad)), i1 = MIN(GW - 1, lg_i(ge.x + rad));
         int j0 = MAX(0, lg_j(ge.y - rad)), j1 = MIN(GH - 1, lg_j(ge.y + rad));
         for (int j = j0; j <= j1; j++) {

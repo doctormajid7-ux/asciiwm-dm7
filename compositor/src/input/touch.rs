@@ -579,6 +579,10 @@ impl AsciiWm {
                 self.request_minimize(&window);
                 return;
             }
+            PinnedChrome::Hit(window, DecorationHit::MaximizeButton) => {
+                self.touch_focus_window(&window, serial);
+                return;
+            }
             PinnedChrome::Hit(window, DecorationHit::PinButton) => {
                 self.toggle_pin_for_window(&window);
                 return;
@@ -613,6 +617,11 @@ impl AsciiWm {
                 }
                 Some((DecoTarget::Client(window), DecorationHit::MinimizeButton)) => {
                     self.request_minimize(&window);
+                    return;
+                }
+                Some((DecoTarget::Client(window), DecorationHit::MaximizeButton)) => {
+                    self.touch_focus_window(&window, serial);
+                    self.decoration_toggle_fit(&window);
                     return;
                 }
                 Some((DecoTarget::Client(window), DecorationHit::PinButton)) => {

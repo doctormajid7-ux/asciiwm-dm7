@@ -11,6 +11,14 @@ in December 2026. It was renamed, and changed to run inside another desktop and 
 fly the camera differently. The git history of this repository shows every change:
 the unmodified source was imported first.
 
+The Ink goo cat (lib/widgets/goocat.py, lib/widgets/cat.py) is ported from the
+`goocat` extension of goo-shell, https://github.com/exoxeph/goo-shell,
+Copyright (C) the goo-shell authors (exoxeph and contributors), licensed under
+GNU GPL-3.0-or-later. The cat geometry and moves come from
+`extensions/goocat@local/cat/{draw,moves,house,size}.js`, the schedule and perch
+from `extensions/goocat@local/{day,perch}.js`. The widget gallery plan in
+`docs/WIDGET_GALLERY.md` also draws on goo-shell's `deskwidgets` extension.
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 3 of the License, or

@@ -10,6 +10,10 @@ pub enum WindowSelector {
     AppId(String),
 }
 
+fn restore_animate_default() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     Camera(Option<(f64, f64)>),
@@ -19,11 +23,27 @@ pub enum Request {
         short: bool,
     },
     Cursor,
+    WatchCursor,
     State,
     Bindings,
     DebugCounters,
     Subscribe,
     Focus(Option<WindowSelector>),
+    OpenAnimation(Option<WindowSelector>),
+    MinimizeAnimation {
+        #[serde(default)]
+        window: Option<WindowSelector>,
+        #[serde(default)]
+        to: Option<(i64, i64)>,
+    },
+    RestoreAnimation {
+        #[serde(default)]
+        window: Option<WindowSelector>,
+        #[serde(default)]
+        to: Option<(i64, i64)>,
+        #[serde(default = "restore_animate_default")]
+        animate: bool,
+    },
     Move {
         #[serde(default)]
         window: Option<WindowSelector>,
@@ -203,26 +223,26 @@ pub struct StateInfo {
     pub zoom: f64,
     #[serde(default)]
     pub canvas: CanvasInfo,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layout: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layout_short: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub caps_lock: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub num_lock: bool,
     pub windows: Vec<WindowInfo>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fullscreen: Vec<OutputFullscreen>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<OutputPinned>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub canvas_layers: Vec<CanvasLayerInfo>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<OutputInfo>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_bookmark: Option<String>,
 }
 
@@ -257,6 +277,10 @@ pub struct OutputInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     State(StateInfo),
+    Cursor {
+        x: f64,
+        y: f64,
+    },
     ConfigLoaded {
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -419,6 +443,31 @@ mod tests {
             Request::Focus(None),
             Request::Focus(Some(WindowSelector::AppId("alacritty".into()))),
             Request::Focus(Some(WindowSelector::Id(5))),
+            Request::OpenAnimation(None),
+            Request::OpenAnimation(Some(WindowSelector::Id(8))),
+            Request::OpenAnimation(Some(WindowSelector::AppId("foot".into()))),
+            Request::MinimizeAnimation {
+                window: None,
+                to: None,
+            },
+            Request::MinimizeAnimation {
+                window: Some(WindowSelector::Id(8)),
+                to: Some((100, 200)),
+            },
+            Request::MinimizeAnimation {
+                window: Some(WindowSelector::AppId("foot".into())),
+                to: None,
+            },
+            Request::RestoreAnimation {
+                window: None,
+                to: None,
+                animate: true,
+            },
+            Request::RestoreAnimation {
+                window: Some(WindowSelector::Id(8)),
+                to: Some((100, 200)),
+                animate: false,
+            },
             Request::Move {
                 window: None,
                 to: None,
@@ -821,6 +870,7 @@ mod tests {
     #[test]
     fn event_roundtrip() {
         roundtrip(&Event::State(sample_state()));
+        roundtrip(&Event::Cursor { x: 12.5, y: -3.0 });
         roundtrip(&Event::ConfigLoaded {
             ok: true,
             error: None,

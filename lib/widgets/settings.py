@@ -5,7 +5,6 @@ Everything applies at once and shows its real state. Values are written to the
 live config.toml after the compositor has checked them, and render_config keeps
 them across a re-install. Esc, × or the bar's gear closes the panel.
 """
-from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import os
 from pathlib import Path
@@ -61,7 +60,6 @@ import desktop_data as dd  # noqa: E402
 import keysheet  # noqa: E402
 import lang  # noqa: E402
 import pointers  # noqa: E402
-import widget_tools as wt  # noqa: E402
 
 SLEEPS = (0, 2, 5, 10, 30)
 SCREEN_OFFS = (0, 2, 5, 10, 15, 30)
@@ -90,7 +88,7 @@ PAGES = {
     'system': ('System', 'settings', 'preferences-system-symbolic'),
 }
 SEARCH_HINTS = {
-    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck gengar-psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond rain speed mouse brightness off disable remove hide restore',
+    'wallpaper': 'wallpaper background fond ecran ascii terminator gengar psyduck gengar-psyduck pokemon plage beach parasol mer sea scan import image shader webgl midnight sahara diamond starters bulbasaur charmander squirtle rain speed mouse brightness off disable remove hide restore',
     'look': 'appearance look apparence theme dark light sombre clair dolphin blur flou opacity transparence title titre font police taille size launcher apps categories terminal texte text placement new windows nouvelles fenetres proximite pointer pointeur souris animation animations fenetres windows pop scale vitesse',
     'bar': 'bar barre status position top bottom left right clock horloge music musique lyrics profile profil maximize agrandir favorites favoris apps icones icons',
     'display': 'display screen monitor ecran resolution scale echelle hidpi dpi hz refresh',
@@ -100,7 +98,7 @@ SEARCH_HINTS = {
     'notifications': 'notifications notifications notices dnd do not disturb ne pas deranger chime son preview apercu banners bannieres',
     'control': 'power energie audio sound son volume brightness luminosite sleep veille screen off extinction awake microphone mic mute',
     'battery': 'battery batterie charge chargeur power alimentation health sante cycles consommation watts sleep veille power mode',
-    'widgets': 'widgets dock hud cards cartes scratchpads placement position middle milieu centre beside cote previous precedente dock size taille auto-hide masquer epingle pinned apps applis',
+    'widgets': 'widgets galerie gallery copies copy reglages settings dock hud cards cartes scratchpads placement position middle milieu centre beside cote previous precedente dock size taille auto-hide masquer epingle pinned apps applis',
     'accounts': 'users utilisateurs accounts comptes account profil profile photo name nom email password mot de passe fingerprint empreinte',
     'passwords': 'passwords mots de passe keyring trousseau secret secrets credentials identifiants',
     'system': 'system systeme general about a propos language langue francais english backup sauvegarde health sante reload',
@@ -303,7 +301,7 @@ class Settings:
             sys.exit('AsciiWm settings needs gtk4-layer-shell')
         lang.follow(watch=False)
         self.loop = GLib.MainLoop()
-        self.jobs = ThreadPoolExecutor(1)
+        self.jobs = None
         self.busy = 0
         self.waiting = {}
         self.controls = {}
@@ -329,8 +327,11 @@ class Settings:
         self.style = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(win.get_display(), self.style,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        self.gallery_style = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(win.get_display(), self.gallery_style,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
         keys = Gtk.EventControllerKey()
-        keys.connect('key-pressed', lambda _c, val, *_: val == Gdk.KEY_Escape and self.quit())
+        keys.connect('key-pressed', lambda _c, val, *_: val == Gdk.KEY_Escape and self.escape())
         win.add_controller(keys)
         win.connect('notify::is-active', self.focus_changed)
         self.focused = False
@@ -338,6 +339,7 @@ class Settings:
         self.polls = 0
         self.power = None
         self._shown_sig = None
+        self.gallery_view = None
         self.scale = dl.ui_scale()
         self.panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0, css_classes=['panel'])
         self.panel.set_overflow(Gtk.Overflow.HIDDEN)
@@ -373,11 +375,16 @@ class Settings:
             scroll.get_vadjustment().connect('value-changed', lambda _: self.touch())
         else:
             win.set_child(chars.framed(self.panel) if self.fancy else self.panel)
-        self.build()
-        self.syncing = True
-        self.read_config()
-        self.show_music()
-        self.syncing = False
+        self._open_done = False
+        self.build_shell()
+        page = dl.prefs().get('page')
+        self.start_page = page if page in PAGES else 'wallpaper'
+        self.build_page(self.start_page)
+        self.page = self.start_page
+        self.pages.set_visible_child_name(self.start_page)
+        self.page_title.set_text(PAGES[self.start_page][0])
+        for name in PAGES:
+            self._lit('tab-' + name, name == self.start_page)
         self.dress()
 
     def place(self):
@@ -519,7 +526,8 @@ class Settings:
         self.controls['tab-' + key] = b
         return b
 
-    def build(self):
+    def build_shell(self):
+        self.pages_built = set()
         # Left sidebar: brand line + title + EN/FR switch + vertical categories + quick actions
         side_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_bottom=8)
         self.brand = label('AWM   /   SETTINGS', 'brand')
@@ -567,12 +575,21 @@ class Settings:
         self.right_pane.append(rhead)
         self.right_pane.append(self.scroll)
 
-        self.pages = Gtk.Stack(vhomogeneous=False, hhomogeneous=True)
-        for key in PAGES:
-            self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            getattr(self, 'page_' + key)()
-            self.pages.add_named(self.body, key)
+        self.pages = Gtk.Stack(vhomogeneous=False, hhomogeneous=False)
         self.outer.append(self.pages)
+
+    def build_page(self, key):
+        if key in self.pages_built:
+            return
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        getattr(self, 'page_' + key)()
+        self.pages.add_named(self.body, key)
+        self.pages_built.add(key)
+
+    def build(self):
+        self.build_shell()
+        for key in PAGES:
+            self.build_page(key)
         page = dl.prefs().get('page')
         self.turn(page if page in PAGES else 'wallpaper', False)
 
@@ -617,6 +634,8 @@ class Settings:
             self.refresh_fingerprints()
         elif key == 'passwords':
             self.refresh_passwords()
+        elif key == 'widgets' and self.gallery_view is not None:
+            self.gallery_view.sync()
 
     def page_wallpaper(self):
         self.scene = label('', 'dim')
@@ -1635,6 +1654,16 @@ class Settings:
 
     def page_widgets(self):
         part = lambda n: lambda on: run(AWM, 'widgets', 'on' if on else 'off', n)  # noqa: E731
+        self.section('Widgets', label('add, size, settings and copies', 'dim'))
+        from gallery import GalleryPanel
+        self.gallery_view = GalleryPanel(overlay=False)
+        self.gallery_box = Gtk.Box(css_classes=['gallery'])
+        self.gallery_box.append(self.gallery_view.panel)
+        self.body.append(self.gallery_box)
+        page = self.body
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.START)
+        self.body.set_size_request(round(WIDTH * max(1.0, self.scale)), -1)
+        page.append(self.body)
         self.section('On screen')
         self.switches([self.switch('dock', 'Dock', part('dock'), 'Show the app dock'),
                        self.switch('hud', 'Small clock', part('hud'), 'Show the pinned clock')])
@@ -1675,16 +1704,6 @@ class Settings:
         self.body.append(self.dock_apps_search)
         self.body.append(self.dock_apps_scroll)
         self.refresh_dock_pins(force=True)
-        self.section('Widgets', label('lit = open', 'dim'))
-        self.cards = sorted((n for n in dl.WIDGET_NAMES if n not in ('settings', 'jump', 'mission')),
-                            key=self.card_title)
-        buttons = []
-        for name in self.cards:
-            b = self.button('card-' + name, self.card_title(name), lambda n=name: self.start(AWMW, 'toggle', n),
-                            tip=wt.WIDGET_TITLES[name].partition(' · ')[2].capitalize() or None)
-            b.get_child().set_ellipsize(Pango.EllipsizeMode.END)
-            buttons.append(b)
-        self.even(buttons, 3)
         self.section('Scratchpads', label('lit = in view', 'dim'))
         icons = {'terminal': 'terminal', 'calc': 'calculate', 'files': 'folder', 'notes': 'edit_note'}
         self.even([self.button('pad-' + n, n.capitalize(), lambda n=n: self.start(AWM, 'scratchpad', n),
@@ -1698,6 +1717,7 @@ class Settings:
             self.button('wplace-previous', 'Previous position', lambda: self.set_widget_placement('previous'),
                         tip='Open each widget where you left it last time'),
         ], 3)
+        self.body = page
 
     def toggle_dock_apps(self):
         self.dock_add_expanded = not self.dock_add_expanded
@@ -2503,12 +2523,6 @@ class Settings:
             run(AWM, 'login', 'look')
         self.do(change)
 
-    @staticmethod
-    def card_title(name):
-        short = {'quick': 'Quick controls', 'ocr': 'Read text', 'pin': 'Pin screenshot', 'radar': 'Window radar',
-                 'layouts': 'Places', 'clock': 'Big clock', 'sysmon': 'System'}
-        return short.get(name) or wt.WIDGET_TITLES[name].partition(' · ')[0]
-
     def page_system(self):
         self.section('General')
         info = dd.system_info()
@@ -3058,7 +3072,16 @@ class Settings:
             return bool(now) and dd.change('speaker', not now[1])
         self.do(flip)
 
+    def escape(self):
+        if (getattr(self, 'page', None) == 'widgets' and self.gallery_view is not None
+                and self.gallery_view.moving):
+            self.gallery_view.finish_moving(sync=True)
+            return True
+        return self.quit()
+
     def quit(self):
+        if getattr(self, 'gallery_view', None) is not None and self.gallery_view.moving:
+            self.gallery_view.finish_moving(sync=True)
         self.loop.quit()
         return True
 
@@ -3145,6 +3168,10 @@ class Settings:
     def restyle(self):
         design.apply_palette(self.colors, self.accent, self.theme_style)
         self.dot_bright = dl.dot_brightness()
+        if hasattr(self, 'gallery_style') and self.gallery_view is not None:
+            from gallery import gallery_css
+            self.gallery_style.load_from_string(gallery_css(self.scale))
+            self.gallery_view.update_look()
         look = '' if not self.fancy else ascii_css(self.accent, self.scale) if self.skin else chars.PANEL
         self.style.load_from_string(css(self.colors, self.accent, self.scale) + look)
         self.sidebar.set_size_request(round(SIDEBAR_W * max(1.0, self.scale)), -1)
@@ -3285,8 +3312,8 @@ class Settings:
                 self._lit(b, status == 'open')
                 self._tooltip(b, {'open': 'In view · click to hide', 'hidden': 'Running, hidden · click to show',
                                   'closed': 'Click to open'}[status])
-            for name in self.cards:
-                self._lit('card-' + name, wt.is_open(name, st))
+            if self.page == 'widgets' and self.gallery_view is not None:
+                self.gallery_view.sync(st)
             self._lit('awake', dd.awake_pid())
             dl.show_switch(self.controls['awake-lid'], prefs.get('awake_lid') is True)
             after = dl.sleep_after()
@@ -3499,6 +3526,7 @@ class Settings:
 
         items = list(self.pictures.items())
         if len(items) > 1:
+            from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
                 list(pool.map(load_one, items))
         else:
@@ -3518,17 +3546,38 @@ class Settings:
         except (ImportError, AttributeError):
             watch = GLib.unix_signal_add
         watch(GLib.PRIORITY_HIGH, signal.SIGTERM, self.quit)
+        self.win.connect('map', lambda *_: GLib.idle_add(self.finish_open))
         self.win.present()
         self.pixels = self.win.get_scale_factor()
-        for work in (self.poll, self.thumbnails):
-            threading.Thread(target=work, daemon=True).start()
         self.loop.run()
         self.win.set_visible(False)
         self.win.get_display().flush()
-        for _, job in self.waiting.values():
-            self.jobs.submit(job)
-        self.jobs.shutdown(wait=True)
+        if self.jobs is not None:
+            for _, job in self.waiting.values():
+                self.jobs.submit(job)
+            self.jobs.shutdown(wait=True)
 
+    def finish_open(self):
+        if self._open_done:
+            return False
+        self._open_done = True
+        from concurrent.futures import ThreadPoolExecutor
+        self.jobs = ThreadPoolExecutor(1)
+        from gallery import gallery_css
+        if hasattr(self, 'gallery_style'):
+            self.gallery_style.load_from_string(gallery_css(self.scale))
+        for key in PAGES:
+            self.build_page(key)
+        self.syncing = True
+        try:
+            self.read_config()
+            self.show_music()
+        finally:
+            self.syncing = False
+        self.turn(self.start_page, False)
+        for work in (self.poll, self.thumbnails):
+            threading.Thread(target=work, daemon=True).start()
+        return False
 
 if __name__ == '__main__':
     dl.write_pid('settings', os.getpid())

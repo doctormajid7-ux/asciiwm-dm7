@@ -23,9 +23,9 @@ from pathlib import Path
 HOME = Path.home()
 UNIT = 'asciiwm.service'
 SCENE_VERSION = 1
-WIDGET_NAMES = ('clock', 'sessions', 'sysmon', 'focus', 'notes', 'todo', 'map', 'jump', 'mission', 'settings', 'clipboard', 'ocr', 'pin', 'shelf', 'network', 'mixer', 'services', 'quick', 'media', 'radar', 'thermal', 'calendar', 'calc', 'stopwatch', 'world', 'procs', 'layouts', 'watch', 'colors', 'updates', 'wifi', 'bluetooth', 'weather', 'risk', 'power')
+WIDGET_NAMES = ('clock', 'sessions', 'sysmon', 'focus', 'notes', 'todo', 'map', 'jump', 'mission', 'settings', 'clipboard', 'ocr', 'pin', 'shelf', 'network', 'mixer', 'services', 'quick', 'media', 'radar', 'thermal', 'calendar', 'calc', 'stopwatch', 'world', 'procs', 'layouts', 'watch', 'colors', 'updates', 'wifi', 'bluetooth', 'weather', 'risk', 'power', 'cat')
 WIDGET_SCRIPTS = {n: ('month.py' if n == 'calendar' else 'jump.py' if n == 'mission' else f'{n}.py') for n in WIDGET_NAMES}
-INTERACTIVE = ('focus', 'notes', 'todo', 'clipboard', 'ocr', 'pin', 'shelf', 'network', 'mixer', 'services', 'quick', 'media', 'radar', 'thermal', 'calendar', 'calc', 'stopwatch', 'world', 'procs', 'layouts', 'watch', 'colors', 'updates', 'wifi', 'bluetooth', 'weather', 'risk', 'power')
+INTERACTIVE = ('focus', 'notes', 'todo', 'clipboard', 'ocr', 'pin', 'shelf', 'network', 'mixer', 'services', 'quick', 'media', 'radar', 'thermal', 'calendar', 'calc', 'stopwatch', 'world', 'procs', 'layouts', 'watch', 'colors', 'updates', 'wifi', 'bluetooth', 'weather', 'risk', 'power', 'cat')
 CARDS = tuple(n for n in INTERACTIVE if n not in ('focus', 'notes', 'todo'))
 
 WIDGET_SIZES = {
@@ -50,8 +50,8 @@ WIDGET_SIZES = {
     'radar': (370, 392), 'thermal': (358, 374),
     'procs': (392, 440), 'layouts': (360, 420), 'watch': (600, 400),
     'colors': (340, 372), 'updates': (408, 440),
-    'wifi': (372, 440), 'bluetooth': (352, 372), 'weather': (352, 356), 'risk': (352, 440),
-    'power': (300, 292),
+    'wifi': (372, 440), 'bluetooth': (352, 372), 'weather': (408, 432), 'risk': (352, 440),
+    'power': (300, 292), 'cat': (500, 416),
 }
 
 
@@ -321,6 +321,51 @@ def focus_window(w) -> bool:
     if isinstance(w, dict):
         return msg_ok('focus', '--id', str(w['id']))
     return msg_ok('focus', '--id', str(w))
+
+
+def _ipc_reply(payload: dict, timeout: float = 0.5):
+    sock = ipc_socket()
+    if not sock:
+        return None
+    try:
+        with pysocket.socket(pysocket.AF_UNIX, pysocket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(sock)
+            s.sendall((json.dumps(payload) + '\n').encode())
+            with s.makefile('rb') as lines:
+                reply = json.loads(lines.readline())
+        return reply if isinstance(reply, dict) and 'Ok' in reply else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _ipc_request(payload: dict, timeout: float = 0.5) -> bool:
+    return _ipc_reply(payload, timeout) is not None
+
+
+def restore_animation(w, to, animate: bool = True):
+    """Move a minimized window back, focus it and play its kept picture on the way."""
+    wid = w.get('id') if isinstance(w, dict) else w
+    try:
+        wid = int(wid)
+        point = [round(float(to[0])), round(float(to[1]))]
+    except (TypeError, ValueError, IndexError):
+        return None
+    return _ipc_reply({'RestoreAnimation': {
+        'window': wid, 'to': point, 'animate': bool(animate)}})
+
+
+def minimize_animation(w, to=None) -> bool:
+    """Ask the canvas to play the close style, and to move the window to `to`."""
+    wid = w.get('id') if isinstance(w, dict) else w
+    try:
+        wid = int(wid)
+        payload = {'window': wid}
+        if to is not None:
+            payload['to'] = [round(float(to[0])), round(float(to[1]))]
+    except (TypeError, ValueError, IndexError):
+        return False
+    return _ipc_request({'MinimizeAnimation': payload}, timeout=1.0)
 
 
 def close_window(w) -> bool:
@@ -668,14 +713,32 @@ def bar_icons_path() -> Path:
     return awm_state() / 'bar-icons.json'
 
 
+_ANIMATION_SPEED_CACHE: tuple[str, int | None, float] | None = None
+
+
 def animation_speed() -> float:
     """The compositor's window animation speed: 0 is slowest, 1 turns animations off."""
+    global _ANIMATION_SPEED_CACHE
+    path = root() / 'config.toml'
     try:
-        data = tomllib.loads((root() / 'config.toml').read_text())
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    name = str(path)
+    if _ANIMATION_SPEED_CACHE is not None and _ANIMATION_SPEED_CACHE[:2] == (name, stamp):
+        return _ANIMATION_SPEED_CACHE[2]
+    try:
+        data = tomllib.loads(path.read_text())
         value = float(data.get('effects', {}).get('animation_speed', 0.5))
     except (OSError, ValueError, TypeError):
         value = 0.5
-    return min(1.0, max(0.0, value))
+    value = min(1.0, max(0.0, value))
+    _ANIMATION_SPEED_CACHE = (name, stamp, value)
+    return value
+
+
+def _minimize_animation_enabled() -> bool:
+    return os.environ.get('AWM_MINIMIZE_ANIM', '1') != '0' and animation_speed() < 0.999
 
 
 def dot_brightness() -> float:
@@ -724,53 +787,6 @@ def bar_icon_target(win: dict, st: dict | None = None) -> tuple[float, float] | 
     if side == 'right':
         return vw - edge - size / 2, vh / 2
     return vw / 2, edge + size / 2
-
-
-def _spawn_minimize_anim(win: dict, st: dict, dest: tuple[float, float]) -> None:
-    """Take a picture of the window and let a short overlay shrink it into its taskbar icon."""
-    speed = animation_speed()
-    if speed >= 0.999 or os.environ.get('AWM_MINIMIZE_ANIM', '1') == '0':
-        return
-    script = root() / 'widgets' / 'minimize_anim.py'
-    if not script.is_file():
-        return
-    rect = screen_rect(win, st)
-    if not rect or rect[2] < 8 or rect[3] < 8:
-        return
-    shot = awm_state() / f'minimize-{win.get("id")}.png'
-    try:
-        if shot.exists():
-            shot.unlink()
-    except OSError:
-        pass
-    reply = canvas_json('screenshot', 'window', '--id', str(win.get('id')), '-o', str(shot), timeout=4)
-    if not (isinstance(reply, dict) and reply.get('Ok')) or not shot.is_file():
-        return
-    ready = awm_state() / f'minimize-{win.get("id")}.ready'
-    try:
-        ready.unlink(missing_ok=True)
-    except OSError:
-        pass
-    spec = {'png': str(shot), 'rect': list(rect), 'target': list(dest), 'speed': speed,
-            'screen': list(viewport(st)), 'ready': str(ready)}
-    try:
-        proc = sp.Popen([sys.executable, str(script), json.dumps(spec)], stdin=sp.DEVNULL,
-                        stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True,
-                        env=dict(os.environ))
-        # Wait until the overlay is on screen, so the window never blinks away uncovered.
-        until = time.monotonic() + 0.40
-        while time.monotonic() < until and proc.poll() is None and not ready.exists():
-            time.sleep(.01)
-    except OSError:
-        try:
-            shot.unlink()
-        except OSError:
-            pass
-    finally:
-        try:
-            ready.unlink(missing_ok=True)
-        except OSError:
-            pass
 
 
 def minimized_map() -> dict:
@@ -823,19 +839,27 @@ def minimize_window(wid, st: dict | None = None) -> bool:
     was_fs = bool(win.get('is_fullscreen'))
     saved[wid_s] = {'pos': [round(win['position'][0]), round(win['position'][1])],
                     'maximized': was_max, 'fullscreen': was_fs}
-    write_json(minimized_path(), saved)
-    _spawn_minimize_anim(win, st, bar_icon_target(win, st) or (viewport(st)[0] / 2, 24))
-    # Fullscreen or maximized windows refuse `move` until restored to floating mode.
-    # Only focus this window when it is not already focused, so minimizing never moves the view.
+    tx, ty = tuck_spot(win, st)
+    ty = min(ty, view_box(st)[1] - win['size'][1] - 6000)
+    to = (round(tx), round(ty))
+    animate = _minimize_animation_enabled()
     if was_fs or was_max:
+        # The window must leave its mode before it can move; animate it where it is.
+        # Only focus this window when it is not already focused, so minimizing never moves the view.
+        if animate:
+            minimize_animation(wid_s)
         if not win.get('is_focused'):
             focus_window(wid_s)
         msg_ok('action', 'toggle-fullscreen' if was_fs else 'maximize-window')
-        time.sleep(0.08)
-    tx, ty = tuck_spot(win, st)
-    ty = min(ty, view_box(st)[1] - win['size'][1] - 6000)
-    # Stay on the current view and on the current window: never jump to another window.
-    return msg_ok('move', '--id', wid_s, str(round(tx)), str(round(ty)))
+        moved = msg_ok('move', '--id', wid_s, str(to[0]), str(to[1]))
+    else:
+        # One request plays the minimize animation and moves the window off-screen.
+        if animate and minimize_animation(wid_s, to):
+            moved = True
+        else:
+            moved = msg_ok('move', '--id', wid_s, str(to[0]), str(to[1]))
+    write_json(minimized_path(), saved)
+    return moved
 
 
 def _window_moved(wid_s: str, pos) -> bool:
@@ -847,6 +871,27 @@ def _window_moved(wid_s: str, pos) -> bool:
     if not win or not win.get('position'):
         return False
     return abs(win['position'][0] - pos[0]) <= 3 and abs(win['position'][1] - pos[1]) <= 3
+
+
+def _move_window_back(wid_s: str, pos) -> bool:
+    """Move a minimized window to its saved canvas position; retry once on lag."""
+    moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
+    if not moved:
+        return False
+    if not _window_moved(wid_s, pos):
+        time.sleep(0.05)
+        moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
+    return moved
+
+
+def _restore_modes(wid_s: str, was_max: bool, was_fs: bool, focus: bool = True) -> bool:
+    """Focus and restore the fullscreen or maximized mode of a restored window."""
+    ok = focus_window(wid_s) if focus else True
+    if was_fs:
+        msg_ok('action', 'toggle-fullscreen')
+    elif was_max:
+        msg_ok('action', 'maximize-window')
+    return ok
 
 
 def restore_window(wid=None, st: dict | None = None) -> bool:
@@ -862,25 +907,18 @@ def restore_window(wid=None, st: dict | None = None) -> bool:
     pos = entry['pos'] if isinstance(entry, dict) else entry
     was_max = bool(entry.get('maximized')) if isinstance(entry, dict) else False
     was_fs = bool(entry.get('fullscreen')) if isinstance(entry, dict) else False
-    # Move it back first, while it is still floating; only forget it once the move took.
-    moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
-    if not moved:
+    reply = restore_animation(wid_s, pos, not was_max and not was_fs)
+    if reply is not None:
+        focused = isinstance(reply.get('Ok'), dict) and 'Focused' in reply['Ok']
+        saved.pop(wid_s, None)
+        write_json(minimized_path(), saved)
+        return _restore_modes(wid_s, was_max, was_fs, focus=not focused)
+    # Older compositor: move the window back on its own.
+    if not _move_window_back(wid_s, pos):
         return False
-    if not _window_moved(wid_s, pos):
-        time.sleep(0.05)
-        moved = msg_ok('move', '--id', wid_s, str(round(pos[0])), str(round(pos[1])))
-        if not moved:
-            return False
     saved.pop(wid_s, None)
     write_json(minimized_path(), saved)
-    ok = focus_window(wid_s)
-    if was_fs:
-        time.sleep(0.06)
-        msg_ok('action', 'toggle-fullscreen')
-    elif was_max:
-        time.sleep(0.06)
-        msg_ok('action', 'maximize-window')
-    return ok
+    return _restore_modes(wid_s, was_max, was_fs)
 
 
 
@@ -1168,11 +1206,14 @@ def shell_colors() -> Path:
 ANIMATION_STYLES = (('pop', 'Pop'), ('fade', 'Fade'), ('fold', 'Paper fold'), ('burn', 'Fire'),
                     ('genie', 'Genie'), ('drop', 'Water drop'), ('shatter', 'Shattered glass'))
 DEFAULT_WINDOWS = {'bg_color': '#202638', 'fg_color': '#e5e9f7', 'corner_radius': 16,
-                   'title_bar_style': 'ascii', 'border_width': 0, 'border_color': '#33415a',
-                   'border_color_focused': '#86e0d1', 'shadow': True}
+                   'title_bar_style': 'ascii', 'title_bar_motif': '', 'border_width': 0,
+                   'border_color': '#33415a', 'border_color_focused': '#86e0d1', 'shadow': True}
 
 
 THEME_STYLES = ('dotmatrix', 'paper', 'slate', 'phosphor', 'brutal')
+THEME_MOTIFS = ('caribbean',)
+TITLE_BAR_MOTIFS = ('caribbean',)
+THEME_FONT_KEYS = ('display', 'brand', 'title')
 
 
 def themes_file() -> Path:
@@ -1227,6 +1268,53 @@ def theme_style(name=None) -> str:
         spec = themes().get(name) if name else None
     style = spec.get('style') if isinstance(spec, dict) else None
     return style if style in THEME_STYLES else 'dotmatrix'
+
+
+def _theme_spec(name=None):
+    """A theme entry by name, or the chosen one when name is None."""
+    if name is None:
+        spec = current_theme()
+    elif name == 'custom':
+        spec = custom_theme_spec()
+    else:
+        spec = themes().get(name) if name else None
+    return spec if isinstance(spec, dict) else None
+
+
+def theme_motif(name=None) -> str:
+    """The optional art-direction motif of a theme; '' means the family look."""
+    spec = _theme_spec(name)
+    motif = spec.get('motif') if spec else None
+    return motif if isinstance(motif, str) and motif in THEME_MOTIFS else ''
+
+
+def theme_icon_pack(name=None) -> str:
+    """The optional SVG icon pack name of a theme; '' keeps the family icons."""
+    spec = _theme_spec(name)
+    pack = spec.get('icon_pack') if spec else None
+    if isinstance(pack, str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}', pack):
+        return pack
+    return ''
+
+
+def theme_title_bar_motif(name=None) -> str:
+    """The optional title-bar motif written to [decorations]; '' uses plain or ascii."""
+    spec = _theme_spec(name)
+    motif = spec.get('title_bar_motif') if spec else None
+    return motif if isinstance(motif, str) and motif in TITLE_BAR_MOTIFS else ''
+
+
+def theme_fonts(name=None) -> dict:
+    """Optional display, brand and title font families for a theme."""
+    spec = _theme_spec(name)
+    raw = spec.get('fonts') if spec else None
+    out = {}
+    if isinstance(raw, dict):
+        for key in THEME_FONT_KEYS:
+            value = raw.get(key)
+            if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}', value.strip()):
+                out[key] = value.strip()
+    return out
 
 
 def theme_accent() -> str | None:
@@ -1315,6 +1403,17 @@ def auto_theme() -> dict:
     key = (path, mtime, prefs().get('theme', ''))
     if _auto_cache and _auto_cache[0] == key:
         return dict(_auto_cache[1])
+    cache_file = awm_state() / 'auto-theme.json'
+    if path:
+        try:
+            got = read_json(cache_file, {}) or {}
+            spec = got.get('spec') if isinstance(got, dict) else None
+            if (isinstance(got, dict) and got.get('key') == list(key) and isinstance(spec, dict)
+                    and isinstance(spec.get('accent'), str) and isinstance(spec.get('bar'), dict)):
+                _auto_cache = (key, spec)
+                return dict(spec)
+        except (OSError, ValueError, TypeError):
+            pass
     if not path:
         pal = {'bg': '#0f1522', 'raised': '#212c40', 'text': '#edf2ff', 'dim': '#9aa8c1', 'line': '#33415a'}
         accent = STILL_ACCENT
@@ -1357,6 +1456,11 @@ def auto_theme() -> dict:
     dim = _mix(text, bg, .48)
     spec = {'accent': accent, 'bar': {'bg': bg, 'raised': raised, 'text': text, 'dim': dim, 'line': line}}
     _auto_cache = (key, spec)
+    if path:
+        try:
+            write_json(cache_file, {'key': list(key), 'spec': spec})
+        except (OSError, TypeError, ValueError):
+            pass
     return dict(spec)
 
 
@@ -1399,7 +1503,8 @@ def save_custom_theme(colors: dict, apply_windows: bool = True) -> bool:
         changes = {('decorations', 'bg_color'): _mix(merged['bg'], merged['raised'], .45),
                    ('decorations', 'fg_color'): merged['text'],
                    ('decorations', 'border_color'): merged['line'],
-                   ('decorations', 'border_color_focused'): merged['accent']}
+                   ('decorations', 'border_color_focused'): merged['accent'],
+                   ('decorations', 'title_bar_motif'): ''}
         if not tune(changes):
             return False
     write_json(prefs_path(), {**prefs(), 'theme': 'custom', 'custom_theme': merged})
@@ -1422,6 +1527,8 @@ def apply_theme(name: str) -> bool:
             value = windows.get(key)
             if isinstance(value, kind) and not (kind is int and isinstance(value, bool)):
                 changes[('decorations', key)] = value
+    if name != 'custom':
+        changes[('decorations', 'title_bar_motif')] = theme_title_bar_motif(name) if isinstance(theme, dict) else ''
     if changes and not tune(changes):
         return False
     set_pref('theme', name)
@@ -1924,8 +2031,9 @@ def thumb_cache_dir() -> Path:
 
 
 BAR_GROUPS = {
-    'Tools': {'launcher': 'Apps', 'favorites': 'Favorites', 'picker': 'Widgets', 'snip': 'Screenshot', 'record': 'Record', 'clipboard': 'Clipboard',
-              'ocr': 'Read text', 'colors': 'Colours', 'notes': 'Notes', 'calc': 'Calculator', 'zen': 'Focus mode'},
+    'Tools': {'launcher': 'Apps', 'favorites': 'Favorites', 'picker': 'Widgets', 'gallery': 'Widget gallery', 'snip': 'Screenshot',
+              'record': 'Record', 'clipboard': 'Clipboard', 'ocr': 'Read text', 'colors': 'Colours', 'notes': 'Notes', 'calc': 'Calculator',
+              'zen': 'Focus mode'},
     'Canvas': {'radar': 'Radar', 'title': 'Title', 'apps': 'App icons', 'background': 'Background'},
     'Status': {'media': 'Media', 'stats': 'CPU, RAM', 'gpu': 'GPU', 'speed': 'Net speed', 'wifi': 'Wi-Fi', 'bluetooth': 'Bluetooth',
                'weather': 'Weather', 'updates': 'Updates', 'awake': 'Keep awake', 'volume': 'Volume', 'mic': 'Mic',
@@ -1933,7 +2041,7 @@ BAR_GROUPS = {
 }
 BAR_PARTS = {name: text for group in BAR_GROUPS.values() for name, text in group.items()}
 
-BAR_FEW = {'launcher', 'favorites', 'snip', 'apps', 'tray', 'volume', 'battery', 'wifi', 'date', 'power'}
+BAR_FEW = {'launcher', 'favorites', 'gallery', 'snip', 'apps', 'tray', 'volume', 'battery', 'wifi', 'date', 'power'}
 BAR_MINIMAL = {'launcher', 'favorites', 'apps', 'volume', 'battery', 'wifi', 'date', 'power'}
 BAR_DEFAULT_HIDE = sorted(set(BAR_PARTS) - BAR_FEW)
 BAR_PRESET_PROFILES = {
@@ -2173,13 +2281,47 @@ def session_path() -> Path:
     return awm_state() / 'session.json'
 
 
+def widget_copy_match(app_id: str, name: str) -> bool:
+    """True for awm-<name> and its numbered copies awm-<name>-<n>."""
+    app = str(app_id or '')
+    base = f'awm-{name}'
+    if app == base:
+        return True
+    if not app.startswith(base + '-'):
+        return False
+    return app[len(base) + 1:].isdigit()
+
+
+def widget_type_of_app(app_id: str) -> str:
+    """Widget name of an awm-<name> or awm-<name>-<n> app id, or ''."""
+    app = str(app_id or '')
+    if not app.startswith('awm-'):
+        return ''
+    rest = app[4:]
+    if rest in WIDGET_NAMES:
+        return rest
+    for name in sorted(WIDGET_NAMES, key=len, reverse=True):
+        if widget_copy_match(app, name):
+            return name
+    return ''
+
+
+def window_by_app(app_id: str, st: dict | None = None) -> dict | None:
+    """Open window or pinned surface with this exact app id."""
+    live = st or state() or {}
+    for w in live.get('windows', []) + live.get('pinned', []):
+        if (w.get('app_id') or '') == app_id:
+            return w
+    return None
+
+
 def session_widgets(st: dict) -> dict:
     """Open widget cards as {name: [x, y]}. Overlays you call up briefly are left out."""
     found = {}
     for w in st.get('windows', []) + st.get('pinned', []):
         app = w.get('app_id') or ''
-        name = app.removeprefix('awm-') if app.startswith('awm-') else ''
-        if name in WIDGET_NAMES and w.get('position'):
+        name = widget_type_of_app(app)
+        if name and w.get('position'):
             found[name] = [round(v) for v in w['position'][:2]]
         elif app.endswith('.hud'):
             found['hud'] = None
@@ -2230,8 +2372,8 @@ def remember_widget_positions(st: dict) -> None:
     changed = False
     for w in (st or {}).get('windows', []):
         app = w.get('app_id') or ''
-        name = app.removeprefix('awm-') if app.startswith('awm-') else ''
-        if name not in WIDGET_NAMES:
+        name = widget_type_of_app(app)
+        if not name:
             continue
         pos = w.get('position')
         if not (isinstance(pos, (list, tuple)) and len(pos) >= 2 and
@@ -2575,10 +2717,9 @@ def clear_pid(name: str) -> None:
 
 
 def widget_running(name: str, st: dict | None = None) -> dict | None:
-    app = f'awm-{name}'
     live = st or state() or {}
     for w in live.get('windows', []) + live.get('pinned', []):
-        if (w.get('app_id') or '') == app:
+        if widget_copy_match(w.get('app_id') or '', name):
             return w
     return None
 

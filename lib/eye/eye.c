@@ -177,6 +177,7 @@ int main(int argc, char **argv) {
     if (viewporter && wl_surface_get_version(surface) >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION)
         viewport = wp_viewporter_get_viewport(viewporter, surface);
     read_detail();
+    st_read_config();
     struct zwlr_layer_surface_v1 *l = zwlr_layer_shell_v1_get_layer_surface(
         shell, surface, NULL, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM, layers[mode]);
     zwlr_layer_surface_v1_add_listener(l, &layer_events, NULL);
@@ -233,6 +234,7 @@ int main(int argc, char **argv) {
                 if (!selected(argv[1]))
                     break;
                 read_detail();
+                st_read_config();
             }
         }
         if (fds[1].revents & POLLIN) {

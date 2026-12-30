@@ -7,7 +7,7 @@ enum scene { EYE, SKULL, INK, MATRIX, TORII, PEAKS, KNOT,
              VINYL, JELLY, KALEIDO, HIGHWAY, BLOOM, CASTLE,
              SHRINE, TITAN, WAVE, PHOENIX, HOURGLASS,
              HOLLOW, THUNDER, CLASH, ANGLER,
-             SHARK, PYTHON, SCORPION, CROCODILE, EAGLE, MANTA, TIGER, TERMINATOR, GENGAR, PSYDUCK, GENGAR_PSYDUCK, SCENES };
+             SHARK, PYTHON, SCORPION, CROCODILE, EAGLE, MANTA, TIGER, TERMINATOR, GENGAR, PSYDUCK, GENGAR_PSYDUCK, STARTERS, SCENES };
 static enum scene mode = EYE;
 static const char *names[] = {"eye", "skull", "ink", "matrix", "torii", "peaks", "knot",
                               "blackhole", "whale", "wheat", "forest", "swarm", "city",
@@ -18,7 +18,7 @@ static const char *names[] = {"eye", "skull", "ink", "matrix", "torii", "peaks",
                               "vinyl", "jelly", "kaleido", "highway", "bloom", "castle",
                               "shrine", "titan", "wave", "phoenix", "hourglass",
                               "hollow", "thunder", "clash", "angler",
-                              "shark", "python", "scorpion", "crocodile", "eagle", "manta", "tiger", "terminator", "gengar", "psyduck", "gengar-psyduck"};
+                              "shark", "python", "scorpion", "crocodile", "eagle", "manta", "tiger", "terminator", "gengar", "psyduck", "gengar-psyduck", "starters"};
 static const char *layers[] = {"awm-vermilion", "awm-skull", "awm-ink",  "awm-matrix",
                                "awm-torii",     "awm-peaks", "awm-knot",
                                "awm-blackhole", "awm-whale", "awm-wheat", "awm-forest", "awm-swarm", "awm-city",
@@ -32,7 +32,7 @@ static const char *layers[] = {"awm-vermilion", "awm-skull", "awm-ink",  "awm-ma
                                "awm-vinyl", "awm-jelly", "awm-kaleido", "awm-highway", "awm-bloom", "awm-castle",
                                "awm-shrine", "awm-titan", "awm-wave", "awm-phoenix", "awm-hourglass",
                                "awm-hollow", "awm-thunder", "awm-clash", "awm-angler",
-                               "awm-shark", "awm-python", "awm-scorpion", "awm-crocodile", "awm-eagle", "awm-manta", "awm-tiger", "awm-terminator", "awm-gengar", "awm-psyduck", "awm-gengar-psyduck"};
+                               "awm-shark", "awm-python", "awm-scorpion", "awm-crocodile", "awm-eagle", "awm-manta", "awm-tiger", "awm-terminator", "awm-gengar", "awm-psyduck", "awm-gengar-psyduck", "awm-web-starters"};
 static bool choose(const char *path) {
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;

@@ -633,6 +633,11 @@ pub enum TitleBarStyle {
     Ascii,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleBarMotif {
+    Caribbean,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WindowAnimationStyle {
     #[default]
@@ -1134,6 +1139,7 @@ pub struct DecorationConfig {
     pub font_weight: FontWeight,
     pub title_align: TitleAlign,
     pub title_bar_style: TitleBarStyle,
+    pub title_bar_motif: Option<TitleBarMotif>,
     pub title_bar_glow: Option<[u8; 4]>,
     pub app_background: AppBackground,
     pub app_background_strength: f64,
@@ -1159,6 +1165,7 @@ impl Default for DecorationConfig {
             font_weight: FontWeight::Medium,
             title_align: TitleAlign::Center,
             title_bar_style: TitleBarStyle::Plain,
+            title_bar_motif: None,
             title_bar_glow: None,
             app_background: AppBackground::Plain,
             app_background_strength: 0.3,

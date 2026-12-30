@@ -66,6 +66,8 @@
     "name": "Ink",
     "about": "Charcoal paper twin of Paper with warm serif titles and thin rules",
     "mode": "dark", "style": "paper",
+    "motif": "caribbean", "icon_pack": "ink-pirate", "title_bar_motif": "caribbean",
+    "fonts": {"display": "Pirata One", "brand": "Pirata One", "title": "IM Fell English"},
     "bar": {"bg": "#1f1b16", "raised": "#2b251f", "text": "#eee6d6", "dim": "#b3a58e", "line": "#4d4235"},
     "accent": "#d99a4e",
     "windows": {"bg_color": "#241f1a", "fg_color": "#eee6d6", "corner_radius": 4, "title_bar_style": "plain",

@@ -425,6 +425,14 @@ impl AsciiWm {
                                 self.request_minimize(&window);
                                 return;
                             }
+                            DecorationHit::MaximizeButton => {
+                                self.swallowed_buttons.insert(button);
+                                self.raise_and_focus(&window, serial);
+                                if !self.stage.is_pinned(&window) {
+                                    self.decoration_toggle_fit(&window);
+                                }
+                                return;
+                            }
                             DecorationHit::PinButton => {
                                 self.swallowed_buttons.insert(button);
                                 self.raise_and_focus(&window, serial);
@@ -722,6 +730,7 @@ impl AsciiWm {
                     );
                 }
                 DecorationHit::MinimizeButton
+                | DecorationHit::MaximizeButton
                 | DecorationHit::PinButton
                 | DecorationHit::Body
                 | DecorationHit::Border(None) => {
@@ -1222,6 +1231,12 @@ impl AsciiWm {
                 DecorationHit::CloseButton => window.send_close(),
                 DecorationHit::MinimizeButton => {
                     self.request_minimize(&window);
+                }
+                DecorationHit::MaximizeButton => {
+                    self.raise_and_focus(&window, serial);
+                    if !self.stage.is_pinned(&window) {
+                        self.decoration_toggle_fit(&window);
+                    }
                 }
                 DecorationHit::PinButton => {
                     self.toggle_pin_for_window(&window);

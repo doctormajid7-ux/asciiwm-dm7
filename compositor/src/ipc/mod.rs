@@ -185,6 +185,7 @@ fn serve_connection(
         }
         let written = match serde_json::from_slice::<Request>(&line[..nl]) {
             Ok(Request::Subscribe) => subscribe(stream, state),
+            Ok(Request::WatchCursor) => watch_cursor(stream, state),
             Ok(Request::PickWindow) => start_ipc_pick(stream, PickKind::Window, state),
             Ok(Request::PickColor) => start_ipc_pick(stream, PickKind::Color, state),
             Ok(request) => write_reply(stream, &dispatch(request, state)),
@@ -240,7 +241,15 @@ pub(crate) fn dispatch(request: Request, state: &mut AsciiWm) -> Reply {
         Request::Bindings => Ok(Response::Bindings(bindings_info(&state.config))),
         Request::DebugCounters => Ok(Response::DebugCounters(state.debug_counters())),
         Request::Subscribe => unreachable!("Subscribe is handled before dispatch"),
+        Request::WatchCursor => unreachable!("WatchCursor is handled before dispatch"),
         Request::Focus(arg) => cmd_focus(arg, state),
+        Request::OpenAnimation(sel) => cmd_open_animation(sel, state),
+        Request::MinimizeAnimation { window, to } => cmd_minimize_animation(window, to, state),
+        Request::RestoreAnimation {
+            window,
+            to,
+            animate,
+        } => cmd_restore_animation(window, to, animate, state),
         Request::Move { window, to } => cmd_move(window, to, state),
         Request::Resize { window, to } => cmd_resize(window, to, state),
         Request::Opacity { window, value } => cmd_opacity(window, value, state),
@@ -277,6 +286,9 @@ fn is_mutating(request: &Request) -> bool {
         Request::Camera(Some(_))
             | Request::Zoom(Some(_))
             | Request::Focus(Some(_))
+            | Request::OpenAnimation(_)
+            | Request::MinimizeAnimation { .. }
+            | Request::RestoreAnimation { .. }
             | Request::Move { to: Some(_), .. }
             | Request::Resize { to: Some(_), .. }
             | Request::Opacity { value: Some(_), .. }
@@ -371,6 +383,22 @@ fn cmd_cursor(state: &mut AsciiWm) -> Reply {
         output: output.name(),
         canvas,
     })
+}
+
+fn cursor_screen_pos(state: &AsciiWm) -> Option<(f64, f64)> {
+    let pointer = state.seat.get_pointer()?;
+    let output = state.active_output()?;
+    let location = pointer.current_location();
+    let (camera, zoom, origin) = {
+        let os = crate::state::output_state(&output);
+        (os.camera, os.zoom, os.layout_position)
+    };
+    let screen = if state.session_lock.is_locked() {
+        location
+    } else {
+        asciiwm::canvas::canvas_to_screen(asciiwm::canvas::CanvasPos(location), camera, zoom).0
+    };
+    Some((origin.x as f64 + screen.x, origin.y as f64 + screen.y))
 }
 
 fn cmd_layout(short: bool, state: &mut AsciiWm) -> Reply {
@@ -631,6 +659,98 @@ fn cmd_focus(arg: Option<WindowSelector>, state: &mut AsciiWm) -> Reply {
     let zoom = NavZoom::from_reset(state.config.zoom_reset_on_activation);
     state.reveal_element(&StageWindow::Client(window), RevealPan::Park(zoom));
     Ok(Response::Focused(Some(info)))
+}
+
+fn animatable_window(
+    sel: Option<WindowSelector>,
+    state: &AsciiWm,
+) -> Result<smithay::desktop::Window, String> {
+    let window = window_by_selector(state, sel.as_ref())?;
+    if window.is_widget() {
+        return Err("this window is a widget and cannot be animated".to_string());
+    }
+    if not_on_screen_yet(state, &window) {
+        return Err("this window is not on screen yet".to_string());
+    }
+    Ok(window)
+}
+
+fn cmd_open_animation(sel: Option<WindowSelector>, state: &mut AsciiWm) -> Reply {
+    let window = animatable_window(sel, state)?;
+    state.start_window_open_animation(&window);
+    Ok(Response::Ok)
+}
+
+fn movable_to_canvas(state: &AsciiWm, window: &smithay::desktop::Window) -> Result<(), String> {
+    if state.is_pinned(window)
+        || state.is_window_fullscreen(window)
+        || not_on_screen_yet(state, window)
+    {
+        return Err(
+            "this window has no canvas position to move: it is pinned, fullscreen, or \
+             not on screen yet"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn move_to_canvas(state: &mut AsciiWm, window: &smithay::desktop::Window, x: i64, y: i64) {
+    let activate = state.focused_window().as_ref() == Some(window) && !window.is_widget();
+    state.map_window_to_rule_point(window, x, y, activate);
+}
+
+fn cmd_minimize_animation(
+    sel: Option<WindowSelector>,
+    to: Option<(i64, i64)>,
+    state: &mut AsciiWm,
+) -> Reply {
+    if let Some((x, y)) = to {
+        check_point(x, y)?;
+    }
+    let window = animatable_window(sel, state)?;
+    if to.is_some() {
+        state.touch_young_window(&window);
+        movable_to_canvas(state, &window)?;
+    }
+    let animated = state.start_window_minimize_animation(&window);
+    if let Some((x, y)) = to {
+        move_to_canvas(state, &window, x, y);
+        return Ok(Response::Ok);
+    }
+    if !animated {
+        return Err("this window could not be captured for its minimize animation".to_string());
+    }
+    Ok(Response::Ok)
+}
+
+fn cmd_restore_animation(
+    sel: Option<WindowSelector>,
+    to: Option<(i64, i64)>,
+    animate: bool,
+    state: &mut AsciiWm,
+) -> Reply {
+    if let Some((x, y)) = to {
+        check_point(x, y)?;
+    }
+    let window = animatable_window(sel, state)?;
+    let Some(id) = state.stage.id_of(&window) else {
+        return Err("this window is not on the stage".to_string());
+    };
+    if let Some((x, y)) = to {
+        state.touch_young_window(&window);
+        movable_to_canvas(state, &window)?;
+        move_to_canvas(state, &window, x, y);
+    }
+    if animate {
+        state.start_window_open_animation(&window);
+    } else {
+        state.minimized_pictures.remove(&id);
+    }
+    state.touch_young_window(&window);
+    let zoom = NavZoom::from_reset(state.config.zoom_reset_on_activation);
+    state.reveal_element(&StageWindow::Client(window.clone()), RevealPan::Park(zoom));
+    Ok(Response::Focused(Some(focused_window_info(state, &window))))
 }
 
 fn focused_window_info(
@@ -1491,10 +1611,12 @@ pub(crate) fn broadcast_event(state: &mut AsciiWm, event: &Event) {
     bytes.push(b'\n');
     let mut subs = std::mem::take(&mut state.ipc_subscribers);
     subs.retain_mut(|sub| {
-        if sub.events.len() >= 64 {
-            sub.events.remove(0);
+        if sub.kind == SubscriberKind::Subscribe {
+            if sub.events.len() >= 64 {
+                sub.events.remove(0);
+            }
+            sub.events.push(bytes.clone());
         }
-        sub.events.push(bytes.clone());
         drain_subscriber(sub)
     });
     state.ipc_subscribers = subs;
@@ -1540,12 +1662,19 @@ fn wait_writable(stream: &UnixStream, deadline: Instant) -> std::io::Result<()> 
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubscriberKind {
+    Subscribe,
+    WatchCursor,
+}
+
 pub struct Subscriber {
     fd: std::os::fd::RawFd,
     stream: UnixStream,
     partial: Vec<u8>,
     queued: Option<Vec<u8>>,
     events: Vec<Vec<u8>>,
+    kind: SubscriberKind,
 }
 
 fn subscribe(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
@@ -1559,6 +1688,12 @@ fn subscribe(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
     let mut bytes = serde_json::to_vec(&Event::State(state_info(state)))?;
     bytes.push(b'\n');
     write_line(stream, &bytes, Instant::now() + WRITE_TIMEOUT)?;
+    if let Some((x, y)) = cursor_screen_pos(state) {
+        state.ipc_last_cursor = Some((x, y));
+        let mut cursor = serde_json::to_vec(&Event::Cursor { x, y })?;
+        cursor.push(b'\n');
+        write_line(stream, &cursor, Instant::now() + WRITE_TIMEOUT)?;
+    }
     let fd = stream.as_raw_fd();
     if !state.ipc_subscribers.iter().any(|s| s.fd == fd) {
         state.ipc_subscribers.push(Subscriber {
@@ -1567,10 +1702,73 @@ fn subscribe(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
             partial: Vec::new(),
             queued: None,
             events: Vec::new(),
+            kind: SubscriberKind::Subscribe,
         });
         state.ipc_last_event_hash = None;
     }
     Ok(())
+}
+
+fn watch_cursor(stream: &UnixStream, state: &mut AsciiWm) -> std::io::Result<()> {
+    let clone = match stream.try_clone() {
+        Ok(c) => c,
+        Err(e) => {
+            return write_reply(stream, &Err(format!("cannot watch cursor: {e}")));
+        }
+    };
+    write_reply(stream, &Ok(Response::Ok))?;
+    if let Some((x, y)) = cursor_screen_pos(state) {
+        state.ipc_last_cursor = Some((x, y));
+        let mut bytes = serde_json::to_vec(&Event::Cursor { x, y })?;
+        bytes.push(b'\n');
+        write_line(stream, &bytes, Instant::now() + WRITE_TIMEOUT)?;
+    }
+    let fd = stream.as_raw_fd();
+    if !state.ipc_subscribers.iter().any(|s| s.fd == fd) {
+        state.ipc_subscribers.push(Subscriber {
+            fd,
+            stream: clone,
+            partial: Vec::new(),
+            queued: None,
+            events: Vec::new(),
+            kind: SubscriberKind::WatchCursor,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn broadcast_cursor_event(state: &mut AsciiWm) {
+    if state.ipc_subscribers.is_empty() {
+        return;
+    }
+    let Some((x, y)) = cursor_screen_pos(state) else {
+        return;
+    };
+    if state.ipc_last_cursor == Some((x, y)) {
+        return;
+    }
+    state.ipc_last_cursor = Some((x, y));
+    let Ok(mut bytes) = serde_json::to_vec(&Event::Cursor { x, y }) else {
+        return;
+    };
+    bytes.push(b'\n');
+    let mut subs = std::mem::take(&mut state.ipc_subscribers);
+    subs.retain_mut(|sub| {
+        if sub.kind == SubscriberKind::WatchCursor {
+            if sub.partial.is_empty() {
+                sub.partial = bytes.clone();
+            } else {
+                sub.queued = Some(bytes.clone());
+            }
+        } else {
+            if sub.events.len() >= 64 {
+                sub.events.remove(0);
+            }
+            sub.events.push(bytes.clone());
+        }
+        drain_subscriber(sub)
+    });
+    state.ipc_subscribers = subs;
 }
 
 pub(crate) fn broadcast_state_event(state: &mut AsciiWm) {
@@ -1594,14 +1792,17 @@ pub(crate) fn broadcast_state_event(state: &mut AsciiWm) {
 
     let mut subs = std::mem::take(&mut state.ipc_subscribers);
     subs.retain_mut(|sub| {
-        if sub.partial.is_empty() {
-            sub.partial = bytes.clone();
-        } else {
-            sub.queued = Some(bytes.clone());
+        if sub.kind == SubscriberKind::Subscribe {
+            if sub.partial.is_empty() {
+                sub.partial = bytes.clone();
+            } else {
+                sub.queued = Some(bytes.clone());
+            }
         }
         drain_subscriber(sub)
     });
     state.ipc_subscribers = subs;
+    broadcast_cursor_event(state);
 }
 
 pub(crate) fn flush_subscriber_outboxes(state: &mut AsciiWm) {

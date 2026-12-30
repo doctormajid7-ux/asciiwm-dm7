@@ -12,7 +12,7 @@ use super::types::{
     AppBackground, BackendConfig, CanvasSize, DecorationConfig, DecorationMode, EffectsConfig,
     FocusPlacement, FontWeight, GpuScope, HotCorners, ModKey, OutputConfig, OutputMode,
     OutputOutlineSettings, OutputPosition, PassList, Pattern, RenderGpu, RestoreWindows,
-    TitleAlign, TitleBarStyle, WidgetKind, WindowAnimationStyle, WindowRule, ZoomMin,
+    TitleAlign, TitleBarMotif, TitleBarStyle, WidgetKind, WindowAnimationStyle, WindowRule, ZoomMin,
 };
 use crate::canvas::{CanvasBounds, POSITION_LIMIT};
 
@@ -317,6 +317,17 @@ pub(super) fn parse_decoration_config(
             TitleBarStyle::Plain
         }
     };
+    let title_bar_motif = match raw.title_bar_motif.as_deref() {
+        Some("caribbean") => Some(TitleBarMotif::Caribbean),
+        Some("none") | Some("") | None => None,
+        Some(other) => {
+            collect_warn(
+                errors,
+                format!("config: unknown title_bar_motif '{other}', using none"),
+            );
+            None
+        }
+    };
     let title_bar_glow = raw
         .title_bar_glow
         .filter(|s| s != "none")
@@ -399,6 +410,7 @@ pub(super) fn parse_decoration_config(
         font_weight,
         title_align,
         title_bar_style,
+        title_bar_motif,
         title_bar_glow,
         app_background,
         app_background_strength: clamp_warn(

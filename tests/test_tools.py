@@ -112,7 +112,8 @@ class Stored(unittest.TestCase):
         hidden_st = {'outputs': [{'active': True, 'size': [1920, 1080]}], 'camera': [0, 0], 'zoom': 1.0,
                      'windows': [{'id': 7, 'app_id': 'firefox', 'position': [100, -9000], 'size': [800, 600],
                                   'is_focused': False}]}
-        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked:
+        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked, \
+                mock.patch.object(dl, 'ipc_socket', return_value=None):
             self.assertTrue(dl.minimize_window(7, fake_st))
             calls = [call.args for call in mocked.call_args_list]
             self.assertFalse([c for c in calls if c and c[0] == 'focus'])
@@ -125,12 +126,14 @@ class Stored(unittest.TestCase):
             self.assertGreaterEqual(mocked.call_count, 4)
         fs_saved = {'7': {'pos': [100, 200], 'maximized': False, 'fullscreen': True}}
         dl.write_json(dl.minimized_path(), fs_saved)
-        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked, mock.patch.object(dl, 'state', return_value=None):
+        with mock.patch.object(dl, 'msg_ok', return_value=True) as mocked, mock.patch.object(dl, 'state', return_value=None), \
+                mock.patch.object(dl, 'ipc_socket', return_value=None):
             self.assertTrue(dl.restore_window(None, hidden_st))
             self.assertIn(('action', 'toggle-fullscreen'), [c.args for c in mocked.call_args_list])
             self.assertEqual(dl.minimized_map(), {})
         dl.write_json(dl.minimized_path(), fs_saved)
-        with mock.patch.object(dl, 'msg_ok', return_value=False), mock.patch.object(dl, 'state', return_value=None):
+        with mock.patch.object(dl, 'msg_ok', return_value=False), mock.patch.object(dl, 'state', return_value=None), \
+                mock.patch.object(dl, 'ipc_socket', return_value=None):
             self.assertFalse(dl.restore_window(None, hidden_st))
             self.assertEqual(dl.minimized_map(), fs_saved)
         dl.write_json(dl.minimized_path(), {})
@@ -640,6 +643,7 @@ class Themes(unittest.TestCase):
         for key in ('bg_color', 'fg_color', 'corner_radius', 'title_bar_style', 'border_width',
                     'border_color', 'border_color_focused', 'shadow'):
             self.assertEqual(changes[('decorations', key)], windows[key])
+        self.assertEqual(changes[('decorations', 'title_bar_motif')], '')
         self.assertEqual(dl.current_theme_name(), 'lickintosh')
         self.assertEqual(dl.theme_accent(), dl.themes()['lickintosh']['accent'])
         self.assertEqual(dl.shell_palette(), dl.themes()['lickintosh']['bar'])
@@ -660,6 +664,81 @@ class Themes(unittest.TestCase):
         self.assertEqual(tune.call_args[0][0][('decorations', 'border_color_focused')], '#ff8800')
         with mock.patch.object(dl, 'tune', return_value=True):
             self.assertTrue(dl.apply_theme(''))
+
+    def test_optional_motif_fields_are_optional_and_safe(self):
+        for name in dl.theme_names():
+            self.assertIn(dl.theme_motif(name), ('',) + dl.THEME_MOTIFS, name)
+            self.assertIn(dl.theme_title_bar_motif(name), ('',) + dl.TITLE_BAR_MOTIFS, name)
+            self.assertIsInstance(dl.theme_fonts(name), dict, name)
+            pack = dl.theme_icon_pack(name)
+            self.assertTrue(pack == '' or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}', pack), name)
+        data = dl.themes()
+        demo = dict(data['midnight'])
+        demo.update({'motif': 'caribbean', 'icon_pack': 'ink-pirate', 'title_bar_motif': 'caribbean',
+                     'fonts': {'display': 'Pirata One', 'brand': 'Pirata One',
+                               'title': 'IM Fell English', 'body': 'Ignored'}})
+        bad = dict(demo, motif='../evil', icon_pack='Bad Pack!', title_bar_motif='nope',
+                   fonts={'display': 'x; color:red', 'title': 7})
+        data['demo'], data['bad'] = demo, bad
+        dl.themes_file().write_text(json.dumps(data))
+        self.assertEqual(dl.theme_motif('demo'), 'caribbean')
+        self.assertEqual(dl.theme_icon_pack('demo'), 'ink-pirate')
+        self.assertEqual(dl.theme_title_bar_motif('demo'), 'caribbean')
+        self.assertEqual(dl.theme_fonts('demo'),
+                         {'display': 'Pirata One', 'brand': 'Pirata One', 'title': 'IM Fell English'})
+        self.assertEqual(dl.theme_motif('bad'), '')
+        self.assertEqual(dl.theme_icon_pack('bad'), '')
+        self.assertEqual(dl.theme_title_bar_motif('bad'), '')
+        self.assertEqual(dl.theme_fonts('bad'), {})
+        with mock.patch.object(dl, 'tune', return_value=True) as tune:
+            self.assertTrue(dl.apply_theme('demo'))
+        self.assertEqual(tune.call_args[0][0][('decorations', 'title_bar_motif')], 'caribbean')
+        with mock.patch.object(dl, 'tune', return_value=True) as tune:
+            self.assertTrue(dl.apply_theme('midnight'))
+        self.assertEqual(tune.call_args[0][0][('decorations', 'title_bar_motif')], '')
+
+    def test_ink_caribbean_assets_svg_loader_and_fallback(self):
+        ink = dl.themes()['ink']
+        self.assertEqual(dl.theme_motif('ink'), 'caribbean')
+        self.assertEqual(dl.theme_icon_pack('ink'), 'ink-pirate')
+        self.assertEqual(dl.theme_title_bar_motif('ink'), 'caribbean')
+        self.assertEqual(dl.theme_fonts('ink'),
+                         {'display': 'Pirata One', 'brand': 'Pirata One', 'title': 'IM Fell English'})
+        for name in ('Doto.ttf', 'Geist.ttf', 'PirataOne-Regular.ttf', 'IMFeENrm28P.ttf'):
+            self.assertTrue((ROOT / 'assets/fonts' / name).is_file(), name)
+        icons = ROOT / 'lib/assets/themes/ink-pirate/icons'
+        for name in ('compass', 'scroll', 'inkwell', 'spyglass', 'skull', 'anchor', 'chest', 'lantern'):
+            text = (icons / f'{name}.svg').read_text()
+            self.assertIn('viewBox="0 0 24 24"', text, name)
+            self.assertIn('stroke-linecap="round"', text, name)
+        if str(ROOT / 'lib/widgets') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'lib/widgets'))
+        import cairo
+        import design
+        import dotmatrix
+        old = (design.STYLE, {k: getattr(design, k) for k in (
+            'TEXT', 'MUTED', 'DIM', 'LED', 'BORDER', 'SURFACE', 'FONT_DOT', 'MOTIF', 'MOTIF_ICON_PACK')})
+        try:
+            design.apply_palette(ink['bar'], ink['accent'], ink['style'], ink['motif'], ink['fonts'])
+            self.assertEqual(design.MOTIF, 'caribbean')
+            self.assertEqual(design.MOTIF_ICON_PACK, 'ink-pirate')
+            self.assertEqual(dotmatrix.svg_icon_path('apps').name, 'compass.svg')
+            self.assertIsNone(dotmatrix.svg_icon_path('no-such-symbol'))
+            dotmatrix._SVG_CACHE.clear()
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
+            dotmatrix.draw_icon(cairo.Context(surface), 'apps', 0, 0, 16, 16, design.TEXT)
+            self.assertIn(('apps', 16, design.TEXT.upper()), dotmatrix._SVG_CACHE)
+            surface2 = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
+            dotmatrix.draw_icon(cairo.Context(surface2), 'apps', 0, 0, 16, 16, design.TEXT)
+            self.assertEqual(len(dotmatrix._SVG_CACHE), 1)
+            design.apply_style('paper')
+            self.assertIsNone(dotmatrix.svg_icon_path('apps'))
+            self.assertFalse(dotmatrix._draw_svg_icon(cairo.Context(surface), 'apps', 0, 0, 16, 16, design.TEXT, 1.0))
+        finally:
+            dotmatrix._SVG_CACHE.clear()
+            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'])
+        self.assertEqual(design.STYLE, 'dotmatrix')
+        self.assertEqual(design.MOTIF, '')
 
     def test_unknown_or_failed_theme_keeps_the_current_one(self):
         self.assertFalse(dl.apply_theme('nope'))
@@ -737,6 +816,15 @@ class Themes(unittest.TestCase):
         self.assertNotIn('repeating-linear-gradient', design.card_css(1.0))
         design.apply_style('dotmatrix')
         self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('dot', True, True))
+        design.apply_style('paper', 'caribbean', {'display': 'Pirata One', 'title': 'IM Fell English'})
+        self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR),
+                         ('caribbean', 'ink-pirate', 'caribbean'))
+        self.assertIn('Pirata One', design.FONT_DOT)
+        self.assertIn('IM Fell English', design.FONT_TITLE)
+        design.apply_style('paper', 'unknown', {'display': '../bad'})
+        self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR), ('', '', ''))
+        self.assertEqual(design.FONT_DOT, design.STYLES['paper']['font_display'])
+        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('line', False, False))
         def filled(css, name):
             for marker in ('{design.', '{px(', '{accent', '{ink', '{text', '{muted', '{dim', '{name', '{key', '{scale'):
                 self.assertNotIn(marker, css, name)

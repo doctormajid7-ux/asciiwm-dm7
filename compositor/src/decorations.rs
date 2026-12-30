@@ -3,7 +3,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::utils::{Logical, Point, Rectangle, Size, Transform};
 
-use asciiwm::config::{DecorationConfig, TitleAlign, TitleBarStyle};
+use asciiwm::config::{DecorationConfig, TitleAlign, TitleBarMotif, TitleBarStyle};
 
 use crate::title_glow::TitleGlow;
 
@@ -20,6 +20,7 @@ pub struct WindowDecoration {
     pub pinned: bool,
     pub pin_button: bool,
     pub corner_radius: i32,
+    motif: Option<TitleBarMotif>,
     glow: Option<TitleGlow>,
     fonts_ready: bool,
 }
@@ -28,6 +29,7 @@ pub struct WindowDecoration {
 pub enum DecorationHit {
     TitleBar,
     MinimizeButton,
+    MaximizeButton,
     PinButton,
     CloseButton,
     ResizeBorder(xdg_toplevel::ResizeEdge),
@@ -83,6 +85,7 @@ impl WindowDecoration {
             pinned: false,
             pin_button: true,
             corner_radius,
+            motif: config.title_bar_motif,
             fonts_ready: asciiwm::text::fonts_ready(),
         }
     }
@@ -110,6 +113,7 @@ impl WindowDecoration {
             && title == self.title
             && corner_radius == self.corner_radius
             && pin_percent == self.scale_percent
+            && config.title_bar_motif == self.motif
             && fonts_ready == self.fonts_ready
         {
             return false;
@@ -120,6 +124,7 @@ impl WindowDecoration {
         self.scale = scale;
         self.corner_radius = corner_radius;
         self.scale_percent = pin_percent;
+        self.motif = config.title_bar_motif;
         self.fonts_ready = fonts_ready;
         self.title.clear();
         self.title.push_str(title);
@@ -249,19 +254,22 @@ pub fn title_bar_contains(
         && y >= bar_top
         && y < bar_bottom
         && !close_button_contains(pos, window_loc, width, bar_height)
+        && !maximize_button_contains(pos, window_loc, width, bar_height)
         && !pin_button_contains(pos, window_loc, width, bar_height)
         && !minimize_button_contains(pos, window_loc, width, bar_height)
 }
 
 pub fn pin_button_rect(
     window_loc: Point<f64, Logical>,
-    width: i32,
+    _width: i32,
     bar_height: i32,
 ) -> Rectangle<f64, Logical> {
     let btn_size = f64::from(bar_height);
-    let close = close_button_rect(window_loc, width, bar_height);
     Rectangle::new(
-        Point::from((close.loc.x - btn_size, close.loc.y)),
+        Point::from((
+            window_loc.x + f64::from(CLOSE_BTN_RIGHT_PAD),
+            window_loc.y - btn_size,
+        )),
         Size::from((btn_size, btn_size)),
     )
 }
@@ -279,15 +287,41 @@ pub fn pin_button_contains(
         && pos.y < rect.loc.y + rect.size.h
 }
 
+pub fn maximize_button_rect(
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> Rectangle<f64, Logical> {
+    let btn_size = f64::from(bar_height);
+    let close = close_button_rect(window_loc, width, bar_height);
+    Rectangle::new(
+        Point::from((close.loc.x - btn_size, close.loc.y)),
+        Size::from((btn_size, btn_size)),
+    )
+}
+
+pub fn maximize_button_contains(
+    pos: Point<f64, Logical>,
+    window_loc: Point<f64, Logical>,
+    width: i32,
+    bar_height: i32,
+) -> bool {
+    let rect = maximize_button_rect(window_loc, width, bar_height);
+    pos.x >= rect.loc.x
+        && pos.x < rect.loc.x + rect.size.w
+        && pos.y >= rect.loc.y
+        && pos.y < rect.loc.y + rect.size.h
+}
+
 pub fn minimize_button_rect(
     window_loc: Point<f64, Logical>,
     width: i32,
     bar_height: i32,
 ) -> Rectangle<f64, Logical> {
     let btn_size = f64::from(bar_height);
-    let pin = pin_button_rect(window_loc, width, bar_height);
+    let maximize = maximize_button_rect(window_loc, width, bar_height);
     Rectangle::new(
-        Point::from((pin.loc.x - btn_size, pin.loc.y)),
+        Point::from((maximize.loc.x - btn_size, maximize.loc.y)),
         Size::from((btn_size, btn_size)),
     )
 }
@@ -430,6 +464,22 @@ fn draw_title_bar(
 
     let mut pixels = vec![0u8; rgba_len(w, h)];
 
+    if config.title_bar_motif == Some(TitleBarMotif::Caribbean) {
+        let bar = draw_caribbean_title_bar(
+            &mut pixels,
+            w,
+            h,
+            s,
+            focused,
+            title,
+            pinned,
+            show_pin,
+            corner_radius,
+            config,
+        );
+        return (bar, None);
+    }
+
     for y in 0..h {
         for x in 0..w {
             let idx = ((y * w + x) * 4) as usize;
@@ -484,43 +534,49 @@ fn draw_title_bar(
     draw_line(&mut pixels, w, x0, y1, x1, y0, fg, line_w);
 
     if show_pin {
-        let pin_x = btn_x - btn_size;
         let pm = (btn_size as f64 * 0.28).round().max(1.0) as i32;
         let lw = line_w * 0.65;
-        let px0 = pin_x + pm;
-        let py0 = pm;
-        let px1 = pin_x + btn_size - pm;
-        let py1 = h - pm;
-        draw_line(&mut pixels, w, px0, py0, px1, py0, fg, lw);
-        draw_line(&mut pixels, w, px0, py1, px1, py1, fg, lw);
-        draw_line(&mut pixels, w, px0, py0, px0, py1, fg, lw);
-        draw_line(&mut pixels, w, px1, py0, px1, py1, fg, lw);
-        if pinned {
-            let r = (h as f64 * 0.14).round().max(1.5);
-            draw_filled_circle(
-                &mut pixels,
-                w,
-                (pin_x + btn_size / 2) as f64,
-                h as f64 / 2.0,
-                r,
-                fg,
-            );
-        }
-        let min_x = pin_x - btn_size;
+        let max_x = btn_x - btn_size;
+        let qx0 = max_x + pm;
+        let qy0 = pm;
+        let qx1 = max_x + btn_size - pm;
+        let qy1 = h - pm;
+        draw_line(&mut pixels, w, qx0, qy0, qx1, qy0, fg, lw);
+        draw_line(&mut pixels, w, qx0, qy1, qx1, qy1, fg, lw);
+        draw_line(&mut pixels, w, qx0, qy0, qx0, qy1, fg, lw);
+        draw_line(&mut pixels, w, qx1, qy0, qx1, qy1, fg, lw);
+
+        let min_x = max_x - btn_size;
         let mx0 = min_x + pm;
         let mx1 = min_x + btn_size - pm;
         draw_line(&mut pixels, w, mx0, h / 2, mx1, h / 2, fg, lw);
+
+        let pin_cx = (CLOSE_BTN_RIGHT_PAD * s) as f64 + btn_size as f64 / 2.0;
+        let ring_cy = h as f64 * 0.38;
+        let ring_r = (h as f64 * 0.16).round().max(1.5);
+        let stem_top = (ring_cy + ring_r) as i32;
+        let stem_bottom = (h as f64 - f64::from(pm)).max(f64::from(stem_top));
+        draw_line(
+            &mut pixels,
+            w,
+            pin_cx as i32,
+            stem_top,
+            pin_cx as i32,
+            stem_bottom.ceil() as i32,
+            fg,
+            lw,
+        );
+        if pinned {
+            draw_filled_circle(&mut pixels, w, pin_cx, ring_cy, ring_r, fg);
+        } else {
+            draw_ring(&mut pixels, w, pin_cx, ring_cy, ring_r, lw, fg);
+        }
     }
 
-    let base_left_pad = CLOSE_BTN_RIGHT_PAD * s + margin;
-    let left_pad = if pinned {
-        let r = (h as f64 * 0.16).round().max(2.0);
-        let cx = base_left_pad as f64 + r;
-        let cy = h as f64 / 2.0;
-        draw_filled_circle(&mut pixels, w, cx, cy, r, fg);
-        base_left_pad + (2.0 * r).round() as i32 + TITLE_TEXT_GAP * s
+    let left_pad = if show_pin {
+        CLOSE_BTN_RIGHT_PAD * s + h + TITLE_TEXT_GAP * s
     } else {
-        base_left_pad
+        CLOSE_BTN_RIGHT_PAD * s + margin
     };
     let right_limit = if show_pin {
         btn_x - 2 * btn_size - TITLE_TEXT_GAP * s
@@ -558,6 +614,438 @@ fn draw_title_bar(
         None,
     );
     (bar, None)
+}
+
+const CARIBBEAN_OAK: [u8; 4] = [31, 27, 22, 255];
+const CARIBBEAN_OAK_DIM: [u8; 4] = [24, 21, 17, 255];
+const CARIBBEAN_GRAIN: [u8; 4] = [43, 35, 26, 140];
+const CARIBBEAN_SEAM: [u8; 4] = [15, 12, 9, 160];
+const CARIBBEAN_BRASS: [u8; 4] = [217, 154, 78, 255];
+const CARIBBEAN_BRASS_DIM: [u8; 4] = [126, 106, 80, 255];
+const CARIBBEAN_BRASS_LIGHT: [u8; 4] = [242, 194, 122, 220];
+const CARIBBEAN_PARCHMENT: [u8; 4] = [232, 216, 180, 255];
+const CARIBBEAN_INK: [u8; 4] = [42, 29, 20, 255];
+const CARIBBEAN_WAX: [u8; 4] = [158, 59, 43, 255];
+const CARIBBEAN_CREAM: [u8; 4] = [244, 233, 208, 255];
+const CARIBBEAN_IRON: [u8; 4] = [107, 97, 82, 255];
+
+fn caribbean_hash(a: u32, b: u32) -> u32 {
+    let mut x = a
+        .wrapping_mul(374_761_393)
+        .wrapping_add(b.wrapping_mul(668_265_263));
+    x = (x ^ (x >> 13)).wrapping_mul(1_274_126_177);
+    x ^ (x >> 16)
+}
+
+fn caribbean_set(pixels: &mut [u8], w: i32, h: i32, x: i32, y: i32, color: [u8; 4]) {
+    if x < 0 || y < 0 || x >= w || y >= h {
+        return;
+    }
+    let idx = ((y * w + x) * 4) as usize;
+    if idx + 3 < pixels.len() {
+        pixels[idx..idx + 4].copy_from_slice(&color);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn caribbean_fill_rect(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    color: [u8; 4],
+) {
+    let x0 = x0.max(0);
+    let y0 = y0.max(0);
+    let x1 = x1.min(w);
+    let y1 = y1.min(h);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let idx = ((y * w + x) * 4) as usize;
+            if idx + 3 < pixels.len() {
+                blend(&mut pixels[idx..idx + 4], color, 255);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn caribbean_stud(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    s: i32,
+    maximize: bool,
+) {
+    let stud = if maximize {
+        [196, 142, 78, 255]
+    } else {
+        [176, 128, 72, 255]
+    };
+    draw_filled_circle(pixels, w, cx, cy, r, stud);
+    draw_ring(
+        pixels,
+        w,
+        cx,
+        cy,
+        r,
+        (1.2 * s as f64).max(1.0),
+        CARIBBEAN_INK,
+    );
+    let arm = r * 0.42;
+    let lw = (1.6 * s as f64).max(1.2);
+    if maximize {
+        let x0 = (cx - arm).round() as i32;
+        let x1 = (cx + arm).round() as i32;
+        let y0 = (cy - arm).round() as i32;
+        let y1 = (cy + arm).round() as i32;
+        draw_line(pixels, w, x0, y0, x1, y0, CARIBBEAN_INK, lw);
+        draw_line(pixels, w, x1, y0, x1, y1, CARIBBEAN_INK, lw);
+        draw_line(pixels, w, x1, y1, x0, y1, CARIBBEAN_INK, lw);
+        draw_line(pixels, w, x0, y1, x0, y0, CARIBBEAN_INK, lw);
+    } else {
+        draw_line(
+            pixels,
+            w,
+            (cx - arm).round() as i32,
+            cy.round() as i32,
+            (cx + arm).round() as i32,
+            cy.round() as i32,
+            CARIBBEAN_INK,
+            lw,
+        );
+    }
+    let _ = h;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_caribbean_title_bar(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    s: i32,
+    focused: bool,
+    title: &str,
+    pinned: bool,
+    show_pin: bool,
+    corner_radius: i32,
+    config: &DecorationConfig,
+) -> MemoryRenderBuffer {
+    let oak = if focused { CARIBBEAN_OAK } else { CARIBBEAN_OAK_DIM };
+    for y in 0..h {
+        for x in 0..w {
+            caribbean_set(pixels, w, h, x, y, oak);
+        }
+    }
+
+    let sw = s.max(1) as f64;
+    let brass = if focused {
+        CARIBBEAN_BRASS
+    } else {
+        CARIBBEAN_BRASS_DIM
+    };
+    let grain = if focused {
+        CARIBBEAN_GRAIN
+    } else {
+        [43, 35, 26, 90]
+    };
+    draw_line(pixels, w, 0, h / 3, w - 1, h / 3, grain, sw);
+    draw_line(pixels, w, 0, 2 * h / 3, w - 1, 2 * h / 3, grain, sw);
+    draw_line(pixels, w, 0, h / 2, w - 1, h / 2, CARIBBEAN_SEAM, sw);
+
+    let top_rule = if focused {
+        CARIBBEAN_BRASS_LIGHT
+    } else {
+        [126, 106, 80, 150]
+    };
+    draw_line(pixels, w, 0, 0, w - 1, 0, top_rule, 2.0 * sw);
+    draw_line(pixels, w, 0, h - 1, w - 1, h - 1, brass, sw.max(1.0));
+
+    let inset = 2 * s;
+    let bracket = 5 * s;
+    let bw = (1.4 * sw).max(1.4);
+    for (cx, cy, dx, dy) in [
+        (inset, inset, 1, 1),
+        (w - 1 - inset, inset, -1, 1),
+        (inset, h - 1 - inset, 1, -1),
+        (w - 1 - inset, h - 1 - inset, -1, -1),
+    ] {
+        draw_line(pixels, w, cx, cy, cx + dx * bracket, cy, brass, bw);
+        draw_line(pixels, w, cx, cy, cx, cy + dy * bracket, brass, bw);
+    }
+
+    let nail_r = (1.35 * sw).max(1.0);
+    for nx in [inset + bracket + 5 * s, w - inset - bracket - 5 * s] {
+        if nx > inset + bracket && nx < w - inset - bracket {
+            draw_filled_circle(pixels, w, f64::from(nx), f64::from(h) / 2.0, nail_r, CARIBBEAN_IRON);
+            draw_filled_circle(
+                pixels,
+                w,
+                f64::from(nx) - nail_r * 0.3,
+                f64::from(h) / 2.0 - nail_r * 0.3,
+                nail_r * 0.35,
+                [170, 156, 136, 180],
+            );
+        }
+    }
+
+    let btn_size = h;
+    let btn_x = w - btn_size - CLOSE_BTN_RIGHT_PAD * s;
+    let close_cx = btn_x as f64 + btn_size as f64 / 2.0;
+    let cy = h as f64 / 2.0;
+    let seal_r = (btn_size as f64 * 0.27).max(2.0);
+    draw_filled_circle(pixels, w, close_cx, cy, seal_r, CARIBBEAN_WAX);
+    draw_ring(
+        pixels,
+        w,
+        close_cx,
+        cy,
+        seal_r - 0.8 * sw,
+        1.2 * sw,
+        [112, 38, 27, 255],
+    );
+    let arm = seal_r * 0.42;
+    let cross = (1.8 * sw).max(1.4);
+    draw_line(
+        pixels,
+        w,
+        (close_cx - arm).round() as i32,
+        cy.round() as i32,
+        (close_cx + arm).round() as i32,
+        cy.round() as i32,
+        CARIBBEAN_CREAM,
+        cross,
+    );
+    draw_line(
+        pixels,
+        w,
+        close_cx.round() as i32,
+        (cy - arm).round() as i32,
+        close_cx.round() as i32,
+        (cy + arm).round() as i32,
+        CARIBBEAN_CREAM,
+        cross,
+    );
+
+    let max_x0 = btn_x - btn_size;
+    let min_x0 = max_x0 - btn_size;
+    if show_pin {
+        let stud_r = (btn_size as f64 * 0.21).max(2.0);
+        caribbean_stud(
+            pixels,
+            w,
+            h,
+            max_x0 as f64 + btn_size as f64 / 2.0,
+            cy,
+            stud_r,
+            s,
+            true,
+        );
+        caribbean_stud(
+            pixels,
+            w,
+            h,
+            min_x0 as f64 + btn_size as f64 / 2.0,
+            cy,
+            stud_r,
+            s,
+            false,
+        );
+        let pin_cx = f64::from(CLOSE_BTN_RIGHT_PAD * s) + btn_size as f64 / 2.0;
+        let ring_cy = h as f64 * 0.40;
+        let ring_r = (h as f64 * 0.14).max(1.5);
+        let stem_top = (ring_cy + ring_r).round() as i32;
+        let stem_bottom = ((h as f64 * 0.68).round() as i32).max(stem_top);
+        draw_line(
+            pixels,
+            w,
+            pin_cx.round() as i32,
+            stem_top,
+            pin_cx.round() as i32,
+            stem_bottom,
+            brass,
+            (1.6 * sw).max(1.2),
+        );
+        if pinned {
+            draw_filled_circle(pixels, w, pin_cx, ring_cy, ring_r, CARIBBEAN_WAX);
+            draw_ring(
+                pixels,
+                w,
+                pin_cx,
+                ring_cy,
+                ring_r,
+                1.2 * sw,
+                brass,
+            );
+        } else {
+            draw_ring(
+                pixels,
+                w,
+                pin_cx,
+                ring_cy,
+                ring_r,
+                (1.6 * sw).max(1.2),
+                brass,
+            );
+        }
+    }
+
+    let margin = 2 * s;
+    let left_pad = if show_pin {
+        CLOSE_BTN_RIGHT_PAD * s + h + TITLE_TEXT_GAP * s
+    } else {
+        CLOSE_BTN_RIGHT_PAD * s + margin
+    };
+    let right_limit = if show_pin {
+        btn_x - 2 * btn_size - TITLE_TEXT_GAP * s
+    } else {
+        btn_x - TITLE_TEXT_GAP * s
+    };
+    let available = right_limit - left_pad;
+    if available > 0 && !title.is_empty() {
+        let font_name = "IM FELL English";
+        let font_px = (config.font_size as f32 * PT_TO_PX * s as f32).max(1.0);
+        let inner_max = (available - 12 * s).max(1);
+        let (text, text_w) = asciiwm::text::fit_text(
+            title,
+            font_name,
+            font_px,
+            config.font_weight,
+            inner_max,
+        );
+        if !text.is_empty() {
+            let ribbon_w = (text_w + 12 * s).clamp(8 * s, available.max(8 * s));
+            let ribbon_h = ((h as f64) * 0.66).round().max(1.0) as i32;
+            let center_x = match config.title_align {
+                TitleAlign::Left => left_pad + ribbon_w / 2,
+                TitleAlign::Center => (w / 2)
+                    .min(right_limit - ribbon_w / 2)
+                    .max(left_pad + ribbon_w / 2),
+            };
+            let rx = center_x - ribbon_w / 2;
+            let ry = (h - ribbon_h) / 2;
+            caribbean_fill_rect(
+                pixels,
+                w,
+                h,
+                rx + s,
+                ry + s,
+                rx + ribbon_w + s,
+                ry + ribbon_h + s,
+                [0, 0, 0, 80],
+            );
+            caribbean_fill_rect(
+                pixels,
+                w,
+                h,
+                rx,
+                ry,
+                rx + ribbon_w,
+                ry + ribbon_h,
+                CARIBBEAN_PARCHMENT,
+            );
+            let torn = (2 * s).max(1) as u32;
+            for yy in ry..(ry + ribbon_h) {
+                let lcut = (caribbean_hash(yy.max(0) as u32, 31) % (torn + 1)) as i32;
+                let rcut = (caribbean_hash(yy.max(0) as u32, 97) % (torn + 1)) as i32;
+                for dx in 0..lcut {
+                    caribbean_set(pixels, w, h, rx + dx, yy, oak);
+                }
+                for dx in 0..rcut {
+                    caribbean_set(pixels, w, h, rx + ribbon_w - 1 - dx, yy, oak);
+                }
+            }
+            for xx in rx..(rx + ribbon_w) {
+                let tcut = (caribbean_hash(xx.max(0) as u32, 53) % (torn / 2 + 1)) as i32;
+                let bcut = (caribbean_hash(xx.max(0) as u32, 149) % (torn / 2 + 1)) as i32;
+                for dy in 0..tcut {
+                    caribbean_set(pixels, w, h, xx, ry + dy, oak);
+                }
+                for dy in 0..bcut {
+                    caribbean_set(pixels, w, h, xx, ry + ribbon_h - 1 - dy, oak);
+                }
+            }
+            draw_line(
+                pixels,
+                w,
+                rx,
+                ry,
+                rx + ribbon_w - 1,
+                ry,
+                [58, 36, 20, 170],
+                sw.max(1.0),
+            );
+            draw_line(
+                pixels,
+                w,
+                rx,
+                ry + ribbon_h - 1,
+                rx + ribbon_w - 1,
+                ry + ribbon_h - 1,
+                [58, 36, 20, 170],
+                sw.max(1.0),
+            );
+            let origin_x = center_x - text_w / 2;
+            asciiwm::text::rasterize_into(
+                pixels,
+                w,
+                h,
+                &text,
+                font_name,
+                font_px,
+                config.font_weight,
+                CARIBBEAN_INK,
+                origin_x,
+            );
+            let ux0 = origin_x.max(rx + 2 * s);
+            let ux1 = (origin_x + text_w).min(rx + ribbon_w - 2 * s);
+            if ux1 > ux0 {
+                draw_line(
+                    pixels,
+                    w,
+                    ux0,
+                    (ry + ribbon_h - 2 * s).max(ry),
+                    ux1,
+                    (ry + ribbon_h - 2 * s).max(ry),
+                    [58, 36, 20, 160],
+                    sw.max(1.0),
+                );
+            }
+        }
+    }
+
+    let radius = f64::from(corner_radius.max(0) * s);
+    if radius > 0.0 {
+        for y in 0..h {
+            for x in 0..w {
+                let a = corner_alpha_at(x, y, w, radius);
+                if a < 1.0 {
+                    let idx = ((y * w + x) * 4) as usize;
+                    if idx + 3 < pixels.len() {
+                        for c in 0..3 {
+                            pixels[idx + c] = (f64::from(pixels[idx + c]) * a) as u8;
+                        }
+                        pixels[idx + 3] = (255.0 * a) as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    MemoryRenderBuffer::from_slice(
+        pixels,
+        Fourcc::Abgr8888,
+        (w, h),
+        s,
+        Transform::Normal,
+        None,
+    )
 }
 
 pub(crate) fn bar_fill(x: i32, y: i32, w: i32, radius: i32, h: i32, bg: [u8; 4]) -> [u8; 4] {
@@ -615,23 +1103,28 @@ fn ascii_line(
 
     let btn_x = w - h - CLOSE_BTN_RIGHT_PAD * s;
     put("[x]", btn_x + (h - measure("[x]")) / 2, fg, false);
-    let pin_x = btn_x - h;
-    let min_x = pin_x - h;
+    let max_x = btn_x - h;
+    let min_x = max_x - h;
     if show_pin {
+        put("[+]", max_x + (h - measure("[+]")) / 2, fg, false);
+        put("[_]", min_x + (h - measure("[_]")) / 2, fg, false);
         let pin_text = if pinned { "[*]" } else { "[p]" };
         put(
             pin_text,
-            pin_x + (h - measure(pin_text)) / 2,
+            CLOSE_BTN_RIGHT_PAD * s + (h - measure(pin_text)) / 2,
             fg,
             false,
         );
-        put("[_]", min_x + (h - measure("[_]")) / 2, fg, false);
     }
 
     let dash = if focused { "=" } else { "-" };
     let step = (f64::from(measure(&dash.repeat(32))) / 32.0).max(1.0);
     let rule = |from: i32, to: i32| dash.repeat((f64::from(to - from) / step).max(0.0) as usize);
-    let left = 2 * CLOSE_BTN_RIGHT_PAD * s;
+    let left = if show_pin {
+        CLOSE_BTN_RIGHT_PAD * s + h + TITLE_TEXT_GAP * s
+    } else {
+        2 * CLOSE_BTN_RIGHT_PAD * s
+    };
     let right = if show_pin { min_x } else { btn_x };
     if right <= left {
         return parts;
@@ -697,6 +1190,46 @@ fn draw_filled_circle(pixels: &mut [u8], stride: i32, cx: f64, cy: f64, r: f64, 
             let dy = py as f64 + 0.5 - cy;
             let dist = (dx * dx + dy * dy).sqrt();
             let cov = (r + 0.5 - dist).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            let idx = ((py * stride + px) * 4) as usize;
+            if idx + 3 >= pixels.len() {
+                continue;
+            }
+            let a = (color[3] as f64 / 255.0 * cov).min(1.0);
+            let inv_a = 1.0 - a;
+            pixels[idx] = (color[0] as f64 * a + pixels[idx] as f64 * inv_a) as u8;
+            pixels[idx + 1] = (color[1] as f64 * a + pixels[idx + 1] as f64 * inv_a) as u8;
+            pixels[idx + 2] = (color[2] as f64 * a + pixels[idx + 2] as f64 * inv_a) as u8;
+            pixels[idx + 3] =
+                (pixels[idx + 3] as f64 + a * 255.0 * (1.0 - pixels[idx + 3] as f64 / 255.0)) as u8;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_ring(
+    pixels: &mut [u8],
+    stride: i32,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    thickness: f64,
+    color: [u8; 4],
+) {
+    let height = pixels.len() as i32 / (stride * 4);
+    let x_min = (cx - r - 1.0).floor().max(0.0) as i32;
+    let x_max = (cx + r + 1.0).ceil().min(stride as f64) as i32;
+    let y_min = (cy - r - 1.0).floor().max(0.0) as i32;
+    let y_max = (cy + r + 1.0).ceil().min(height as f64) as i32;
+    let half = thickness * 0.5 + 0.5;
+    for py in y_min..y_max {
+        for px in x_min..x_max {
+            let dx = px as f64 + 0.5 - cx;
+            let dy = py as f64 + 0.5 - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let cov = (half - (dist - r).abs()).clamp(0.0, 1.0);
             if cov <= 0.0 {
                 continue;
             }
@@ -828,21 +1361,27 @@ mod tests {
     }
 
     #[test]
-    fn minimize_button_sits_left_of_pin_and_takes_its_own_hit_area() {
+    fn minimize_button_sits_left_of_maximize_and_takes_its_own_hit_area() {
         let loc = loc(0, 100);
         let minimize = minimize_button_rect(loc, 400, 25);
-        let pin = pin_button_rect(loc, 400, 25);
+        let maximize = maximize_button_rect(loc, 400, 25);
         let close = close_button_rect(loc, 400, 25);
-        assert_eq!(minimize.loc.x + minimize.size.w, pin.loc.x);
-        assert_eq!(pin.loc.x + pin.size.w, close.loc.x);
+        assert_eq!(minimize.loc.x + minimize.size.w, maximize.loc.x);
+        assert_eq!(maximize.loc.x + maximize.size.w, close.loc.x);
         let inside = pt(
             minimize.loc.x + minimize.size.w / 2.0,
             minimize.loc.y + minimize.size.h / 2.0,
         );
         assert!(minimize_button_contains(inside, loc, 400, 25));
-        assert!(!pin_button_contains(inside, loc, 400, 25));
+        assert!(!maximize_button_contains(inside, loc, 400, 25));
         assert!(!close_button_contains(inside, loc, 400, 25));
         assert!(!title_bar_contains(inside, loc, 400, 25));
+        let on_max = pt(
+            maximize.loc.x + maximize.size.w / 2.0,
+            maximize.loc.y + maximize.size.h / 2.0,
+        );
+        assert!(maximize_button_contains(on_max, loc, 400, 25));
+        assert!(!title_bar_contains(on_max, loc, 400, 25));
     }
 
     #[test]
@@ -933,6 +1472,74 @@ mod tests {
             &config
         ));
         assert_eq!(deco.corner_radius, 0);
+    }
+
+    #[test]
+    fn caribbean_title_bar_renders_cached_and_rebuilds_on_title_or_motif_change() {
+        let (loaded, scanned) = std::sync::mpsc::channel();
+        asciiwm::text::warm_fonts(move || {
+            let _ = loaded.send(());
+        });
+        scanned
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the font scan finishes");
+        let mut config = DecorationConfig::default();
+        config.title_bar_height = 28;
+        config.corner_radius = 4;
+        config.title_bar_motif = Some(TitleBarMotif::Caribbean);
+        let mut deco = WindowDecoration::new(320, true, &config);
+        let update = |deco: &mut WindowDecoration, title: &str, config: &DecorationConfig| {
+            deco.update(
+                320,
+                true,
+                false,
+                1,
+                1,
+                MAX_BUFFER_EXTENT,
+                title,
+                config.corner_radius,
+                None,
+                config,
+            )
+        };
+        assert!(update(&mut deco, "Black Pearl", &config));
+        assert_eq!(pixel_at(&mut deco.title_bar, 0, 0, 320)[3], 0);
+        assert_eq!(pixel_at(&mut deco.title_bar, 40, 14, 320)[3], 255);
+        assert!(!update(&mut deco, "Black Pearl", &config));
+        let checksum = |buf: &mut MemoryRenderBuffer| {
+            let mut sum = 0u64;
+            buf.render()
+                .draw(|pixels| {
+                    for (i, byte) in pixels.iter().enumerate() {
+                        sum = sum.wrapping_add(u64::from(*byte).wrapping_mul(i as u64 + 1));
+                    }
+                    Ok::<_, std::convert::Infallible>(Vec::new())
+                })
+                .unwrap();
+            sum
+        };
+        let before = checksum(&mut deco.title_bar);
+        assert!(update(&mut deco, "Queen Anne's Revenge", &config));
+        let after = checksum(&mut deco.title_bar);
+        assert_ne!(before, after);
+        let plain = DecorationConfig {
+            title_bar_motif: None,
+            ..config.clone()
+        };
+        assert!(update(&mut deco, "Queen Anne's Revenge", &plain));
+        let plain_sum = checksum(&mut deco.title_bar);
+        assert_ne!(after, plain_sum);
+        assert!(update(&mut deco, "Queen Anne's Revenge", &config));
+    }
+
+    #[test]
+    fn caribbean_title_bar_survives_a_narrow_bar() {
+        let mut config = DecorationConfig::default();
+        config.title_bar_height = 28;
+        config.corner_radius = 4;
+        config.title_bar_motif = Some(TitleBarMotif::Caribbean);
+        let mut bar = draw_title_bar(24, true, 1, "Too long for this bar", true, true, 4, &config, None).0;
+        assert_eq!(byte_len(&mut bar), (24 * 28 * 4) as usize);
     }
 
     #[test]
@@ -1092,16 +1699,19 @@ mod tests {
     }
 
     #[test]
-    fn pin_button_sits_left_of_close_and_takes_its_own_hit_area() {
+    fn pin_button_sits_at_the_left_end_and_takes_its_own_hit_area() {
         let loc = loc(0, 100);
         let pin = pin_button_rect(loc, 400, 25);
-        let close = close_button_rect(loc, 400, 25);
+        let minimize = minimize_button_rect(loc, 400, 25);
         assert_eq!(pin.size.w, 25.0);
         assert_eq!(pin.size.h, 25.0);
-        assert_eq!(pin.loc.x + pin.size.w, close.loc.x);
+        assert_eq!(pin.loc.x, loc.x + f64::from(PAD));
+        assert_eq!(pin.loc.y, f64::from(100 - 25));
+        assert!(pin.loc.x + pin.size.w < minimize.loc.x);
         let inside = pt(pin.loc.x + 1.0, pin.loc.y + 1.0);
         assert!(pin_button_contains(inside, loc, 400, 25));
         assert!(!title_bar_contains(inside, loc, 400, 25));
+        assert!(!maximize_button_contains(inside, loc, 400, 25));
         assert!(!close_button_contains(inside, loc, 400, 25));
     }
 

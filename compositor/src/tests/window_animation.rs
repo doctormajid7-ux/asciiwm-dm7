@@ -7,6 +7,7 @@ use asciiwm::desktop_entry::DesktopEntryCache;
 use asciiwm::stage::ElementId;
 
 use smithay::desktop::Window;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use wayland_client::protocol::wl_surface::WlSurface as ClientSurface;
 
@@ -1129,6 +1130,298 @@ fn a_frame_mid_dismiss_fade_keeps_the_stage_invariants() {
 
     f.state().render.remove_output(&output.name());
     super::gl::uninstall(&mut f);
+}
+
+#[test]
+#[ignore = "needs Mesa surfaceless EGL; run with --include-ignored"]
+fn minimize_animation_bakes_a_snapshot_that_ticks_out() {
+    let _gl = super::gl::lock();
+    let Some(renderer) = super::gl::surfaceless_renderer("minimize animation") else {
+        return;
+    };
+    let mut f = Fixture::with_config(config(
+        "[effects]\nclose_animation = \"burn\"\nanimation_speed = 0.4\n",
+    ));
+    f.skip_baseline_check();
+    let output = f.add_output(1, (1920, 1080));
+    super::gl::install(&mut f, renderer);
+    let id = f.add_client();
+    let pixels = super::render_pixels::solid_bgra(400, 300, [0x30, 0x60, 0xC0, 0xFF], false);
+    super::map_window_shm(&mut f, id, "a", (400, 300), (400, 300), &pixels);
+    let window = window_by_app_id(&mut f, "a").unwrap();
+    reset_view(&mut f);
+    f.state().map_window(window.clone(), (400, 300), false);
+    tick_until_settled(&mut f);
+    let wid = element_id(&mut f, &window);
+
+    assert_eq!(f.state().closing_snapshots.len(), 0);
+    f.state().window_animations.start_open(wid);
+    assert!(f.state().window_animations.len() > 0);
+    let minimize = |f: &mut Fixture| {
+        crate::ipc::dispatch(
+            crate::ipc::protocol::Request::MinimizeAnimation {
+                window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+                to: None,
+            },
+            f.state(),
+        )
+    };
+    assert_eq!(minimize(&mut f), Ok(crate::ipc::protocol::Response::Ok));
+    assert_eq!(
+        f.state().window_animations.len(),
+        0,
+        "the minimize snapshot cancels the animation already running on the window"
+    );
+    assert_eq!(f.state().closing_snapshots.len(), 1);
+    assert!(
+        f.state().stage.id_of(&window).is_some(),
+        "the window stays on the stage"
+    );
+    assert!(
+        window.wl_surface().is_some(),
+        "and keeps its surface"
+    );
+    assert!(f.state().has_active_animations());
+    compose_one_frame(&mut f, &output);
+
+    assert_eq!(minimize(&mut f), Ok(crate::ipc::protocol::Response::Ok));
+    assert_eq!(
+        f.state().closing_snapshots.len(),
+        1,
+        "a second minimize replaces the first snapshot instead of stacking one"
+    );
+
+    let mut ticks = 0;
+    while !f.state().closing_snapshots.is_empty() {
+        assert!(ticks < super::MAX_TICKS, "the snapshot animation finishes");
+        f.state().tick_window_animations(super::TICK);
+        ticks += 1;
+    }
+    assert!(ticks > 2, "the minimize snapshot lasts several frames");
+    assert!(!f.state().has_active_animations());
+
+    f.state().render.remove_output(&output.name());
+    super::gl::uninstall(&mut f);
+}
+
+#[test]
+#[ignore = "needs Mesa surfaceless EGL; run with --include-ignored"]
+fn a_minimized_window_restores_with_its_kept_picture() {
+    let _gl = super::gl::lock();
+    let Some(renderer) = super::gl::surfaceless_renderer("minimize restore") else {
+        return;
+    };
+    let mut f = Fixture::with_config(config(
+        "[effects]\nclose_animation = \"burn\"\nanimation_speed = 0.4\n",
+    ));
+    f.skip_baseline_check();
+    let output = f.add_output(1, (1920, 1080));
+    super::gl::install(&mut f, renderer);
+    let id = f.add_client();
+    let pixels = super::render_pixels::solid_bgra(400, 300, [0x30, 0x60, 0xC0, 0xFF], false);
+    super::map_window_shm(&mut f, id, "a", (400, 300), (400, 300), &pixels);
+    let window = window_by_app_id(&mut f, "a").unwrap();
+    reset_view(&mut f);
+    f.state().map_window(window.clone(), (400, 300), false);
+    tick_until_settled(&mut f);
+    let wid = element_id(&mut f, &window);
+    let saved = f.state().stage.position_of_i32(&window).unwrap();
+    let Ok(crate::ipc::protocol::Response::Position { x, y }) = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::Move {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: None,
+        },
+        f.state(),
+    ) else {
+        panic!("the window reports its rule position");
+    };
+
+    let reply = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::MinimizeAnimation {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: Some((x, y - 4000)),
+        },
+        f.state(),
+    );
+    assert_eq!(reply, Ok(crate::ipc::protocol::Response::Ok));
+    assert_ne!(
+        f.state().stage.position_of_i32(&window).unwrap(),
+        saved,
+        "the minimize request moves the window off-screen in the same call"
+    );
+    assert_eq!(
+        f.state().closing_snapshots.len(),
+        1,
+        "and still plays the minimize snapshot"
+    );
+    let mut ticks = 0;
+    while !f.state().closing_snapshots.is_empty() {
+        assert!(ticks < super::MAX_TICKS, "the minimize animation finishes");
+        f.state().tick_window_animations(super::TICK);
+        ticks += 1;
+    }
+    assert!(
+        f.state().minimized_pictures.contains_key(&wid),
+        "the picture stays parked after the minimize animation"
+    );
+
+    let reply = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::RestoreAnimation {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: Some((x, y)),
+            animate: true,
+        },
+        f.state(),
+    );
+    assert!(matches!(
+        reply,
+        Ok(crate::ipc::protocol::Response::Focused(Some(ref info))) if info.id == wid.0
+    ));
+    let moved = f.state().stage.position_of_i32(&window).unwrap();
+    assert!(
+        (moved.x - saved.x).abs() <= 1 && (moved.y - saved.y).abs() <= 1,
+        "the move and the animation start in the same request"
+    );
+    assert!(
+        !f.state().minimized_pictures.contains_key(&wid),
+        "the restore consumes the parked picture"
+    );
+    assert_eq!(f.state().closing_snapshots.len(), 1);
+    assert!(
+        f.state().opening_snapshot_hides(wid),
+        "the live window hides behind the reversed picture"
+    );
+    compose_one_frame(&mut f, &output);
+    let mut ticks = 0;
+    while !f.state().closing_snapshots.is_empty() {
+        assert!(ticks < super::MAX_TICKS, "the restore animation finishes");
+        f.state().tick_window_animations(super::TICK);
+        ticks += 1;
+    }
+    tick_until_settled(&mut f);
+    assert!(!f.state().opening_snapshot_hides(wid));
+
+    assert_eq!(
+        crate::ipc::dispatch(
+            crate::ipc::protocol::Request::MinimizeAnimation {
+                window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+                to: None,
+            },
+            f.state(),
+        ),
+        Ok(crate::ipc::protocol::Response::Ok)
+    );
+    let mut ticks = 0;
+    while !f.state().closing_snapshots.is_empty() {
+        assert!(ticks < super::MAX_TICKS, "the second minimize animation finishes");
+        f.state().tick_window_animations(super::TICK);
+        ticks += 1;
+    }
+    assert!(f.state().minimized_pictures.contains_key(&wid));
+    assert!(matches!(
+        crate::ipc::dispatch(
+            crate::ipc::protocol::Request::RestoreAnimation {
+                window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+                to: None,
+                animate: false,
+            },
+            f.state(),
+        ),
+        Ok(crate::ipc::protocol::Response::Focused(Some(ref info))) if info.id == wid.0
+    ));
+    assert!(
+        !f.state().minimized_pictures.contains_key(&wid),
+        "a restore that does not animate drops the kept picture"
+    );
+    assert_eq!(f.state().closing_snapshots.len(), 0);
+
+    f.state().render.remove_output(&output.name());
+    super::gl::uninstall(&mut f);
+}
+
+#[test]
+fn minimize_animation_moves_the_window_when_capture_fails() {
+    let mut f = Fixture::with_config(config(
+        "[effects]\nclose_animation = \"burn\"\nanimation_speed = 0.4\n",
+    ));
+    f.add_output(1, (1920, 1080));
+    let id = f.add_client();
+    map_window(&mut f, id, "a", (400, 300));
+    let window = window_by_app_id(&mut f, "a").unwrap();
+    reset_view(&mut f);
+    f.state().map_window(window.clone(), (400, 300), false);
+    tick_until_settled(&mut f);
+    let wid = element_id(&mut f, &window);
+    let saved = f.state().stage.position_of_i32(&window).unwrap();
+    let Ok(crate::ipc::protocol::Response::Position { x, y }) = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::Move {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: None,
+        },
+        f.state(),
+    ) else {
+        panic!("the window reports its rule position");
+    };
+    let reply = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::MinimizeAnimation {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: Some((x, y - 4000)),
+        },
+        f.state(),
+    );
+    assert_eq!(reply, Ok(crate::ipc::protocol::Response::Ok));
+    assert_ne!(
+        f.state().stage.position_of_i32(&window).unwrap(),
+        saved,
+        "the window still moves when the snapshot cannot be taken"
+    );
+}
+
+#[test]
+fn minimize_animation_rejects_widgets_and_is_a_noop_without_speed() {
+    let mut f = Fixture::with_config(config(
+        "[effects]\nclose_animation = \"burn\"\nanimation_speed = 1.0\n\n[[window_rules]]\napp_id = \"w\"\nwidget = true\npinned_to_screen = true\nsize = [400, 300]\n",
+    ));
+    f.add_output(1, (1920, 1080));
+    let id = f.add_client();
+    let pixels = super::render_pixels::solid_bgra(400, 300, [0x30, 0x60, 0xC0, 0xFF], false);
+    super::map_window_shm(&mut f, id, "a", (400, 300), (400, 300), &pixels);
+    let window = window_by_app_id(&mut f, "a").unwrap();
+    super::map_window_shm(&mut f, id, "w", (400, 300), (400, 300), &pixels);
+    let widget = window_by_app_id(&mut f, "w").unwrap();
+    reset_view(&mut f);
+    f.state().map_window(window.clone(), (400, 300), false);
+    f.state().map_window(widget.clone(), (400, 300), false);
+    tick_until_settled(&mut f);
+    let wid = element_id(&mut f, &window);
+    let widget_id = element_id(&mut f, &widget);
+
+    let reply = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::MinimizeAnimation {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(wid.0)),
+            to: None,
+        },
+        f.state(),
+    );
+    assert_eq!(
+        reply,
+        Ok(crate::ipc::protocol::Response::Ok),
+        "speed 1.0 is a quiet success"
+    );
+    assert_eq!(f.state().closing_snapshots.len(), 0);
+
+    let reply = crate::ipc::dispatch(
+        crate::ipc::protocol::Request::MinimizeAnimation {
+            window: Some(crate::ipc::protocol::WindowSelector::Id(widget_id.0)),
+            to: None,
+        },
+        f.state(),
+    );
+    assert_eq!(
+        reply,
+        Err("this window is a widget and cannot be animated".to_string())
+    );
+    assert_eq!(f.state().closing_snapshots.len(), 0);
 }
 
 #[test]

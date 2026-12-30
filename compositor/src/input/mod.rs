@@ -135,6 +135,7 @@ impl AsciiWm {
             }
             self.process_input_event(event);
         }
+        crate::ipc::broadcast_cursor_event(self);
     }
 
     fn is_held_release_on_device_removal<I: InputBackend>(

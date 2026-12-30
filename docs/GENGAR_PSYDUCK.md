@@ -45,6 +45,20 @@ head; the bill and webbed feet are cream, and the small tail is pale yellow, not
 - Reactions: head turn/tilt toward the pointer, body waddle, shiver, wide eyes, open bill
   and small flying panic drops while Gengar charges or lands a move.
 
+## Movement and depth
+
+- Psyduck is drawn at scale 0.90 (20% larger than the original 0.75). Between Gengar's
+  moves, Psyduck now and then waddles to a nearby spot in the lower-left foreground:
+  it moves mostly along X (up to 0.40 world units from home, kept inside the screen
+  bounds for the current aspect ratio) and only 0.008..0.022 units along Y. The legs,
+  feet and body sway during the walk, with a short pause before the next walk.
+- Gengar slowly drifts in depth on the Z axis: a target between -0.25 and +0.29 is picked
+  every 3.2..6.8 s and approached smoothly. The pinhole factor
+  `GE_FOCUS / (GE_FOCUS - z)` with `GE_FOCUS = 1.70` gives about 0.87x..1.19x. It
+  scales *all* local sprite coordinates uniformly around Gengar's anchor, so body,
+  ears, face, hands and feet keep their proportions; the held orb, charge distance,
+  Ice Punch fist, glow and spawn bounds use the same factor.
+
 ## Psyduck attacks
 
 After Gengar's attack finishes, Psyduck waits 0.68 s and then plays the next move in its
@@ -63,7 +77,7 @@ tracks the live pointer, and `gp_draw_attack` draws it in the same ASCII grid on
 the scene. Psyduck's startle reaction fades while it counterattacks so the charge reads as
 a deliberate move. Gengar's twelve moves are unchanged.
 
-## Eighteen review passes
+## Nineteen review passes
 
 Each pass was rendered with a preview harness at 1920x1080 and inspected (calm, blink,
 pointer positions and attack frames), then corrected.
@@ -125,6 +139,8 @@ pointer positions and attack frames), then corrected.
     header notes.
 
 18. **Reference proportions and Gengar perspective.** Gengar's near ear and eye now open wider and the far ones foreshorten, matching the three-quarter view described in `GENGAR.md`. Psyduck follows the reference art: short thick head tufts, shorter arms held close to the head, a small pale tail, and a slightly wider, stockier body and bill.
+
+19. **Measured proportions from both reference images.** Fitted the head ellipse in each image (radii 151x118 and 207x165 px) and converted every landmark to model units. The eyes moved left of the head centre (-0.14 and +0.05 local), are wider than tall and asymmetric (the right eye is about 25% larger), with small pupils. The bill moved left and down (centre x -0.113, top 0.00 to bottom 0.23 local) and the extra seam line was removed. The three hair tufts were rebuilt as short, blunt brush strokes on the back of the crown, spanning u -0.02..0.15 with clear gaps and rising about 0.10 above the head. The belly grew to 0.476x0.370 local and sits 0.03 lower, the feet shrank and rose to meet it, and the near right arm became fuller with its hand lower on the side.
 
 ## Performance audit (five passes)
 

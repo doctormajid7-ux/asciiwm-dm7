@@ -617,7 +617,8 @@ impl AsciiWm {
                 key,
                 h @ (DecorationHit::CloseButton
                 | DecorationHit::PinButton
-                | DecorationHit::MinimizeButton),
+                | DecorationHit::MinimizeButton
+                | DecorationHit::MaximizeButton),
             )) => {
                 self.cursor.decoration_cursor = true;
                 self.cursor.cursor_status = CursorImageStatus::Named(CursorIcon::Pointer);

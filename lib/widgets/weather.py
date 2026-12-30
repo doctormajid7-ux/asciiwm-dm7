@@ -17,14 +17,15 @@ line.append(city)
 unit = Gtk.Button(label='°C', tooltip_text='Celsius or Fahrenheit')
 line.append(unit)
 card.body.append(line)
-top = row(10)
-sky_icon = LedIcon('partly_cloudy_day', 34, design.LED_SOFT, glow=False)
+top = row(12)
+# Big dot-matrix glyph: the large LED face takes after matrix-desktop's dense
+# round dot clock, so it gets its own finer grid instead of the tiny UI one.
+sky_icon = LedIcon('partly_cloudy_day', 112, design.LED_SOFT, glow=False, grid=19)
 top.append(sky_icon)
-temp = label('', 'big')
-top.append(temp)
 side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=2)
+temp = label('', 'big')
 text, feels, air = clipped('', 'title'), clipped('', 'small'), clipped('', 'small')
-for w in (text, feels, air):
+for w in (temp, text, feels, air):
     side.append(w)
 top.append(side)
 card.body.append(top)
@@ -63,7 +64,7 @@ def render():
         label_day, glyph_day = sky(d['code'])
         what = clipped(label_day, 'dim')
         rain = f'{d["rain"]:.0f}% wet' if d.get('rain') else ''
-        icon = LedIcon(glyph_day, 18, design.LED_SOFT if i == 0 else design.MUTED, glow=False)
+        icon = LedIcon(glyph_day, 24, design.LED_SOFT if i == 0 else design.MUTED, glow=False)
         for x, w in enumerate((icon, label(name), what, label(rain, 'small', 1), label(degrees(d['low'], u), 'dim', 1),
                                label(degrees(d['high'], u), None, 1))):
             days.attach(w, x, i, 1, 1)

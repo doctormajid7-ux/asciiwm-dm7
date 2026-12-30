@@ -37,6 +37,9 @@ A window is its `id` as a number, or a part of its `app_id` as a string, see
 | get / set zoom    | `{"Zoom":null}` / `{"Zoom":0.5}`                                                    |
 | landing view      | `"Landing"`, where the view comes to rest: the target of a flight, else the view as it is |
 | get / set focus   | `{"Focus":null}` / `{"Focus":"alacritty"}` / `{"Focus":5}`                          |
+| play open style   | `{"OpenAnimation":null}` / `{"OpenAnimation":"foot"}` / `{"OpenAnimation":5}`       |
+| play minimize style | `{"MinimizeAnimation":{"window":5,"to":[100,200]}}` (both fields optional; `to` moves the window in the same call, even when no animation can be drawn) |
+| restore window    | `{"RestoreAnimation":{"window":5,"to":[100,200],"animate":true}}` (all fields optional; `animate` defaults to true; moves, focuses and plays the kept picture) |
 | get / set move    | `{"Move":{}}` / `{"Move":{"window":5,"to":[100,200]}}` (both optional)              |
 | get / set resize  | `{"Resize":{}}` / `{"Resize":{"window":5,"to":[800,600]}}` (both optional)          |
 | get / set opacity | `{"Opacity":{}}` / `{"Opacity":{"window":5,"value":0.5}}` (both optional)           |
@@ -47,13 +50,14 @@ A window is its `id` as a number, or a part of its `app_id` as a string, see
 | relaunch-command  | `{"RelaunchCommand":{"pids":[4242,4200]}}` (get) / `{"RelaunchCommand":{"window":5,"command":["kitty","claude"],"label":"notes"}}` (set) / `{"RelaunchCommand":{"window":5,"clear":true}}` (clear); all fields optional, `label` needs `command`, and `pids` (the caller's ancestors, nearest first) pick the target when `window` is absent. With no `window`, send `pids`; without either the request fails |
 | layout            | `{"Layout":{"short":false}}`                                                        |
 | cursor            | `"Cursor"`                                                                          |
+| watch cursor      | `"WatchCursor"` (pushes only `{"Cursor":{"x":...,"y":...}}`; initial position, then on moves) |
 | run action        | `{"Action":"switch-layout next"}`                                                   |
 | bookmark          | `{"Bookmark":{}}` (list) / `{"Bookmark":{"name":"mail"}}` (get) / `{"Bookmark":{"name":"mail","to":[500,300]}}` (set) / `{"Bookmark":{"name":"mail","delete":true}}` (delete) |
 | screenshot        | `{"Screenshot":{"target":"Viewport","scale":1.0,"path":"/abs/shot.png"}}` (all three fields required; `path` must be absolute) |
 | screenshot target | `"Viewport"` / `"All"` / `{"Window":{}}` / `{"Window":{"window":5}}` (selector optional) / `{"Region":{"x":0,"y":0,"w":640,"h":480,"from_screen":false}}` (all five required) |
 | state             | `"State"`                                                                           |
 | bindings          | `"Bindings"`                                                                        |
-| subscribe         | `"Subscribe"`                                                                       |
+| subscribe         | `"Subscribe"` (pushes `State` changes and `Cursor` positions)                       |
 | debug counters    | `"DebugCounters"` (reply keys are unstable; see [Debug counters](ipc.md#debug-counters))  |
 
 Limits, beyond which the reply is an `Err`:
@@ -157,10 +161,20 @@ After `"Subscribe"` and its `{"Ok":"Ok"}`, the connection gets one line for ever
 
 ```json
 {"State":{"camera":[-960.0,-600.0],"zoom":1.0,"canvas":{"mode":"Infinite"},"layout":"English (US)","layout_short":"us","caps_lock":false,"num_lock":true,"windows":[...],"outputs":[...]}}   // abridged
+{"Cursor":{"x":2600.5,"y":12.0}}   // pointer in global output layout coordinates, Y-down
 ```
 
-It is the same as the reply to `"State"`. More requests can go over the same connection. Their
-replies come between the events and start with `Ok` or `Err`, the events with `State`.
+The `State` event is the same as the reply to `"State"`. The same connection also gets the pointer
+position, first once after subscribing and then when it moves or the view changes. More requests
+can go over the same connection. Their replies come between the events and start with `Ok` or
+`Err`, the events with `State` or `Cursor`.
+
+After `"WatchCursor"` and its `{"Ok":"Ok"}`, the connection gets only the pointer position, first
+once and then when it moves or the view changes:
+
+```json
+{"Cursor":{"x":2600.5,"y":12.0}}
+```
 
 ## State file
 

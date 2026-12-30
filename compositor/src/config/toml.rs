@@ -282,6 +282,7 @@ pub(super) struct DecorationFileConfig {
     pub font_weight: Option<String>,
     pub title_align: Option<String>,
     pub title_bar_style: Option<String>,
+    pub title_bar_motif: Option<String>,
     pub title_bar_glow: Option<String>,
     pub app_background: Option<String>,
     pub app_background_strength: Option<f64>,

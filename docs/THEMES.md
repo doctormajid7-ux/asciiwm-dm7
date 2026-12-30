@@ -33,6 +33,51 @@ cards and sheets (`design.card_css`), the launcher (`menu.py`), Settings
 (`settings.py`), icons and meters (`dotmatrix.py`), and the window frames through the
 `windows` fields of each theme.
 
+### Optional art direction
+
+A theme may add optional fields. A theme without them renders exactly as its style
+family does today; missing or invalid values fall back to the family tokens.
+
+- `motif`: a token set in `lib/widgets/design.py` `MOTIFS` (`caribbean`) that layers
+  texture, shape, typography and an icon pack over the style family.
+- `icon_pack`: name of an SVG icon directory in `lib/assets/themes/<pack>/icons/`
+  (`ink-pirate`). A missing file or loader falls back to the family icon.
+- `fonts`: optional `display`, `brand` and `title` family names layered over the
+  family fonts. Only plain family names are accepted; others are ignored.
+- `title_bar_motif`: optional window title-bar renderer written to
+  `[decorations] title_bar_motif` (`caribbean`); `none` keeps `title_bar_style`.
+
+`awmlib.theme_motif()`, `theme_icon_pack()`, `theme_fonts()` and
+`theme_title_bar_motif()` read these fields with validation. `apply_theme()` writes
+`title_bar_motif` to `config.toml` and clears it when the next theme has none.
+
+### Ink Caribbean pilot
+
+Ink is the first theme using the motif layer: `motif: "caribbean"`,
+`icon_pack: "ink-pirate"`, `title_bar_motif: "caribbean"` and fonts Pirata One /
+IM Fell English.
+
+- **Fonts:** `assets/fonts/PirataOne-Regular.ttf`, `IMFeENrm28P.ttf` and
+  `IMFeENit28P.ttf` ship with their OFL licences. `design.load_fonts()` registers
+  every bundled `.ttf`/`.otf`; the compositor loads `<root>/assets/fonts` into its
+  cosmic-text database at startup.
+- **Icons:** `lib/assets/themes/ink-pirate/icons/*.svg` are original 24x24 glyphs
+  with rounded 1.8 px strokes. `dotmatrix.draw_icon()` uses the pack when a symbol
+  maps to one of its files, rasterises/recolours once per `(symbol, size, colour)`,
+  and falls back to the family vector or dot icon when the file or SVG loader is
+  missing.
+- **Title bar:** `TitleBarMotif::Caribbean` draws oak planks with grain, brass corner
+  brackets and nails, a torn parchment ribbon with IM FELL English ink text, a wax-seal
+  close button and brass minimise/maximise studs. The standard close, maximise,
+  minimise and pin rectangles stay the hit boxes.
+- **Surfaces:** `design.motif_bar_css()` and `design.motif_card_css()` layer oak
+  islands, the wax/lantern focused-app highlight and charcoal-paper cards over the
+  `paper` family.
+- **Install and checks:** `install.sh` copies `assets/fonts/*` and
+  `lib/assets/themes/*`. Visual check list: calm, focused and unfocused windows;
+  long titles and narrow bars; bar and dock islands; cards and menus; hover and
+  active states; 1x and 2x UI scale.
+
 ### Style tokens
 
 | Token | Role |
@@ -128,3 +173,4 @@ flat accents, bold 1.3x line icons, high contrast, no blur, no gradients.
 
 Window animation styles (pop, fade, fold, burn, genie, drop, shatter) stay independent
 of the theme family.
+A concrete redesign plan for all shipped themes, including the Caribbean pirate direction for Ink, lives in `docs/THEMES_REDESIGN.md`.

@@ -34,7 +34,41 @@ pub fn warm_fonts(on_loaded: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("asciiwm-font-warm".into())
         .spawn(|| {
-            let _ = FONT_SYSTEM.set(Mutex::new(FontSystem::new()));
+            let mut fs = FontSystem::new();
+            let mut dirs = Vec::new();
+            if let Some(root) = std::env::var_os("AWM_ROOT") {
+                let dir = std::path::PathBuf::from(root).join("assets/fonts");
+                if dir.is_dir() {
+                    dirs.push(dir);
+                }
+            }
+            if dirs.is_empty()
+                && let Ok(exe) = std::env::current_exe()
+            {
+                for ancestor in exe.ancestors().skip(1).take(6) {
+                    let dir = ancestor.join("assets/fonts");
+                    if dir.is_dir() {
+                        dirs.push(dir);
+                        break;
+                    }
+                }
+            }
+            for dir in dirs {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        let ext = path
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .map(|ext| ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf"))
+                            .unwrap_or(false);
+                        if ext && let Err(err) = fs.db_mut().load_font_file(&path) {
+                            tracing::warn!("failed to load bundled font {}: {err}", path.display());
+                        }
+                    }
+                }
+            }
+            let _ = FONT_SYSTEM.set(Mutex::new(fs));
             let callbacks = std::mem::take(&mut *PENDING_ON_LOADED.lock().unwrap());
             for callback in callbacks {
                 callback();

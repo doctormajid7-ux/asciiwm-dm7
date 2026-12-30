@@ -753,6 +753,7 @@ static void knot(bool first) {
 #include "gengar.h"
 #include "psyduck.h"
 #include "gengar_psyduck.h"
+#include "starters.h"
 static void cells_render(struct slot *s) {
     static int64_t born, painted;
     int64_t t = now();
@@ -968,6 +969,9 @@ static void cells_render(struct slot *s) {
         break;
     case GENGAR_PSYDUCK:
         gengar_psyduck_scene(first);
+        break;
+    case STARTERS:
+        starters_scene(first);
         break;
     case BLOOM:
         bloom(first);

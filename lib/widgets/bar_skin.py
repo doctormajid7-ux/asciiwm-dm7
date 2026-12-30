@@ -132,6 +132,7 @@ window {{ background: transparent; }}
 tooltip, tooltip.background {{ background: {design.SURFACE_2}; border: {px(design.BUTTON_BORDER, scale)}px solid {design.BORDER};
                               border-radius: {tip_radius}px; padding: 4px 8px; }}
 tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; }}
+{design.motif_bar_css(scale)}
 """
 
 
@@ -173,16 +174,143 @@ def ask(sock, what):
         return {}
 
 
-class Pointer(threading.Thread):
+class Feed:
+    """The one Subscribe connection to a canvas. State goes to listeners, cursor positions to pointers."""
+    _feeds = {}
+    _all = threading.Lock()
+
+    @classmethod
+    def for_socket(cls, sock):
+        path = str(sock)
+        with cls._all:
+            feed = cls._feeds.get(path)
+            if feed is None:
+                feed = cls._feeds[path] = cls(path)
+                threading.Thread(target=feed.run, daemon=True).start()
+            return feed
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.state_cbs, self.pointers = [], []
+        self.state, self.at = None, None
+        self.seen_cursor, self.legacy, self.legacy_check = False, False, None
+
+    def on_state(self, callback):
+        with self.lock:
+            self.state_cbs.append(callback)
+            st = self.state
+        if st is not None:
+            callback(st)
+
+    def on_cursor(self, pointer):
+        with self.lock:
+            self.pointers.append(pointer)
+            at, legacy = self.at, self.legacy
+        if at:
+            pointer.at = at
+        if legacy:
+            pointer.legacy_poll()
+
+    def arm_legacy(self):
+        with self.lock:
+            if self.legacy or self.legacy_check:
+                return
+
+            def check():
+                with self.lock:
+                    self.legacy_check = None
+                    if self.seen_cursor:
+                        return
+                    self.legacy = True
+                    pointers = list(self.pointers)
+                for pointer in pointers:
+                    pointer.legacy_poll()
+
+            self.legacy_check = threading.Timer(.5, check)
+            self.legacy_check.daemon = True
+            self.legacy_check.start()
+
+    def run(self):
+        """Read State and Cursor lines from one connection and give them to the waiting widgets."""
+        while True:
+            if not Path(self.path).is_socket():
+                time.sleep(1)
+                continue
+            with self.lock:
+                self.seen_cursor, self.legacy = False, False
+                check, self.legacy_check = self.legacy_check, None
+            if check:
+                check.cancel()
+            try:
+                with socket.socket(socket.AF_UNIX) as s:
+                    s.settimeout(3)
+                    s.connect(self.path)
+                    s.sendall(b'"Subscribe"\n')
+                    with s.makefile('rb') as lines:
+                        s.settimeout(None)
+                        started = False
+                        for line in lines:
+                            try:
+                                msg = json.loads(line)
+                            except (ValueError, TypeError):
+                                continue
+                            if not isinstance(msg, dict):
+                                continue
+                            if 'State' in msg:
+                                if not started:
+                                    started = True
+                                    self.arm_legacy()
+                                st = msg['State']
+                                with self.lock:
+                                    self.state = st
+                                    cbs = list(self.state_cbs)
+                                for cb in cbs:
+                                    try:
+                                        cb(st)
+                                    except Exception:
+                                        pass
+                            elif 'Cursor' in msg:
+                                try:
+                                    got = msg['Cursor']
+                                    at = float(got['x']), float(got['y'])
+                                except (KeyError, TypeError, ValueError):
+                                    continue
+                                with self.lock:
+                                    self.seen_cursor, self.at = True, at
+                                    pointers = list(self.pointers)
+                                for pointer in pointers:
+                                    pointer.take(at)
+            except (OSError, ValueError, TypeError):
+                pass
+            time.sleep(1)
+
+
+class Pointer:
     """Where the mouse is on the canvas. Calls moved() on the main loop when it starts to move."""
     def __init__(self, sock, moved):
-        super().__init__(daemon=True)
         self.path, self.moved = str(sock), moved
         self.at, self.busy, self.on = None, False, threading.Event()
         self.same = b''
+        self.polling, self.feed = None, None
+        if sock:
+            self.feed = Feed.for_socket(sock)
+            self.feed.on_cursor(self)
 
-    def run(self):
-        while Path(self.path).is_socket():
+    def legacy_poll(self):
+        if self.polling and self.polling.is_alive():
+            return
+        self.polling = threading.Thread(target=self.poll, daemon=True)
+        self.polling.start()
+
+    def poll(self):
+        """Older canvas: ask for the cursor again and again while the skin is shown."""
+        while True:
+            if not Path(self.path).is_socket():
+                time.sleep(1)
+                continue
+            if self.feed and self.feed.seen_cursor:
+                return
             try:
                 with socket.socket(socket.AF_UNIX) as sock:
                     sock.settimeout(3)
@@ -200,6 +328,13 @@ class Pointer(threading.Thread):
                 pass
             time.sleep(1)
 
+    def take(self, at):
+        if at != self.at:
+            self.at = at
+            if not self.busy:
+                self.busy = True
+                GLib.idle_add(self.moved)
+
     def look(self, line):
         if line == self.same:
             return
@@ -209,11 +344,7 @@ class Pointer(threading.Thread):
             at = float(got['x']), float(got['y'])
         except (ValueError, KeyError, TypeError):
             return
-        if at != self.at:
-            self.at = at
-            if not self.busy:
-                self.busy = True
-                GLib.idle_add(self.moved)
+        self.take(at)
 
 
 class Near:
@@ -234,8 +365,6 @@ class Skin(Gtk.DrawingArea):
         self.origin = lambda: (0, 0)
         self.pointer = Pointer(sock, self.wake) if sock else Near()
         self.set_draw_func(self.draw)
-        if sock:
-            self.pointer.start()
 
     def switch(self, on):
         self.set_visible(on)

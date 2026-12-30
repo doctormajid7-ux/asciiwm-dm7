@@ -47,6 +47,13 @@ for f in "$here"/assets/fonts/*; do
   [[ -e $f ]] || continue
   put "$f" "$root/assets/fonts/$(basename "$f")" 644
 done
+if [[ -d $here/lib/assets/themes ]]; then
+  while IFS= read -r -d '' f; do
+    rel=${f#"$here/lib/assets/themes/"}
+    mkdir -p "$root/assets/themes/$(dirname "$rel")"
+    put "$f" "$root/assets/themes/$rel" 644
+  done < <(find "$here/lib/assets/themes" -type f -print0)
+fi
 for f in "$here"/config/backgrounds/*.{glsl,jpg}; do
   [[ -e $f ]] || continue
   put "$f" "$root/backgrounds/$(basename "$f")" 644
@@ -71,7 +78,7 @@ bash "$here/lib/backgrounds-web/build.sh" "$root/backgrounds-web"
 chmod 755 "$root/backgrounds-web/host.py" 2>/dev/null || true
 if [[ -f $here/env.sh ]]; then put "$here/env.sh" "$root/env.sh" 644; else rm -f "$root/env.sh"; fi
 for f in launch toggle rollback; do put "$here/lib/$f" "$root/$f" 700; done
-for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py dock_model.py widget_tools.py picker.py tour.py record.py pointers.py; do
+for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py dock_model.py widget_tools.py widget_catalog.py widget_gallery.py widget_preview.py picker.py tour.py record.py pointers.py; do
   put "$here/lib/$f" "$root/$f" 755
 done
 mkdir -p "$root/widgets"

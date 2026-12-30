@@ -330,6 +330,7 @@ pub(crate) struct ClosingSnapshot {
     style: WindowAnimationStyle,
     reversed: bool,
     hide: Option<ElementId>,
+    owner: Option<ElementId>,
     progress: f64,
 }
 
@@ -340,6 +341,31 @@ impl ClosingSnapshot {
 
     pub fn is_done(&self) -> bool {
         snapshot_finished(self.progress, self.reversed)
+    }
+
+    pub fn set_owner(&mut self, id: ElementId) {
+        self.owner = Some(id);
+    }
+
+    pub fn owner(&self) -> Option<ElementId> {
+        self.owner
+    }
+
+    /// A still copy of the baked picture, kept to replay it when the window returns.
+    pub fn parked_copy(&self) -> ClosingSnapshot {
+        ClosingSnapshot {
+            buffer: self.buffer.clone(),
+            texels: self.texels,
+            canvas_rect: self.canvas_rect,
+            pinned: self.pinned.clone(),
+            alpha_only: self.alpha_only,
+            scale_amplitude: self.scale_amplitude,
+            style: self.style,
+            reversed: false,
+            hide: None,
+            owner: self.owner,
+            progress: 0.0,
+        }
     }
 
     /// Play an opening animation backward, hiding the live window until it ends.
@@ -688,6 +714,7 @@ pub(crate) fn snapshot_canvas(
         style,
         reversed: false,
         hide: None,
+        owner: None,
         progress: 0.0,
     })
 }
@@ -722,6 +749,7 @@ pub(crate) fn snapshot_screen(
         style,
         reversed: false,
         hide: None,
+        owner: None,
         progress: 0.0,
     })
 }

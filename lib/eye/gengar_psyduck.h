@@ -3,7 +3,9 @@
  * yellow round head and pear body, three short thick black hair tufts, big white
  * eyes with tiny pupils, large cream bill with a raised bridge, hands wrapped over
  * the head corners, cream webbed feet and a pale yellow tail. It follows the pointer,
- * blinks and panics when Gengar attacks. About 0.7 s after each Gengar attack, Psyduck counters
+ * blinks, panics when Gengar attacks and now and then waddles a short distance across
+ * the foreground (mostly on X, with a very slight Y drift).
+ * About 0.7 s after each Gengar attack, Psyduck counters
  * with one of its real level-up moves: Water Gun, Confusion, Zen Headbutt, Aqua Tail
  * and Hydro Pump (Scarlet/Violet learnset, levels 3, 6, 18, 24 and 36).
  * Everything is drawn in ASCII cells: no image is loaded at runtime. */
@@ -11,7 +13,9 @@
 #define GP_TAU 6.283185307f
 #define GP_GROUND .680f
 #define GP_X (-1.27f)
-#define GP_SCALE .75f
+#define GP_SCALE .90f
+#define GP_WALK_MAX .40f
+#define GP_WALK_Y .022f
 
 enum {
     GP_WATER_GUN,
@@ -49,9 +53,24 @@ typedef struct {
     float bx, by, bvx, bvy, ox, oy, ix, iy, iage;
     float trx[22], try_[22];
     int trn;
+    float wx, wy;       /* walk offset from the home position */
+    float wtx, wty;     /* current walk target offset */
+    float walk;         /* 0 rest .. 1 walking, smooth gait blend */
+    float wphase;       /* stride cycle while walking */
+    float wspeed, wcool;
+    int walking;
+    unsigned seed;
 } GpState;
 
 static GpState gp;
+
+static float gp_randf(void) {
+    gp.seed = gp.seed * 1664525u + 1013904223u;
+    return ((gp.seed >> 8) & 0xffff) / 65535.f;
+}
+
+static float gp_base_x(void) { return GP_X + gp.wx; }
+static float gp_base_y(void) { return GP_GROUND + gp.wy; }
 
 static void gp_put(int i, int j, char ch, float r, float g, float b) {
     if ((unsigned)i < (unsigned)GW && (unsigned)j < (unsigned)GH)
@@ -87,23 +106,27 @@ static float gp_ellp(float x, float y, float cx, float cy, float rx, float ry, f
  * official art. es = -1 left arm, +1 right arm. */
 static float gp_arm_sdf(float u, float v, float hx, float hy, float ch, float sh,
                         float press, float elx, float hly, float ely, float es) {
+    /* The viewer-right arm is nearer and fuller; its hand rests lower on the head
+     * than the far hand that peeks over the crown, as in the official art. */
+    float th = es > 0.f ? 1.08f : .97f;
+    float hly_s = hly + (es > 0.f ? .048f : 0.f);
     float hlx = es * (.155f - press);
-    float handx = hx + hlx * ch - hly * sh;
-    float handy = hy + hlx * sh + hly * ch;
+    float handx = hx + hlx * ch - hly_s * sh;
+    float handy = hy + hlx * sh + hly_s * ch;
     float shx = es * .138f, shy = -.405f;
     float wx = handx + es * .022f, wy = handy + .036f;
-    float d = gp_cap(u, v, shx, shy, elx, ely, .050f, .039f);
-    d = fminf(d, gp_cap(u, v, elx, ely, wx, wy, .039f, .034f));
-    d = smin(d, gp_ell(u, v, handx, handy, .050f, .047f), .020f);
+    float d = gp_cap(u, v, shx, shy, elx, ely, .050f * th, .039f * th);
+    d = fminf(d, gp_cap(u, v, elx, ely, wx, wy, .039f * th, .034f * th));
+    d = smin(d, gp_ell(u, v, handx, handy, .050f * th, .047f * th), .020f);
     /* Fingers and their grooves only exist in a small box above the palm. */
     if (fabsf(u - handx) < .072f && v > handy - .090f && v < handy + .018f) {
         /* three short fingers pressing on the head, tips reaching the crown */
         d = fminf(d, gp_cap(u, v, handx - es * .018f, handy - .010f,
-                            handx - es * .036f, handy - .056f, .023f, .014f));
+                            handx - es * .036f, handy - .056f, .023f * th, .014f * th));
         d = fminf(d, gp_cap(u, v, handx - es * .002f, handy - .013f,
-                            handx - es * .008f, handy - .064f, .024f, .014f));
+                            handx - es * .008f, handy - .064f, .024f * th, .014f * th));
         d = fminf(d, gp_cap(u, v, handx + es * .017f, handy - .008f,
-                            handx + es * .018f, handy - .052f, .022f, .013f));
+                            handx + es * .018f, handy - .052f, .022f * th, .013f * th));
         /* dark grooves between the three fingers so they read separately */
         d = fmaxf(d, -gp_cap(u, v, handx - es * .010f, handy - .024f,
                              handx - es * .024f, handy - .056f, .0060f, .0052f));
@@ -114,17 +137,17 @@ static float gp_arm_sdf(float u, float v, float hx, float hy, float ch, float sh
 }
 
 /* Cream webbed foot with three pointed toes. */
-static float gp_foot_sdf(float u, float v, float fx0, float es) {
-    float fy0 = -.018f;
-    float d = gp_ell(u, v, fx0, fy0, .096f, .046f);
-    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 - es * .064f, fy0 + .036f, .028f, .014f), .014f);
-    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 + es * .004f, fy0 + .056f, .029f, .015f), .014f);
-    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 + es * .066f, fy0 + .032f, .028f, .014f), .014f);
+static float gp_foot_sdf(float u, float v, float fx0, float es, float lift) {
+    float fy0 = -.012f - lift;
+    float d = gp_ell(u, v, fx0, fy0, .090f, .032f);
+    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 - es * .060f, fy0 + .028f, .026f, .012f), .012f);
+    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 + es * .002f, fy0 + .038f, .027f, .013f), .012f);
+    d = smin(d, gp_cap(u, v, fx0, fy0, fx0 + es * .062f, fy0 + .026f, .026f, .012f), .012f);
     return d;
 }
 
 static void gp_shadow(void) {
-    float cx = GP_X + .025f * GP_SCALE, cy = GP_GROUND + .010f * GP_SCALE;
+    float cx = gp_base_x() + .025f * GP_SCALE, cy = gp_base_y() + .010f * GP_SCALE;
     float rx = .345f * GP_SCALE, ry = .062f * GP_SCALE;
     int i0 = MAX(0, lg_i(cx - rx)), i1 = MIN(GW - 1, lg_i(cx + rx));
     int j0 = MAX(0, lg_j(cy - ry)), j1 = MIN(GH - 1, lg_j(cy + ry));
@@ -172,20 +195,24 @@ static void gp_draw(float t) {
     float hx = .020f * gp.lookx + .004f * sinf(t * 1.3f);
     float hy = -.545f + .014f * gp.looky + .008f * sinf(t * 2.1f) - .018f * st;
     float ha = .10f * gp.lookx + .025f * sinf(t * 1.1f) +
-               .040f * st * sinf(t * 23.f);
+               .040f * st * sinf(t * 23.f) - .030f * gp.walk * sinf(gp.wphase);
     ha = fminf(fmaxf(ha, -.32f), .32f);
     float ch = cosf(ha), sh = sinf(ha);
     float fx = .018f * gp.lookx;
+    float wk = gp.walk, wph = gp.wphase;
+    float stride = .042f * wk * sinf(wph);
+    float foot_lift_l = .016f * wk * fmaxf(0.f, sinf(wph));
+    float foot_lift_r = .016f * wk * fmaxf(0.f, -sinf(wph));
     float body_ang = .020f * sinf(t * 1.6f) + .016f * sinf(t * 2.3f + 1.f) +
-                     .012f * sinf(t * 37.f) * st;
+                     .012f * sinf(t * 37.f) * st + .060f * wk * sinf(wph);
     float body_c = cosf(body_ang), body_s = sinf(body_ang);
     float arm_press = .008f * st;
     float arm_hly = -.080f - .008f * st + .003f * sinf(t * 40.f) * st;
     float arm_flick = .004f * sinf(t * 38.f) * st;
-    float arm_ely_l = -.455f + .008f * sinf(t * 1.5f + 1.6f) + arm_flick;
-    float arm_ely_r = -.455f + .008f * sinf(t * 1.5f) + arm_flick;
-    float foot_fx_l = -.124f + .006f * sinf(t * 1.7f + 1.7f);
-    float foot_fx_r = .124f + .006f * sinf(t * 1.7f);
+    float arm_ely_l = -.440f + .008f * sinf(t * 1.5f + 1.6f) + arm_flick;
+    float arm_ely_r = -.440f + .008f * sinf(t * 1.5f) + arm_flick;
+    float foot_fx_l = -.124f + .006f * sinf(t * 1.7f + 1.7f) + stride;
+    float foot_fx_r = .124f + .006f * sinf(t * 1.7f) - stride;
     float tcw = cosf(twag), tsw = sinf(twag);
     const float tb_x = -.170f, tb_y = -.165f;
     float t1_x = tb_x + (-.118f) * tcw - (-.044f) * tsw;
@@ -195,20 +222,21 @@ static void gp_draw(float t) {
 
     gp_shadow();
 
-    int i0 = MAX(0, lg_i(GP_X - .37f * GP_SCALE)), i1 = MIN(GW - 1, lg_i(GP_X + .34f * GP_SCALE));
-    int j0 = MAX(0, lg_j(GP_GROUND - .94f * GP_SCALE)), j1 = MIN(GH - 1, lg_j(GP_GROUND + .09f * GP_SCALE));
+    float base_x = gp_base_x(), base_y = gp_base_y();
+    int i0 = MAX(0, lg_i(base_x - .37f * GP_SCALE)), i1 = MIN(GW - 1, lg_i(base_x + .34f * GP_SCALE));
+    int j0 = MAX(0, lg_j(base_y - .94f * GP_SCALE)), j1 = MIN(GH - 1, lg_j(base_y + .09f * GP_SCALE));
     for (int j = j0; j <= j1; j++) {
         float y = lg_y(j);
         for (int i = i0; i <= i1; i++) {
             float x = lg_x(i);
-            float px = (x - GP_X) / GP_SCALE, py = (y - GP_GROUND) / GP_SCALE;
+            float px = (x - base_x) / GP_SCALE, py = (y - base_y) / GP_SCALE;
             float u = px * body_c + py * body_s;
             float v = -px * body_s + py * body_c;
             float rough = grain[j * GW + i];
 
             /* --- geometry --- */
-            float dbelly = gp_ell(u, v, .010f, -.220f, .220f, .160f);
-            float dchest = gp_ell(u, v, 0.f, -.370f, .168f, .106f);
+            float dbelly = gp_ell(u, v, .018f, -.215f, .238f, .185f);
+            float dchest = gp_ell(u, v, .004f, -.375f, .178f, .106f);
             float dbody = smin(dbelly, dchest, .055f);
             if (v > -.145f) {
                 float dleg_l = gp_cap(u, v, -.112f, -.100f, -.124f, -.036f, .050f, .038f);
@@ -218,35 +246,43 @@ static void gp_draw(float t) {
             float dxh = u - hx, dyh = v - hy;
             float hu = dxh * ch + dyh * sh;
             float hv = -dxh * sh + dyh * ch;
-            float dhead = gp_ell(hu, hv, 0.f, 0.f, .202f, .166f);
+            float dhead = gp_ell(hu, hv, 0.f, 0.f, .202f, .162f);
             float dheadbody = smin(dbody, dhead, .052f);
-            float billx = fx - .012f;
+            /* The face sits left of the head centre, as in the three-quarter art. */
+            float face_x = fx - .047f;
+            float billx = face_x - .066f;
 
-            /* Three short, thick black tufts, fanned on the crown. */
+            /* Three short, thick brush tufts growing from the back of the crown.
+             * Measured from both references: the group spans u -0.02..+0.15 and
+             * rises about 0.11 local units above the head top. */
             float dhair = 1.f;
-            if (fabsf(hu) < .155f && hv > -.270f && hv < -.090f) {
-                dhair = gp_spike(hu, hv, -.036f + fx * .4f, -.145f,
-                                 -.070f + fx * .4f, -.185f, -.108f + fx * .4f, -.222f,
-                                 .038f, .026f, .008f);
-                dhair = fminf(dhair, gp_spike(hu, hv, fx * .4f, -.148f, -.004f + fx * .4f,
-                                              -.200f, .004f + fx * .4f, -.250f,
-                                              .040f, .027f, .008f));
-                dhair = fminf(dhair, gp_spike(hu, hv, .036f + fx * .4f, -.145f,
-                                              .072f + fx * .4f, -.180f, .112f + fx * .4f, -.212f,
-                                              .038f, .025f, .008f));
+            float hxo = fx * .4f;
+            if (hu > -.035f + hxo && hu < .160f + hxo && hv > -.275f && hv < -.100f) {
+                /* Measured tufts: narrow roots and thick blunt tips, spanning u -0.017..0.144
+                 * with a clear gap between the three blades. */
+                dhair = gp_spike(hu, hv, .020f + hxo, -.148f,
+                                 .007f + hxo, -.190f, -.006f + hxo, -.228f,
+                                 .012f, .018f, .017f);
+                dhair = fminf(dhair, gp_spike(hu, hv, .044f + hxo, -.150f,
+                                              .052f + hxo, -.197f, .060f + hxo, -.242f,
+                                              .013f, .020f, .018f));
+                dhair = fminf(dhair, gp_spike(hu, hv, .062f + hxo, -.148f,
+                                              .097f + hxo, -.176f, .132f + hxo, -.198f,
+                                              .012f, .019f, .018f));
             }
 
             float dbu = 1.f, dbl = 1.f, dmouth = 1.f;
-            if (fabsf(hu) < .210f && hv > -.075f && hv < .360f) {
-                dbu = gp_ellp(hu, hv, billx, .094f, .168f, .086f, 2.35f);
-                dbu = fminf(dbu, gp_ellp(hu, hv, billx, .020f, .098f, .074f, 2.2f));
-                dbl = gp_ellp(hu, hv, billx, .154f + 2.1f * bopen, .136f, ry_lower, 2.3f);
-                dmouth = gp_ell(hu, hv, billx, .158f + .45f * bopen,
+            if (hu > -.300f && hu < .070f && hv > -.030f && hv < .385f) {
+                dbu = gp_ellp(hu, hv, billx, .146f, .168f, .086f, 2.35f);
+                dbu = fminf(dbu, gp_ellp(hu, hv, billx, .073f, .098f, .074f, 2.2f));
+                dbl = gp_ellp(hu, hv, billx, .206f + 2.1f * bopen, .136f, ry_lower, 2.3f);
+                dmouth = gp_ell(hu, hv, billx, .210f + .45f * bopen,
                                 .112f, .006f + bopen * .52f);
             }
 
             float arm_es = u < 0.f ? -1.f : 1.f;
-            float arm_ex = arm_es * (.205f + .010f * st);
+            /* Measured: the near arm bulges further out; the far arm hugs the head. */
+            float arm_ex = arm_es * ((arm_es > 0.f ? .238f : .202f) + .010f * st);
             float arm_ey = arm_es < 0.f ? arm_ely_l : arm_ely_r;
             float darm = 1.f;
             if (fabsf(u) > .04f && fabsf(u) < .33f && v > -.80f && v < .02f)
@@ -254,8 +290,10 @@ static void gp_draw(float t) {
             float foot_es = u < 0.f ? -1.f : 1.f;
             float foot_fx = foot_es < 0.f ? foot_fx_l : foot_fx_r;
             float dfoot = 1.f;
-            if (v > -.12f && v < .14f && fabsf(u) > .004f)
-                dfoot = gp_foot_sdf(u, v, foot_fx, foot_es);
+            if (v > -.12f && v < .14f && fabsf(u) > .004f) {
+                float foot_lift = foot_es < 0.f ? foot_lift_l : foot_lift_r;
+                dfoot = gp_foot_sdf(u, v, foot_fx, foot_es, foot_lift);
+            }
             float dtail = 1.f;
             if (u < -.05f && u > -.35f && v > -.26f && v < -.06f) {
                 dtail = gp_cap(u, v, tb_x, tb_y, t1_x, t1_y, .052f, .015f);
@@ -264,30 +302,32 @@ static void gp_draw(float t) {
 
             /* --- top layer: eyes --- */
             bool drew = false;
-            for (int e = 0; e < 2 && !drew && fabsf(hu) < .170f && hv > -.135f && hv < .040f; e++) {
+            for (int e = 0; e < 2 && !drew && hu > -.205f && hu < .120f && hv > -.090f && hv < .035f; e++) {
                 float es = e ? 1.f : -1.f;
-                float ex = fx + es * (.082f + .005f * gp.lookx);
-                float ey = -.050f + .003f * gp.looky;
-                float sc = 1.f + .06f * es * gp.lookx + .05f * st;
-                float rx = .053f * sc, ry = .061f * sc;
+                /* Measured eyes: the right eye is the larger one; both are wider than tall. */
+                float ex = face_x + es * (.092f + .004f * gp.lookx);
+                float ey = -.025f - .006f * es + .003f * gp.looky;
+                float sc = 1.f + .05f * es * gp.lookx + .05f * st;
+                float rx = (es > 0.f ? .060f : .053f) * sc;
+                float ry = (es > 0.f ? .038f : .036f) * (1.f + .05f * st);
                 float de = gp_ell(hu, hv, ex, ey, rx, ry);
                 if (de >= 0.f)
                     continue;
                 if (blink) {
                     /* closed lid: a dark lash line, yellow skin shows around it */
-                    if (fabsf(hv - (ey + .004f)) < .010f && fabsf(hu - ex) < rx * .78f) {
+                    if (fabsf(hv - (ey + .003f)) < .008f && fabsf(hu - ex) < rx * .80f) {
                         gp_put(i, j, '=', .27f, .16f, .075f);
                         drew = true;
                     }
                     continue;
                 }
                 drew = true;
-                if (de > -.0115f) {
+                if (de > -.0080f) {
                     gp_put(i, j, '#', .12f, .07f, .07f);
                 } else {
-                    float prad = .0132f - .0018f * st;
-                    float dpu = gp_ell(hu, hv, ex + gp.lookx * .009f,
-                                       ey + gp.looky * .006f, prad, prad * 1.1f);
+                    float prad = .0075f - .0010f * st;
+                    float dpu = gp_ell(hu, hv, ex + gp.lookx * .008f,
+                                       ey + gp.looky * .005f, prad, prad * 1.05f);
                     if (dpu < 0.f) {
                         gp_put(i, j, ' ', .02f, .02f, .03f);
                     } else {
@@ -306,19 +346,13 @@ static void gp_draw(float t) {
                     gp_put(i, j, '#', .27f, .18f, .09f);
                     continue;
                 }
-                float ndx = fabsf(hu - billx) - .034f;
-                float ndy = hv - .004f;
-                if (ndx * ndx + ndy * ndy < .00034f) {
+                float ndx = fabsf(hu - billx) - .030f;
+                float ndy = hv - .050f;
+                if (ndx * ndx + ndy * ndy < .00028f) {
                     gp_put(i, j, '.', .31f, .19f, .08f);
                     continue;
                 }
-                float seam_y = .150f - .022f * sq((hu - billx) / .147f);
-                if (bopen < .004f && fabsf(hv - seam_y) < .0135f &&
-                    fabsf(hu - billx) < .151f) {
-                    gp_put(i, j, '=', .30f, .19f, .09f);
-                    continue;
-                }
-                float nx = (hu - billx) / .168f, ny = (hv - .090f) / .086f;
+                float nx = (hu - billx) / .168f, ny = (hv - .142f) / .086f;
                 float r2 = fminf(nx * nx + ny * ny, 1.f);
                 float nz = sqrtf(fmaxf(0.f, 1.f - r2));
                 float dif = sat(-.42f * nx - .58f * ny + .68f * nz);
@@ -331,7 +365,7 @@ static void gp_draw(float t) {
 
             /* --- open mouth and tongue --- */
             if (bopen > .003f && dmouth < 0.f) {
-                float tng = gp_ell(hu, hv, billx, .158f + .52f * bopen, .056f, .012f + .20f * bopen);
+                float tng = gp_ell(hu, hv, billx, .210f + .52f * bopen, .056f, .012f + .20f * bopen);
                 if (tng < 0.f)
                     gp_put(i, j, '~', .52f, .20f, .22f);
                 else
@@ -345,7 +379,7 @@ static void gp_draw(float t) {
                     gp_put(i, j, '#', .27f, .18f, .09f);
                     continue;
                 }
-                float nx = (hu - billx) / .136f, ny = (hv - (.154f + 2.1f * bopen)) / ry_lower;
+                float nx = (hu - billx) / .136f, ny = (hv - (.206f + 2.1f * bopen)) / ry_lower;
                 float r2 = fminf(nx * nx + ny * ny, 1.f);
                 float nz = sqrtf(fmaxf(0.f, 1.f - r2));
                 float dif = sat(-.42f * nx - .58f * ny + .68f * nz);
@@ -358,14 +392,14 @@ static void gp_draw(float t) {
 
             /* --- black hair tufts --- */
             if (dhair < 0.f) {
-                if (dhair > -.006f) {
-                    gp_put(i, j, '+', .27f, .29f, .46f);
+                if (dhair > -.0045f) {
+                    gp_put(i, j, '+', .44f, .38f, .34f);
                 } else {
-                    float hl = sat(.24f - hu * .7f - (hv + .19f) * 1.0f);
+                    float hl = sat(.25f - (hu - .045f) * .6f - (hv + .190f) * .9f);
                     if (hl > .42f)
-                        gp_put(i, j, '8', .16f, .18f, .30f);
+                        gp_put(i, j, '8', .29f, .25f, .21f);
                     else
-                        gp_put(i, j, 'M', .075f, .085f, .16f);
+                        gp_put(i, j, 'M', .14f, .125f, .11f);
                 }
                 continue;
             }
@@ -378,9 +412,9 @@ static void gp_draw(float t) {
                 }
                 float nx, ny;
                 if (dhead < dbody) {
-                    nx = hu / .200f, ny = hv / .166f;
+                    nx = hu / .202f, ny = hv / .162f;
                 } else {
-                    nx = u / .215f, ny = (v + .222f) / .158f;
+                    nx = u / .238f, ny = (v + .215f) / .185f;
                 }
                 float r = hypotf(nx, ny);
                 if (r > 1.f) {
@@ -429,16 +463,16 @@ static void gp_draw(float t) {
             if (dfoot < 0.f) {
                 float es = foot_es;
                 float fx0 = foot_fx;
-                float fy0 = -.018f;
-                bool notch = gp_cap(u, v, fx0 + es * .021f, fy0 + .012f,
-                                    fx0 + es * .027f, fy0 + .046f, .0070f, .0070f) < 0.f ||
-                             gp_cap(u, v, fx0 + es * .021f, fy0 + .012f,
-                                    fx0 - es * .013f, fy0 + .046f, .0065f, .0065f) < 0.f;
-                if (dfoot > -.0125f || notch) {
+                float fy0 = -.012f;
+                bool notch = gp_cap(u, v, fx0 + es * .019f, fy0 + .008f,
+                                    fx0 + es * .023f, fy0 + .036f, .0055f, .0055f) < 0.f ||
+                             gp_cap(u, v, fx0 + es * .019f, fy0 + .008f,
+                                    fx0 - es * .011f, fy0 + .036f, .0055f, .0055f) < 0.f;
+                if (dfoot > -.0105f || notch) {
                     gp_put(i, j, '#', .24f, .16f, .09f);
                     continue;
                 }
-                float nx = (u - fx0) / .115f, ny = (v + .010f) / .095f;
+                float nx = (u - fx0) / .108f, ny = (v + .006f) / .080f;
                 float r2 = fminf(nx * nx + ny * ny, 1.f);
                 float nz = sqrtf(fmaxf(0.f, 1.f - r2));
                 float dif = sat(-.42f * nx - .58f * ny + .72f * nz);
@@ -472,8 +506,8 @@ static void gp_draw(float t) {
             float ph = fmodf(t * 1.45f + k * .33f, 1.f);
             float u = .150f + .030f * k + .175f * ph;
             float v = -.740f - .030f * k - .120f * ph + .045f * ph * ph;
-            float wx = GP_X + (k == 1 ? -u : u) * GP_SCALE;
-            float wy = GP_GROUND + v * GP_SCALE;
+            float wx = base_x + (k == 1 ? -u : u) * GP_SCALE;
+            float wy = base_y + v * GP_SCALE;
             int ii = lg_i(wx), jj = lg_j(wy);
             float fade = svis * (1.f - ph) * (.55f + .45f * sinf(ph * 3.14159f));
             if (fade < .12f)
@@ -487,19 +521,19 @@ static void gp_draw(float t) {
 }
 
 static float gp_head_x(void) {
-    return GP_X + (.020f * gp.lookx - .010f) * GP_SCALE;
+    return gp_base_x() + (.020f * gp.lookx - .010f) * GP_SCALE;
 }
 
 static float gp_head_y(void) {
-    return GP_GROUND + (-.545f + .014f * gp.looky) * GP_SCALE;
+    return gp_base_y() + (-.545f + .014f * gp.looky) * GP_SCALE;
 }
 
 static float gp_muzzle_x(void) {
-    return GP_X + (.020f * gp.lookx - .026f) * GP_SCALE;
+    return gp_base_x() + (.020f * gp.lookx - .113f) * GP_SCALE;
 }
 
 static float gp_muzzle_y(void) {
-    return GP_GROUND + (-.545f + .014f * gp.looky + .158f) * GP_SCALE;
+    return gp_base_y() + (-.545f + .014f * gp.looky + .204f) * GP_SCALE;
 }
 
 static void gp_ring(float cx, float cy, float radius, float width, float a,
@@ -564,8 +598,8 @@ static void gp_orb(float cx, float cy, float rad, float t, float power,
 
 static void gp_draw_aqua_tail(void) {
     const GpMove *mv = &gp_move[gp.move];
-    float sx = GP_X - .235f * GP_SCALE;
-    float sy = GP_GROUND + (-.180f) * GP_SCALE;
+    float sx = gp_base_x() - .235f * GP_SCALE;
+    float sy = gp_base_y() + (-.180f) * GP_SCALE;
     float dxp = lg_px - sx, dyp = lg_py - sy;
     float dist = hypotf(dxp, dyp);
     float ang = atan2f(dyp, dxp);
@@ -672,7 +706,7 @@ static void gp_draw_attack(float t) {
             gp_ring(hxw, hyw, .074f + .030f * k, .030f, .72f * k, mv->r2, mv->g2, mv->b2, '*');
             gp_orb(hxw, hyw, .024f + .016f * k, t, .75f * k, mv, GP_ZEN_HEADBUTT);
         } else {
-            float sx = GP_X - .235f * GP_SCALE, sy = GP_GROUND + (-.180f) * GP_SCALE;
+            float sx = gp_base_x() - .235f * GP_SCALE, sy = gp_base_y() + (-.180f) * GP_SCALE;
             for (int q = 0; q < 2; q++)
                 gp_ring(sx, sy, .050f + .038f * k + q * .038f, .026f,
                         (.72f - .18f * q) * k, mv->r, mv->g, mv->b, q ? '~' : 'o');
@@ -829,7 +863,7 @@ static void gp_update_attack(float dt) {
     gp.phase += dt;
     gp.blife += dt;
     if (gp.move == GP_AQUA_TAIL) {
-        float sx = GP_X - .235f * GP_SCALE, sy = GP_GROUND + (-.180f) * GP_SCALE;
+        float sx = gp_base_x() - .235f * GP_SCALE, sy = gp_base_y() + (-.180f) * GP_SCALE;
         float dist = hypotf(lg_px - sx, lg_py - sy);
         float dur = fminf(.65f, fmaxf(.28f, dist / 2.2f));
         if (gp.blife >= dur) {
@@ -859,12 +893,83 @@ static void gp_update_attack(float dt) {
     }
 }
 
+static void gp_walk_limits(float *lo, float *hi) {
+    float side = PW / (float)PH;
+    float a = -side + .05f + .36f * GP_SCALE - GP_X;
+    float b = side - .05f - .36f * GP_SCALE - GP_X;
+    if (a < -GP_WALK_MAX)
+        a = -GP_WALK_MAX;
+    if (b > GP_WALK_MAX)
+        b = GP_WALK_MAX;
+    if (a > b)
+        a = b = 0.f;
+    *lo = a, *hi = b;
+}
+
+/* Occasional autonomous waddle: pick a nearby spot, walk mostly along X with a
+ * barely noticeable Y shift, pause only for Psyduck's own counterattack, then rest. */
+static void gp_walk_update(float dt) {
+    if (dt <= 0.f)
+        return;
+    int calm = gp.attack == 0;
+    if (!gp.walking) {
+        gp.wcool -= dt;
+        if (gp.wcool <= 0.f && calm) {
+            float lo, hi;
+            gp_walk_limits(&lo, &hi);
+            if (hi - lo > .08f) {
+                float tx = lo + (hi - lo) * gp_randf();
+                if (fabsf(tx - gp.wx) < .12f) {
+                    tx = tx < (lo + hi) * .5f ? tx + .20f : tx - .20f;
+                    tx = fminf(fmaxf(tx, lo), hi);
+                }
+                float ty = (gp_randf() < .5f ? -1.f : 1.f) *
+                           (.008f + (GP_WALK_Y - .008f) * gp_randf());
+                if (fabsf(tx - gp.wx) >= .035f || fabsf(ty - gp.wy) >= .006f) {
+                    gp.wtx = tx, gp.wty = ty;
+                    gp.wspeed = .13f + .05f * gp_randf();
+                    gp.walking = 1;
+                    gp.wphase = 0.f;
+                }
+            }
+            if (!gp.walking)
+                gp.wcool = .7f + .5f * gp_randf();
+        }
+    }
+    float want = gp.walking && calm ? 1.f : 0.f;
+    if (gp.walking && calm) {
+        float dx = gp.wtx - gp.wx, dy = gp.wty - gp.wy;
+        float dist = hypotf(dx, dy);
+        float step = gp.wspeed * dt;
+        if (dist <= step) {
+            gp.wx = gp.wtx, gp.wy = gp.wty;
+            gp.walking = 0;
+            gp.wcool = 5.5f + 6.5f * gp_randf();
+            want = 0.f;
+        } else {
+            gp.wx += dx / dist * step;
+            gp.wy += dy / dist * step;
+            gp.wphase += dt * 11.5f * (gp.wspeed / .155f);
+        }
+    }
+    gp.walk += (want - gp.walk) * (1.f - expf(-dt * 9.f));
+    if (gp.walk < .001f && !gp.walking)
+        gp.walk = 0.f;
+}
+
 static void gengar_psyduck_scene(bool first) {
     gengar_scene(first);
     if (first || GW != gp.bw || GH != gp.bh) {
         gp.bw = GW, gp.bh = GH;
-        float tx = fminf(fmaxf((lg_px - GP_X) / 1.5f, -1.f), 1.f);
-        float ty = fminf(fmaxf((lg_py - (GP_GROUND - .50f * GP_SCALE)) / .62f, -1.f), 1.f);
+        float lo, hi;
+        gp.seed = 0x51ed270bu;
+        gp_walk_limits(&lo, &hi);
+        gp.wx = gp.wtx = fminf(fmaxf(0.f, lo), hi);
+        gp.wy = gp.wty = 0.f;
+        gp.walking = 0, gp.walk = 0.f, gp.wphase = 0.f;
+        gp.wspeed = .15f, gp.wcool = 4.0f + 3.0f * gp_randf();
+        float tx = fminf(fmaxf((lg_px - gp_base_x()) / 1.5f, -1.f), 1.f);
+        float ty = fminf(fmaxf((lg_py - (gp_base_y() - .50f * GP_SCALE)) / .62f, -1.f), 1.f);
         gp.lookx = tx, gp.looky = ty, gp.startle = 0.f;
         gp.attack = 0, gp.move = 0, gp.moves = 0, gp.prev_ge = 0;
         gp.phase = gp.charge = gp.blife = 0.f, gp.cooldown = -1.f;
@@ -873,8 +978,9 @@ static void gengar_psyduck_scene(bool first) {
     float dt = ge_last_dt;
     if (dt < 0.f)
         dt = 0.f;
-    float tx = fminf(fmaxf((lg_px - GP_X) / 1.5f, -1.f), 1.f);
-    float ty = fminf(fmaxf((lg_py - (GP_GROUND - .50f * GP_SCALE)) / .62f, -1.f), 1.f);
+    gp_walk_update(dt);
+    float tx = fminf(fmaxf((lg_px - gp_base_x()) / 1.5f, -1.f), 1.f);
+    float ty = fminf(fmaxf((lg_py - (gp_base_y() - .50f * GP_SCALE)) / .62f, -1.f), 1.f);
     float k = dt > 1e-5f ? 1.f - expf(-dt * 7.f) : 1.f;
     gp.lookx += (tx - gp.lookx) * k;
     gp.looky += (ty - gp.looky) * k;

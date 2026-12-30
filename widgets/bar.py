@@ -12,7 +12,7 @@ Everything is drawn from characters that follow the pointer (bar_skin.py); Setti
 It hangs from any edge of the screen. At the left or right the same islands stand on top of each other,
 without the words that need room. Settings writes the choice; the bar then starts itself again.
 
-State is pushed by `asciiwm msg subscribe`, so the radar moves with the camera
+State is pushed by the canvas event stream, so the radar moves with the camera
 and an idle canvas costs nothing. The accent follows the running background and
 the surfaces follow the illogical-impulse palette when that shell is installed.
 """
@@ -461,8 +461,11 @@ class App(Gtk.Button):
         self.add_controller(motion)
 
     def activate(self):
-        """One click on the icon: close any preview and show the app."""
+        """One click shows the app; clicking the active app again minimizes it."""
         self.close_pop()
+        if self.active and self.win_id is not None:
+            run(AWM, 'minimize', '--id', str(self.win_id))
+            return
         self.bar.go(self.win_id)
 
     def hover(self, on):
@@ -765,6 +768,8 @@ class Bar:
         for name, glyph, word, tip, action in (
                 ('launcher', 'apps', 'APPS', 'Apps · open the app menu', lambda: self.menu('launcher', ROOT / 'launch', 'alt+d')),
                 ('picker', 'widgets', 'ADD', 'All widgets · open or hide one', lambda: self.menu('picker', AWMW, 'pick')),
+                ('gallery', 'gallery', 'GAL', 'Widget gallery · browse and preview widgets',
+                 lambda: run(AWMW, 'gallery')),
                 ('snip', 'screenshot_region', 'SNIP', 'Screenshot · drag an area, right-click for the whole view',
                  lambda: start(AWM, 'snip')),
                 ('record', 'videocam', 'REC', '', self.film),
@@ -872,13 +877,13 @@ class Bar:
         return SIDE, round(pos), round(edge)
 
     def open_card(self, name, button=None):
-        """Show the card, or bring it back in front; a click never closes it."""
+        """Toggle the card: show it, or close it when its button is clicked again."""
         button = self.card_buttons.get(name) if button is None else button
         at = self.anchor(button)
         if at:
-            run(AWMW, 'open', name, '--anchor', at[0], str(at[1]), str(at[2]))
+            run(AWMW, 'toggle', name, '--anchor', at[0], str(at[1]), str(at[2]))
         else:
-            run(AWMW, 'open', name)
+            run(AWMW, 'toggle', name)
 
     def card(self, name):
         return lambda: self.open_card(name)
@@ -1291,26 +1296,12 @@ class Bar:
 
     def follow(self):
         """Read pushed snapshots. Only the newest one waiting gets drawn."""
-        env = dict(os.environ, ASCIIWM_SOCKET=SOCK)
-        while Path(SOCK).is_socket():
-            try:
-                self.stream = subprocess.Popen([ASCIIWM, 'msg', '--json', 'subscribe'], env=env, text=True,
-                                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                               stderr=subprocess.DEVNULL)
-                for line in self.stream.stdout:
-                    try:
-                        st = json.loads(line)['State']
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    with self.lock:
-                        idle, self.queued = self.queued is None, st
-                    if idle:
-                        GLib.idle_add(self.newest)
-                self.stream.wait()
-            except OSError:
-                pass
-            time.sleep(1)
-        GLib.idle_add(self.loop.quit)
+        def got(st):
+            with self.lock:
+                idle, self.queued = self.queued is None, st
+            if idle:
+                GLib.idle_add(self.newest)
+        skin.Feed.for_socket(SOCK).on_state(got)
 
     def newest(self):
         with self.lock:

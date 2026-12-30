@@ -303,6 +303,7 @@ impl AsciiWm {
                 .decorations
                 .contains_key(&DecorationKey::Surface(wl_surface.id()))
                 && (crate::decorations::close_button_contains(pos, loc, width, bar_height)
+                    || crate::decorations::maximize_button_contains(pos, loc, width, bar_height)
                     || crate::decorations::pin_button_contains(pos, loc, width, bar_height)
                     || crate::decorations::minimize_button_contains(pos, loc, width, bar_height)
                     || crate::decorations::title_bar_contains(pos, loc, width, bar_height))
@@ -368,6 +369,8 @@ impl AsciiWm {
                 .decorations
                 .contains_key(&DecorationKey::Surface(wl_surface.id()))
                 && (crate::decorations::close_button_contains(
+                    screen_pos, origin, width, bar_height,
+                ) || crate::decorations::maximize_button_contains(
                     screen_pos, origin, width, bar_height,
                 ) || crate::decorations::pin_button_contains(
                     screen_pos, origin, width, bar_height,
@@ -444,6 +447,9 @@ impl AsciiWm {
             {
                 if crate::decorations::close_button_contains(screen_pos, loc, width, bar_height) {
                     return PinnedChrome::Hit(window.clone(), DecorationHit::CloseButton);
+                }
+                if crate::decorations::maximize_button_contains(screen_pos, loc, width, bar_height) {
+                    return PinnedChrome::Hit(window.clone(), DecorationHit::MaximizeButton);
                 }
                 if crate::decorations::pin_button_contains(screen_pos, loc, width, bar_height) {
                     return PinnedChrome::Hit(window.clone(), DecorationHit::PinButton);
@@ -551,6 +557,9 @@ impl AsciiWm {
             let width = element.geometry().size.w;
             if crate::decorations::close_button_contains(pos, loc, width, bar_height) {
                 return Some(DecorationHit::CloseButton);
+            }
+            if crate::decorations::maximize_button_contains(pos, loc, width, bar_height) {
+                return Some(DecorationHit::MaximizeButton);
             }
             if crate::decorations::pin_button_contains(pos, loc, width, bar_height) {
                 return Some(DecorationHit::PinButton);
@@ -827,6 +836,9 @@ impl AsciiWm {
 
         if crate::decorations::close_button_contains(pos, loc, size.w, bar) {
             return Some(DecorationHit::CloseButton);
+        }
+        if crate::decorations::maximize_button_contains(pos, loc, size.w, bar) {
+            return Some(DecorationHit::TitleBar);
         }
         if crate::decorations::pin_button_contains(pos, loc, size.w, bar) {
             return Some(DecorationHit::TitleBar);

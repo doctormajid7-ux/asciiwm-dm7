@@ -5,6 +5,7 @@ One visual language: Ferron x dotmatrix. Dark glass card, red LED brand line,
 Doto display numbers, Geist body text. Every widget is an undecorated toplevel
 so asciiwm can treat it as a canvas object.
 """
+import json
 import os
 import sys
 from pathlib import Path
@@ -62,18 +63,39 @@ def guard(name: str):
         sys.exit(f'awm-{name}: start this inside AsciiWm (awmw open {name})')
 
 
+def env_size(default):
+    """Card size from WIDGET_SIZE JSON ({"width", "height"} or [w, h])."""
+    raw = os.environ.get('WIDGET_SIZE')
+    if not raw:
+        return default
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return default
+    if isinstance(value, dict):
+        pair = (value.get('width'), value.get('height'))
+    elif isinstance(value, (list, tuple)) and len(value) >= 2:
+        pair = (value[0], value[1])
+    else:
+        return default
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in pair):
+        return int(pair[0]), int(pair[1])
+    return default
+
+
 class Card:
     def __init__(self, name: str, brand: str, title: str, size=(320, 320),
                  resizable=False, close_escape=False):
         guard(name)
-        GLib.set_prgname(f'awm-{name}')
+        self.app_id = os.environ.get('WIDGET_APP_ID') or f'awm-{name}'
+        GLib.set_prgname(self.app_id)
         Gtk.init()
         lang.follow()
         _init_css()
         self.name = name
         self.win = Gtk.Window(title=f'AsciiWm · {title}', decorated=False)
         self.win.set_resizable(resizable)
-        self.win.set_default_size(*size)
+        self.win.set_default_size(*env_size(size))
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['card'])
         self.win.set_child(chars.dressed(self.card) if ASCII else self.card)
 
@@ -125,10 +147,16 @@ class Card:
     def remember_position(self):
         """Keep this widget's canvas place for the next open."""
         try:
-            own = dl.widget_running(self.name, dl.state() or {})
+            own = dl.window_by_app(self.app_id, dl.state() or {})
             pos = own.get('position') if own else None
             if isinstance(pos, (list, tuple)) and len(pos) >= 2:
                 dl.remember_widget_position(self.name, pos[0], pos[1])
+                if self.app_id != f'awm-{self.name}':
+                    try:
+                        import widget_gallery as wg
+                        wg.remember_copy_position(self.app_id, pos[0], pos[1])
+                    except Exception:
+                        pass
         except Exception:
             pass
 
@@ -259,7 +287,7 @@ def region_image(card, finish):
     import subprocess as sp
     def select():
         state = dl.state() or {}
-        own = dl.widget_running(card.name, state)
+        own = dl.window_by_app(card.app_id, state)
         if not own or own.get('pid') != os.getpid():
             return None
         wid = str(own['id'])

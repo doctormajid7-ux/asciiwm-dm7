@@ -9,6 +9,7 @@ colours and its family tokens.
 """
 import ctypes as ct
 import os
+import re
 from pathlib import Path
 
 # Surfaces
@@ -38,7 +39,11 @@ FONT_UI = "'Geist','Inter','Noto Sans',sans-serif"
 FONT_DOT = "'Doto','Geist',sans-serif"
 FONT_MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace"
 FONT_BRAND = "'Doto','Geist',sans-serif"
+FONT_TITLE = "'Doto','Geist',sans-serif"
 FONT_ICON = "'Material Symbols Rounded'"
+MOTIF = ''
+MOTIF_ICON_PACK = ''
+MOTIF_TITLE_BAR = ''
 
 # Shape
 RADIUS_PANEL = 22
@@ -129,8 +134,18 @@ STYLES = {
         'glow': False, 'icon_style': 'line', 'icon_stroke': 1.3, 'scanline': False, 'dotted_text': False,
     },
 }
+# Optional art-direction tokens layered over a style family. See docs/THEMES_REDESIGN.md.
+MOTIFS = {
+    'caribbean': {
+        'icon_pack': 'ink-pirate', 'title_bar': 'caribbean',
+        'font_display': "'Pirata One','Liberation Serif','DejaVu Serif',Georgia,serif",
+        'font_brand': "'Pirata One','Liberation Serif','DejaVu Serif',Georgia,serif",
+        'font_title': "'IM Fell English','Liberation Serif','DejaVu Serif',Georgia,serif",
+    },
+}
 STYLE = 'dotmatrix'
 _STYLE_SPEC = STYLES['dotmatrix']
+_MOTIF_SPEC = {}
 
 
 def px(n, scale=1.0):
@@ -175,9 +190,21 @@ def _mix(a, b, t):
     return '#%02x%02x%02x' % (round(ar + (br - ar) * t), round(ag + (bg_ - ag) * t), round(ab + (bb - ab) * t))
 
 
-def apply_style(style='dotmatrix'):
-    """Load one style family's drawing tokens, independent of the palette."""
-    global STYLE, _STYLE_SPEC, FONT_DOT, FONT_UI, FONT_MONO, FONT_BRAND
+_FONT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$')
+
+
+def _font_stack(name, fallback):
+    """One named family in front of the family fallback chain."""
+    if not isinstance(name, str):
+        return fallback
+    clean = name.strip()
+    return f"'{clean}',{fallback}" if _FONT_NAME.fullmatch(clean) else fallback
+
+
+def apply_style(style='dotmatrix', motif='', fonts=None):
+    """Load one style family's drawing tokens, then optional motif and theme fonts."""
+    global STYLE, _STYLE_SPEC, _MOTIF_SPEC, MOTIF, MOTIF_ICON_PACK, MOTIF_TITLE_BAR
+    global FONT_DOT, FONT_UI, FONT_MONO, FONT_BRAND, FONT_TITLE
     global DISPLAY_WEIGHT, TITLE_WEIGHT, BRAND_WEIGHT
     global RADIUS_PANEL, RADIUS_CARD, RADIUS_ITEM, RADIUS_FIELD, RADIUS_PILL
     global RADIUS_ISLAND, RADIUS_SLIDER, RADIUS_SWITCH
@@ -185,7 +212,18 @@ def apply_style(style='dotmatrix'):
     global GLOW, ICON_STYLE, ICON_STROKE, DOTTED_TEXT
     STYLE = style if style in STYLES else 'dotmatrix'
     s = _STYLE_SPEC = STYLES[STYLE]
-    FONT_DOT, FONT_UI, FONT_MONO, FONT_BRAND = (s['font_display'], s['font_ui'], s['font_mono'], s['font_brand'])
+    m = MOTIFS.get(motif, {}) if isinstance(motif, str) else {}
+    _MOTIF_SPEC = m
+    MOTIF = motif if m else ''
+    MOTIF_ICON_PACK, MOTIF_TITLE_BAR = m.get('icon_pack', ''), m.get('title_bar', '')
+    FONT_DOT = m.get('font_display', s['font_display'])
+    FONT_BRAND = m.get('font_brand', s['font_brand'])
+    FONT_TITLE = m.get('font_title', s['font_display'])
+    FONT_UI, FONT_MONO = s['font_ui'], s['font_mono']
+    if isinstance(fonts, dict):
+        FONT_DOT = _font_stack(fonts.get('display'), FONT_DOT)
+        FONT_BRAND = _font_stack(fonts.get('brand'), FONT_BRAND)
+        FONT_TITLE = _font_stack(fonts.get('title'), FONT_TITLE)
     DISPLAY_WEIGHT, TITLE_WEIGHT, BRAND_WEIGHT = s['display_weight'], s['title_weight'], s['brand_weight']
     RADIUS_PANEL, RADIUS_CARD, RADIUS_ITEM, RADIUS_FIELD = (s['radius_panel'], s['radius_card'],
                                                              s['radius_item'], s['radius_field'])
@@ -212,8 +250,8 @@ def _shadows():
         SCANLINE = ''
 
 
-def apply_palette(colors, accent=None, style=None):
-    """Take the live shell colours (theme or wallpaper), accent and style family."""
+def apply_palette(colors, accent=None, style=None, motif=None, fonts=None):
+    """Take the live shell colours (theme or wallpaper), accent, style family and motif."""
     global INK, SURFACE, SURFACE_2, RAISED, RAISED_HOVER, RAISED_ACTIVE, FIELD, BORDER, BORDER_SOFT, BORDER_HOVER
     global TEXT, MUTED, DIM, LED, LED_SOFT, LED_DEEP, DOT_BRIGHTNESS
     dl = None
@@ -227,7 +265,17 @@ def apply_palette(colors, accent=None, style=None):
             style = dl.theme_style() if dl is not None else 'dotmatrix'
         except Exception:
             style = 'dotmatrix'
-    apply_style(style)
+    if motif is None:
+        try:
+            motif = dl.theme_motif() if dl is not None else ''
+        except Exception:
+            motif = ''
+    if fonts is None:
+        try:
+            fonts = dl.theme_fonts() if dl is not None else {}
+        except Exception:
+            fonts = {}
+    apply_style(style, motif, fonts)
     if not isinstance(colors, dict):
         colors = {}
     def pick(key, default):
@@ -288,7 +336,7 @@ _fonts_loaded = None
 
 
 def load_fonts():
-    """Add the bundled Doto and Geist fonts to this process (fontconfig, no install)."""
+    """Add every bundled font (Doto, Geist, motif faces) to this process via fontconfig."""
     global _fonts_loaded
     if _fonts_loaded is not None:
         return _fonts_loaded
@@ -300,19 +348,31 @@ def load_fonts():
     except OSError:
         _fonts_loaded = loaded
         return loaded
-    supported = []
+    seen = set()
     for folder in font_dirs():
-        if folder.is_dir():
-            supported.append(folder)
-    for folder in supported:
-        for name in ('Doto.ttf', 'Geist.ttf'):
-            path = folder / name
-            if path.is_file() and fc.FcConfigAppFontAddFile(None, os.fsencode(str(path))):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            if path.suffix.lower() not in ('.ttf', '.otf'):
+                continue
+            key = path.resolve()
+            if key in seen:
+                continue
+            seen.add(key)
+            if fc.FcConfigAppFontAddFile(None, os.fsencode(str(path))):
                 loaded.append(str(path))
-        if len(loaded) >= 2:
-            break
     _fonts_loaded = loaded
     return loaded
+
+
+def theme_asset_dirs():
+    """Bundled motif asset folders (glyph packs), repo checkout first, then installed root."""
+    here = Path(__file__).resolve().parent
+    seen = []
+    for folder in (here.parent.parent / 'assets' / 'themes', here.parent / 'assets' / 'themes'):
+        if folder not in seen:
+            seen.append(folder)
+    return seen
 
 
 def buttons_css(scale=1.0, primary=None):
@@ -371,6 +431,38 @@ progressbar progress {{ background: {accent}; border: 0; border-radius: {px(RADI
 list, listbox, row {{ background: transparent; }}
 row:selected, listbox row:selected {{ background: {RAISED}; }}
 scrollbar slider {{ background: {BORDER_HOVER}; border-radius: {px(RADIUS_PILL, scale)}px; min-width: 5px; min-height: 5px; }}
+"""
+
+
+def motif_bar_css(scale=1.0):
+    """Optional bar and dock surface rules layered on top of the family CSS."""
+    if MOTIF != 'caribbean':
+        return ''
+    return f"""
+.island {{ background-color: #1f1b16; background-image: linear-gradient(180deg, #2b231a 0%, #1f1b16 55%, #181410 100%);
+          border: {px(1, scale)}px solid #8a6f4d;
+          box-shadow: inset 0 1px 0 {rgba('#f2c27a', .18)}, inset 0 -1px 0 rgba(0,0,0,.55), {SHADOW_ISLAND}; }}
+.island button.app.focused, .island button.lit {{ background: {rgba(LED, .20)}; border-color: {rgba(LED, .65)};
+          box-shadow: inset 0 0 0 1px {rgba('#9e3b2b', .55)}; }}
+.island .clock, .island .clock-date {{ color: #f2c27a; }}
+.island button.app .dash {{ border-radius: 1px; }}
+.dock-menu {{ background-color: #241f1a; border-color: #8a6f4d; }}
+"""
+
+
+def motif_card_css(scale=1.0):
+    """Optional card, sheet and menu rules layered on top of the family CSS."""
+    if MOTIF != 'caribbean':
+        return ''
+    return f"""
+.card {{ background-color: #241f1a; background-image: linear-gradient(180deg, #2b231b 0%, #211a14 100%);
+        border-color: #8a6f4d;
+        box-shadow: 0 0 0 1px #3a2d20, 0 16px 38px rgba(0,0,0,.55); }}
+.card .title {{ color: #f0e4c8; font-family: {FONT_TITLE}; letter-spacing: .3px; }}
+.card .brand {{ color: #d99a4e; letter-spacing: 1.8px; }}
+.card .body {{ color: #e8d8b4; }}
+.card .small, .card .tiny {{ color: #b89a6a; }}
+.card .close:hover {{ background: #9e3b2b; color: #f5ead2; }}
 """
 
 
@@ -433,6 +525,7 @@ button.swatch:hover {{ background: {TEXT}; }}
 {controls_css(scale)}
 tooltip {{ background: {SURFACE_2}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER}; border-radius: {px(min(8, RADIUS_FIELD), scale)}px; }}
 tooltip label {{ font-family: {FONT_UI}; font-size: 11px; color: {TEXT}; }}
+{motif_card_css(scale)}
 """
 
 

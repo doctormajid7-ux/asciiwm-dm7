@@ -117,6 +117,7 @@ pub fn init_winit(
     }
 
     data.output_connected(&output, &std::collections::HashMap::new());
+    data.active_outputs.insert(output.clone());
     {
         let mut os = crate::state::output_state(&output);
         os.backend_owned_mode = true;
@@ -125,6 +126,7 @@ pub fn init_winit(
 
     data.output_config_dirty = true;
     notify_output_head(data, &output);
+    data.mark_all_dirty();
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 
@@ -144,6 +146,8 @@ pub fn init_winit(
                 && current != output
             {
                 damage_tracker = OutputDamageTracker::from_output(&current);
+                data.active_outputs.remove(&output);
+                data.active_outputs.insert(current.clone());
                 output = current;
             }
 
@@ -174,6 +178,7 @@ pub fn init_winit(
                 }
                 WinitEvent::Input(event) => {
                     data.process_input_event(event);
+                    crate::ipc::broadcast_cursor_event(data);
                 }
                 WinitEvent::CloseRequested => {
                     stop = true;
@@ -236,8 +241,43 @@ pub fn init_winit(
                 captured = std::time::Instant::now();
             }
 
+            let any_chunked_pending = !data.session_lock.renders_lock_frame()
+                && (data
+                    .render
+                    .cached_tile_chunks
+                    .values()
+                    .any(|c| c.has_pending_loads())
+                    || data
+                        .render
+                        .cached_shader_chunks
+                        .values()
+                        .any(|c| c.has_pending_bakes()));
+            let needs_frame = repaint
+                || !data.redraws_needed.is_empty()
+                || data.has_active_animations()
+                || data.background_animation_due_any()
+                || !data.pending_screencopies.is_empty()
+                || !data.pending_captures.is_empty()
+                || !data.pending_dpms.is_empty()
+                || any_chunked_pending;
+            if frame_ready && !capture_only && !needs_frame {
+                data.write_state_file_if_dirty();
+                data.display_handle.flush_clients().ok();
+                let delay = if focused {
+                    period.min(Duration::from_millis(7))
+                } else {
+                    Duration::from_millis(16)
+                };
+                return TimeoutAction::ToDuration(delay);
+            }
+
             let head_disabled = data.disabled_outputs.contains_key("winit");
-            if !head_disabled {
+            if head_disabled {
+                data.redraws_needed.remove(&output);
+            } else {
+                if !capture_only {
+                    data.redraws_needed.remove(&output);
+                }
                 let (camera_moved, zoom_changed, bg_animated) =
                     crate::render::prepare_background_frame(
                         data,
@@ -304,9 +344,14 @@ pub fn init_winit(
                     }
                     Err(err) => {
                         tracing::warn!("Backend bind error: {err:?}");
+                        data.redraws_needed.insert(output.clone());
                         None
                     }
                 };
+                if frame.is_none() {
+                    data.redraws_needed.insert(output.clone());
+                    repaint = true;
+                }
                 if let Some((all_elements, damage)) = frame {
                     if capture_only {
                         repaint = true;
@@ -326,6 +371,7 @@ pub fn init_winit(
                             }
                             Err(err) => {
                                 repaint = true;
+                                data.redraws_needed.insert(output.clone());
                                 tracing::warn!("Submit error: {err:?}");
                             }
                         }

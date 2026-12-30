@@ -437,7 +437,15 @@ impl AsciiWm {
 
     pub fn tick_all_animations(&mut self) {
         let now = Instant::now();
-        let dt = (now - self.last_animation_tick).min(Duration::from_millis(33));
+        let raw = now.saturating_duration_since(self.last_animation_tick);
+        // After an idle spell, start animations with one normal frame instead of
+        // jumping ahead. Real slow frames stay on wall-clock time up to 100 ms so
+        // animations do not lag behind under load.
+        let dt = if raw > Duration::from_millis(100) {
+            Duration::from_secs_f64(1.0 / 60.0)
+        } else {
+            raw
+        };
         self.last_animation_tick = now;
 
         self.apply_key_repeat();

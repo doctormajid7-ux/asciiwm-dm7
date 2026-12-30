@@ -15,7 +15,6 @@ import signal
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 LIB = 'libgtk4-layer-shell.so.0'
@@ -132,6 +131,8 @@ class Dock:
         self.entry_sig = None
         self.last_state = {}
         self.windows_by_id = {}
+        self.state_lock = threading.Lock()
+        self.pending = None
         self.catalog, self.infos = build_catalog()
         design.apply_palette(self.colors, self.accent, self.theme_style)
         win = self.win = Gtk.Window(title='AsciiWm Dock', decorated=False, resizable=False)
@@ -308,14 +309,24 @@ class Dock:
             self.skin.touch()
 
     def follow(self):
-        """The background, colours and running windows can change at any time."""
-        while SOCK.is_socket():
-            time.sleep(0.8)
-            state = skin.ask(SOCK, 'State')
-            GLib.idle_add(self.look, state, dl.shell_palette())
-            GLib.idle_add(self.update_windows, state)
+        """Take the windows and camera the canvas pushes; only the newest one waiting is used."""
+        def got(state):
+            with self.state_lock:
+                idle, self.pending = self.pending is None, state
+            if idle:
+                GLib.idle_add(self.take_state)
+        skin.Feed.for_socket(SOCK).on_state(got)
 
-    def look(self, st, colors):
+    def take_state(self):
+        with self.state_lock:
+            st, self.pending = self.pending, None
+        if st:
+            self.look(st)
+            self.update_windows(st)
+        return False
+
+    def look(self, st, colors=None):
+        colors = colors or dl.shell_palette()
         accent = dl.theme_accent() or design.LED
         style = dl.theme_style()
         if (accent, colors, dl.dot_brightness(), style) != (self.accent, self.colors, self.dot_bright, self.theme_style):

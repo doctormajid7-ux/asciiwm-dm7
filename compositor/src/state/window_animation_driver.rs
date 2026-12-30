@@ -109,6 +109,14 @@ impl AsciiWm {
         }
         self.drop_resize_crossfade(id);
         self.window_animations.start_open(id);
+        if let Some(mut snapshot) = self.minimized_pictures.remove(&id) {
+            if self.config.effects.animation_speed < 1.0 {
+                self.closing_snapshots.retain(|s| s.owner() != Some(id));
+                snapshot.reverse_for_open(id);
+                self.closing_snapshots.push(snapshot);
+                return;
+            }
+        }
         let style = self.config.effects.open_animation;
         if style.uses_snapshot()
             && self.config.effects.animation_speed < 1.0
@@ -123,6 +131,41 @@ impl AsciiWm {
                 true,
             );
         }
+    }
+
+    pub(crate) fn start_window_minimize_animation(&mut self, window: &Window) -> bool {
+        if self.config.effects.animation_speed >= 1.0 {
+            return true;
+        }
+        if self.element_under_interactive_grab(&StageWindow::Client(window.clone())) {
+            return false;
+        }
+        let Some(surface) = window.wl_surface() else {
+            return false;
+        };
+        if let Some(id) = self.stage.id_of(window) {
+            self.cancel_window_animation(window);
+            self.closing_snapshots.retain(|s| s.owner() != Some(id));
+        }
+        let fullscreen_output = self.find_fullscreen_output_for_surface(&surface);
+        let fullscreen_centre = self.fullscreen_centre_of(fullscreen_output.as_ref());
+        if !self.snapshot_window_picture(
+            window,
+            &surface,
+            fullscreen_output.as_ref(),
+            fullscreen_centre,
+            false,
+            false,
+        ) {
+            return false;
+        }
+        if let Some(id) = self.stage.id_of(window) {
+            let parked = self.closing_snapshots.last().map(|s| s.parked_copy());
+            if let Some(parked) = parked {
+                self.minimized_pictures.insert(id, parked);
+            }
+        }
+        true
     }
 
     pub(crate) fn cancel_window_animation(&mut self, window: &Window) {
@@ -617,6 +660,8 @@ impl AsciiWm {
             snapshot.tick(frame_factor);
         }
         self.closing_snapshots.retain(|s| !s.is_done());
+        self.minimized_pictures
+            .retain(|id, _| self.stage.window_by_id(*id).is_some());
 
         for crossfade in self.resize_crossfades.values_mut() {
             crossfade.tick(frame_factor);
@@ -1117,11 +1162,13 @@ impl AsciiWm {
         let Some(mut snapshot) = snapshot else {
             return false;
         };
-        if opening {
-            let Some(element_id) = self.stage.id_of(window) else {
-                return false;
-            };
-            snapshot.reverse_for_open(element_id);
+        if let Some(element_id) = self.stage.id_of(window) {
+            snapshot.set_owner(element_id);
+            if opening {
+                snapshot.reverse_for_open(element_id);
+            }
+        } else if opening {
+            return false;
         }
         self.closing_snapshots.push(snapshot);
         true

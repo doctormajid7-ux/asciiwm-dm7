@@ -117,6 +117,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 
 [[package]]
+name = "asciiwm"
+version = "1.8.0"
+dependencies = [
+ "bytemuck",
+ "calloop",
+ "calloop-wayland-source",
+ "clap",
+ "cosmic-text",
+ "drm-ffi",
+ "freedesktop-desktop-entry",
+ "image",
+ "inotify",
+ "insta",
+ "libc",
+ "libdisplay-info",
+ "png",
+ "proptest",
+ "regex",
+ "sd-notify",
+ "serde",
+ "serde_json",
+ "smithay",
+ "smithay-drm-extras",
+ "tiff",
+ "toml 0.8.23",
+ "tracing",
+ "tracing-subscriber",
+ "tracy-client",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "xcursor",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -857,42 +893,6 @@ dependencies = [
  "hashbrown 0.17.0",
  "serde",
  "serde_core",
-]
-
-[[package]]
-name = "asciiwm"
-version = "1.8.0"
-dependencies = [
- "bytemuck",
- "calloop",
- "calloop-wayland-source",
- "clap",
- "cosmic-text",
- "drm-ffi",
- "freedesktop-desktop-entry",
- "image",
- "inotify",
- "insta",
- "libc",
- "libdisplay-info",
- "png",
- "proptest",
- "regex",
- "sd-notify",
- "serde",
- "serde_json",
- "smithay",
- "smithay-drm-extras",
- "tiff",
- "toml 0.8.23",
- "tracing",
- "tracing-subscriber",
- "tracy-client",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
- "xcursor",
 ]
 
 [[package]]
