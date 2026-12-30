@@ -67,7 +67,7 @@ AWM, AWMW, ASCIIWM = (str(ROOT / n) for n in ('awm', 'awmw', 'asciiwm'))
 CONFIG = ROOT / 'config.toml'
 SOCK = str(Path(os.environ['XDG_RUNTIME_DIR']) / 'asciiwm' / f'ipc-{WL}.sock')
 WIDTH, SIDEBAR_W, THUMB = 490, 186, (104, 60)
-BG_COLUMNS = 4
+BG_ROWS = 2
 BG_CONTROLS = ('bg-scan', 'bg-import', 'bg-ascii-size', 'bg-remove', 'bg-enabled', 'bg-restore')
 
 TITLES = 'The characters in title bars glow where the mouse is, like the status bar'
@@ -662,8 +662,12 @@ class Settings:
                                  tip='Remove backgrounds from the list'))
         self.body.append(self.switch('bg-enabled', 'Show background', self.set_background_enabled,
                                      'Keep a background behind windows. Off stops the animated background and saves energy'))
-        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
-        self.body.append(self.bg_grid)
+        self.bg_scroll = Gtk.ScrolledWindow(vexpand=False, hexpand=True,
+                                            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                            vscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        self.bg_scroll.set_child(self.bg_grid)
+        self.body.append(self.bg_scroll)
         self.bg_tools = Gtk.Box(spacing=6)
         self.bg_hint = label('', 'dim', wrap=True, hexpand=True)
         self.bg_restore = self.button('bg-restore', 'Restore removed', self.restore_removed_backgrounds,
@@ -2689,10 +2693,9 @@ class Settings:
                 child = over
             b = Gtk.Button(child=child, css_classes=['thumb'], tooltip_text=title)
             b.connect('clicked', lambda *_, n=name, p=path, preset=is_preset: self.click_background(n, p, preset))
-            b.set_hexpand(True)
             self.controls['bg-' + name] = b
             self.pictures[path] = pic
-            self.bg_grid.attach(b, idx % BG_COLUMNS, idx // BG_COLUMNS, 1, 1)
+            self.bg_grid.attach(b, idx // BG_ROWS, idx % BG_ROWS, 1, 1)
         self.refresh_bg_tools()
         current = getattr(self, 'current_bg', None)
         if current and not self.removing and ('bg-' + current) in self.controls:
