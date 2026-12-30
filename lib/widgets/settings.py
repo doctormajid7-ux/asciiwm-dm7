@@ -379,6 +379,7 @@ class Settings:
         self.feed.on_state(lambda _st: self.wake.set())
         self._open_done = False
         self._build_queue = []
+        self._thumbs_started = set()
         self.build_shell()
         page = dl.prefs().get('page')
         self.start_page = page if page in PAGES else 'wallpaper'
@@ -625,9 +626,9 @@ class Settings:
         if key in ('control', 'battery'):
             self.power = None
         if key == 'wallpaper':
-            self.start_bg_thumbs()
+            self.start_thumbs('backgrounds', self.load_bg_thumbs)
         elif key == 'mouse':
-            self.start_pointer_thumbs()
+            self.start_thumbs('pointers', self.load_pointer_thumbs)
         elif key == 'battery':
             self.refresh_battery()
         elif key == 'system' and not self.health.get_text():
@@ -647,7 +648,7 @@ class Settings:
             if self.gallery_view is not None:
                 self.gallery_view.sync()
             else:
-                GLib.idle_add(self._build_gallery)
+                GLib.idle_add(self.ensure_gallery)
 
     def page_wallpaper(self):
         self.scene = label('', 'dim')
@@ -1731,14 +1732,10 @@ class Settings:
         ], 3)
         self.body = page
 
-    def _build_gallery(self):
-        self.ensure_gallery()
-        return False
-
     def ensure_gallery(self):
         """Build the widget gallery the first time its page is opened."""
         if self.gallery_view is not None or not hasattr(self, 'gallery_box'):
-            return self.gallery_view
+            return
         from gallery import GalleryPanel, gallery_css
         if hasattr(self, 'gallery_style'):
             self.gallery_style.load_from_string(gallery_css(self.scale))
@@ -1748,7 +1745,6 @@ class Settings:
             self.gallery_placeholder = None
         self.gallery_view = GalleryPanel(overlay=False)
         self.gallery_box.append(self.gallery_view.panel)
-        return self.gallery_view
 
     def toggle_dock_apps(self):
         self.dock_add_expanded = not self.dock_add_expanded
@@ -3499,9 +3495,7 @@ class Settings:
     def poll(self):
         while True:
             self.wake.clear()
-            st = self.feed.latest() if self.feed else None
-            if not st:
-                st = dl.state() or {}
+            st = self.feed.latest() or dl.state() or {}
             audio = light = None
             battery = None
             if self.page in ('control', 'battery'):
@@ -3568,17 +3562,10 @@ class Settings:
             for item in items:
                 load_one(item)
 
-    def start_bg_thumbs(self):
-        if getattr(self, '_bg_thumbs_started', False):
-            return
-        self._bg_thumbs_started = True
-        threading.Thread(target=self.load_bg_thumbs, daemon=True).start()
-
-    def start_pointer_thumbs(self):
-        if getattr(self, '_ptr_thumbs_started', False):
-            return
-        self._ptr_thumbs_started = True
-        threading.Thread(target=self.load_pointer_thumbs, daemon=True).start()
+    def start_thumbs(self, name, work):
+        if name not in self._thumbs_started:
+            self._thumbs_started.add(name)
+            threading.Thread(target=work, daemon=True).start()
 
     def load_pointer_thumbs(self):
         for name, (pic, high) in getattr(self, 'arrows', {}).items():

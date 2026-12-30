@@ -216,8 +216,10 @@ def lit(widget, on, cls='lit'):
 
 
 def put_text(widget, text):
-    if widget.get_text() != text:
-        widget.set_text(text)
+    if widget.get_text() == text:
+        return False
+    widget.set_text(text)
+    return True
 
 
 def put_tip(widget, text):
@@ -690,6 +692,7 @@ class Bar:
         self._icon_targets = None
         design.apply_palette(self.colors, self.accent, self.theme_style)
         self.wake, self.link_wake = threading.Event(), threading.Event()
+        self.audio_changed, self.audio_watch_alive = threading.Event(), False
         self.stream = None
         self.hidden, self.half_days = dl.bar_hidden(), dl.clock_12()
         self.scale = SCALE
@@ -1524,10 +1527,10 @@ class Bar:
             time.sleep(300)
 
     def link_poll(self):
-        turn, last, wifi, bt, cable = 0, None, None, None, False
+        turn, last, wifi, bt, cable, due = 0, None, None, None, False, True
         while True:
             hidden = self.hidden
-            if turn % 4 == 0:
+            if due or turn % 10 == 0:
                 wifi = None if 'wifi' in hidden else dd.wifi()
                 bt = None if 'bluetooth' in hidden else dd.bluetooth()
                 cable = dd.wired()
@@ -1543,7 +1546,7 @@ class Bar:
             waiting = (pending.get('rows') or []) if pending.get('time') else None
             GLib.idle_add(self.link_show, wifi, bt, cable, speed, known, waiting, bool(dd.awake_pid()))
             turn += 1
-            self.link_wake.wait(3)
+            due = self.link_wake.wait(3)
             self.link_wake.clear()
 
     def link_show(self, wifi, bt, cable, speed, known, waiting, awake):
@@ -1570,30 +1573,19 @@ class Bar:
                 d['name'] + (f' {d["battery"]}%' if d['battery'] is not None else '') for d in live)) or
                 ('Bluetooth · nothing connected' if bt['on'] else 'Bluetooth is off'))
         if speed:
-            down, up = 'v ' + dd.rate(speed[0]), '^ ' + dd.rate(speed[1])
-            if self.down.get_text() != down:
-                self.down.set_text(down)
-                changed = True
-            if self.up.get_text() != up:
-                self.up.set_text(up)
-                changed = True
+            changed |= put_text(self.down, 'v ' + dd.rate(speed[0]))
+            changed |= put_text(self.up, '^ ' + dd.rate(speed[1]))
             put_tip(self.speed, 'Download and upload per second · click for the stability test')
         data = known.get('data')
         if data:
             now = data['now']
             text, glyph = dd.sky(now['code'], now['day'])
             self.set_sky(glyph)
-            temp = dd.degrees(now['temp'], known.get('unit', 'C'))
-            if self.sky_text.get_text() != temp:
-                self.sky_text.set_text(temp)
-                changed = True
+            changed |= put_text(self.sky_text, dd.degrees(now['temp'], known.get('unit', 'C')))
             put_tip(self.weather, f'{text} · {known["place"]["name"]}')
         else:
             self.set_sky('partly_cloudy_day')
-            sky = '…' if known.get('place') else 'city?'
-            if self.sky_text.get_text() != sky:
-                self.sky_text.set_text(sky)
-                changed = True
+            changed |= put_text(self.sky_text, '…' if known.get('place') else 'city?')
             put_tip(self.weather, 'Weather · waiting for the forecast' if known.get('place') else
                     'Weather · click and type your city')
         self.idle = (() if data else ('weather',)) + (() if waiting else ('updates',))
@@ -1615,16 +1607,39 @@ class Bar:
             self.touch()
         return False
 
+    def audio_watch(self):
+        """Ask the sound server for changes, so volume is read only when it changes."""
+        while True:
+            try:
+                proc = subprocess.Popen(['pactl', 'subscribe'], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+            except OSError:
+                return
+            self.audio_watch_alive, started = True, time.monotonic()
+            for line in proc.stdout:
+                if ' on sink' in line or ' on source' in line or ' on server' in line:
+                    self.audio_changed.set()
+                    self.wake.set()
+            proc.wait()
+            self.audio_watch_alive = False
+            if time.monotonic() - started < 5:
+                return
+            time.sleep(1)
+
     def poll(self):
-        light, turn, card = None, 0, dd.Graphics()
+        light, turn, card, audio = None, 0, dd.Graphics(), (None, None)
         while True:
             hidden = self.hidden
-            if turn % 2 == 0 or self.wake.is_set():
+            woken = self.wake.is_set()
+            if turn % 2 == 0 or woken:
                 light = None if 'brightness' in hidden else dd.backlight()
+            if turn % (10 if self.audio_watch_alive else 1) == 0 or woken or self.audio_changed.is_set():
+                self.audio_changed.clear()
+                audio = (None if 'volume' in hidden else dd.audio(dd.SINK),
+                         None if 'mic' in hidden else dd.audio(dd.MIC))
             self.wake.clear()
             GLib.idle_add(self.system, dd.cpu_times(), dd.memory(), dd.battery(),
-                          None if 'volume' in hidden else dd.audio(dd.SINK),
-                          None if 'mic' in hidden else dd.audio(dd.MIC), light,
+                          audio[0], audio[1], light,
                           False if 'record' in hidden else dd.recording(), (RUNTIME / ZEN_MARK).exists(),
                           None if 'gpu' in hidden else card.look(time.monotonic()))
             turn += 1
@@ -1833,7 +1848,7 @@ class Bar:
         self.prefs_dir.connect('changed', self.prefs_changed)
         self.prefs_file = Gio.File.new_for_path(str(dl.prefs_path())).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.prefs_file.connect('changed', self.prefs_changed)
-        for work in (self.follow, self.poll, self.remember, self.link_poll, self.outside):
+        for work in (self.follow, self.poll, self.remember, self.link_poll, self.outside, self.audio_watch):
             threading.Thread(target=work, daemon=True).start()
         self.loop.run()
         self.pulse.stop()

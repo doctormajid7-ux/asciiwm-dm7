@@ -789,23 +789,31 @@ def bar_icon_target(win: dict, st: dict | None = None) -> tuple[float, float] | 
     return vw / 2, edge + size / 2
 
 
-_minimized_cache = None
+_caches = {}
 
 
-def minimized_map() -> dict:
-    global _minimized_cache
-    path = minimized_path()
+def _cached_read(name, path, load):
+    """Reuse a file read until the file's stat changes."""
     try:
         info = path.stat()
         key = (str(path), info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
     except OSError:
         key = (str(path),)
-    if _minimized_cache and _minimized_cache[0] == key:
-        return dict(_minimized_cache[1])
+    hit = _caches.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    value = load(path)
+    _caches[name] = (key, value)
+    return value
+
+
+def _json_dict(path):
     got = read_json(path, {})
-    got = got if isinstance(got, dict) else {}
-    _minimized_cache = (key, got)
-    return dict(got)
+    return got if isinstance(got, dict) else {}
+
+
+def minimized_map() -> dict:
+    return dict(_cached_read('minimized', minimized_path(), _json_dict))
 
 
 def prune_minimized(st: dict | None = None) -> dict:
@@ -1234,24 +1242,9 @@ def themes_file() -> Path:
     return root() / 'themes.json'
 
 
-_themes_cache = None
-
-
 def themes() -> dict:
     """The named looks for the bar, the widgets and the windows."""
-    global _themes_cache
-    path = themes_file()
-    try:
-        info = path.stat()
-        key = (str(path), info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
-    except OSError:
-        key = (str(path),)
-    if _themes_cache and _themes_cache[0] == key:
-        return dict(_themes_cache[1])
-    got = read_json(path, {})
-    got = got if isinstance(got, dict) else {}
-    _themes_cache = (key, got)
-    return dict(got)
+    return dict(_cached_read('themes', themes_file(), _json_dict))
 
 
 def theme_names() -> list:
@@ -1376,29 +1369,17 @@ def _luma(colour: str) -> float:
     return .2126 * r + .7152 * g + .0722 * b
 
 
-_bg_path_cache = None
-
-
 def _background_path() -> str:
-    global _bg_path_cache
-    path = root() / 'config.toml'
-    try:
-        info = path.stat()
-        key = (str(path), info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
-    except OSError:
-        key = (str(path),)
-    if _bg_path_cache and _bg_path_cache[0] == key:
-        return _bg_path_cache[1]
-    found = ''
-    try:
-        data = tomllib.loads(path.read_text())
-        back = data.get('background', {})
-        if isinstance(back, dict) and isinstance(back.get('path'), str):
-            found = back['path']
-    except (OSError, ValueError):
-        pass
-    _bg_path_cache = (key, found)
-    return found
+    def load(path):
+        try:
+            data = tomllib.loads(path.read_text())
+            back = data.get('background', {})
+            if isinstance(back, dict) and isinstance(back.get('path'), str):
+                return back['path']
+        except (OSError, ValueError):
+            pass
+        return ''
+    return _cached_read('background', root() / 'config.toml', load)
 
 
 def _wallpaper_colours(path: str) -> tuple[str, str] | None:
