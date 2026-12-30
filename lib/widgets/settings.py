@@ -665,7 +665,8 @@ class Settings:
         self.bg_scroll = Gtk.ScrolledWindow(vexpand=False, hexpand=True,
                                             hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
                                             vscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        self.bg_grid = Gtk.Grid(column_spacing=6, row_spacing=6,
+                                margin_bottom=round(14 * max(1.0, self.scale)))
         self.bg_scroll.set_child(self.bg_grid)
         self.body.append(self.bg_scroll)
         self.bg_tools = Gtk.Box(spacing=6)
