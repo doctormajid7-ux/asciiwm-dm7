@@ -1617,7 +1617,7 @@ class Bar:
                 return
             self.audio_watch_alive, started = True, time.monotonic()
             for line in proc.stdout:
-                if ' on sink' in line or ' on source' in line or ' on server' in line:
+                if re.match(r"^Event '[a-z]+' on (sink|source|server)( #\d+)?$", line.strip()):
                     self.audio_changed.set()
                     self.wake.set()
             proc.wait()
