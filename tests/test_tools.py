@@ -841,9 +841,10 @@ class Themes(unittest.TestCase):
         try:
             design.apply_style('paper', 'caribbean', {'display': 'Pirata One'})
             self.assertEqual(design.STYLE, 'phosphor')
-            self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR), ('', '', ''))
             self.assertEqual(design.FONT_DOT, mono)
-            self.assertEqual(design.motif_bar_css(), '')
+            for gone in ('STYLES', 'MOTIFS', 'motif_bar_css', 'motif_card_css', 'theme_asset_dirs',
+                         'MOTIF', 'MOTIF_ICON_PACK', 'MOTIF_TITLE_BAR'):
+                self.assertFalse(hasattr(design, gone), gone)
             self.assertEqual((design.RADIUS_PANEL, design.RADIUS_CARD, design.RADIUS_ITEM,
                               design.RADIUS_FIELD, design.RADIUS_PILL, design.RADIUS_ISLAND,
                               design.RADIUS_SLIDER, design.RADIUS_SWITCH), (2, 2, 2, 2, 2, 4, 0, 0))

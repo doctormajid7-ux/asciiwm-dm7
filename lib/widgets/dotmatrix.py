@@ -445,100 +445,8 @@ def retheme(mapping):
             pass
 
 
-SVG_NAMES = {
-    'apps': 'compass', 'launcher': 'compass', 'settings': 'compass', 'widgets': 'chest',
-    'record': 'inkwell', 'colors': 'inkwell',
-    'notes': 'scroll', 'clipboard': 'scroll', 'ocr': 'scroll', 'calendar': 'scroll',
-    'music': 'scroll', 'todo': 'scroll',
-    'wifi': 'lantern', 'battery': 'lantern', 'battery_bolt': 'lantern', 'brightness': 'lantern',
-    'wake': 'lantern',
-    'volume': 'spyglass', 'volume_down': 'spyglass', 'volume_off': 'spyglass',
-    'power': 'skull', 'off': 'skull', 'close': 'skull', 'logout': 'skull',
-    'lock': 'anchor', 'lan': 'anchor', 'check': 'anchor',
-    'cpu': 'chest', 'ram': 'chest', 'gpu': 'chest', 'calc': 'chest',
-}
-_SVG_CACHE = {}
-
-
-def svg_icon_path(symbol):
-    """Path of the motif SVG for a symbol name, or None when the pack has none."""
-    name = SVG_NAMES.get(resolve(symbol))
-    pack = getattr(design, 'MOTIF_ICON_PACK', '')
-    if not name or not pack:
-        return None
-    for folder in design.theme_asset_dirs():
-        path = folder / pack / 'icons' / f'{name}.svg'
-        if path.is_file():
-            return path
-    return None
-
-
-def _svg_surface(symbol, size, colour):
-    key = (resolve(symbol), int(size), colour.upper())
-    if key in _SVG_CACHE:
-        return _SVG_CACHE[key]
-    path = svg_icon_path(symbol)
-    if path is None:
-        _SVG_CACHE[key] = None
-        return None
-    try:
-        import gi
-        gi.require_version('GdkPixbuf', '2.0')
-        from gi.repository import GdkPixbuf
-        ink = colour if colour.startswith('#') else '#' + colour
-        raw = path.read_text('utf-8').replace('#000000', ink.lower())
-        loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
-        loader.set_size(int(size), int(size))
-        loader.write(raw.encode('utf-8'))
-        loader.close()
-        pix = loader.get_pixbuf()
-        pw, ph = pix.get_width(), pix.get_height()
-        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_ARGB32, pw)
-        src, src_stride = pix.get_pixels(), pix.get_rowstride()
-        channels, has_alpha = pix.get_n_channels(), pix.get_has_alpha()
-        buf = bytearray(stride * ph)
-        for yy in range(ph):
-            srow, drow = yy * src_stride, yy * stride
-            for xx in range(pw):
-                off = srow + xx * channels
-                r, g, b = src[off], src[off + 1], src[off + 2]
-                a = src[off + 3] if has_alpha else 255
-                if has_alpha:
-                    r, g, b = r * a // 255, g * a // 255, b * a // 255
-                d = drow + xx * 4
-                buf[d], buf[d + 1], buf[d + 2], buf[d + 3] = b, g, r, a
-        surface = cairo.ImageSurface.create_for_data(buf, cairo.FORMAT_ARGB32, pw, ph, stride)
-        value = (surface, buf, pw, ph)
-    except Exception:
-        value = None
-    _SVG_CACHE[key] = value
-    return value
-
-
-def _draw_svg_icon(cr, symbol, x, y, w, h, colour, alpha):
-    if not getattr(design, 'MOTIF_ICON_PACK', ''):
-        return False
-    side = max(8, int(round(max(w, h))))
-    cached = _svg_surface(symbol, side, colour)
-    if cached is None:
-        return False
-    surface, _keep, sw, sh = cached
-    cr.save()
-    cr.translate(x + (w - min(w, h)) / 2, y + (h - min(w, h)) / 2)
-    cr.scale(min(w, h) / 24.0, min(w, h) / 24.0)
-    pattern = cairo.SurfacePattern(surface)
-    pattern.set_extend(cairo.EXTEND_NONE)
-    pattern.set_matrix(cairo.Matrix(xx=24.0 / sw, yy=24.0 / sh))
-    cr.set_source(pattern)
-    cr.paint_with_alpha(max(0.0, min(1.0, alpha)))
-    cr.restore()
-    return True
-
-
 def draw_icon(cr, symbol, x, y, w, h, colour=design.TEXT, alpha=1.0, glow=False, grid=None):
     key = resolve(symbol)
-    if design.MOTIF_ICON_PACK and _draw_svg_icon(cr, key, x, y, w, h, colour, alpha):
-        return True
     if key in DOT_MATRIX_ICONS and design.ICON_STYLE == 'dot':
         dots = _dot_grid(key, grid or DOT_GRID)
         if dots is not None:
@@ -570,7 +478,7 @@ def draw_icon(cr, symbol, x, y, w, h, colour=design.TEXT, alpha=1.0, glow=False,
     oy = y + (h - len(rows) * cell) / 2
     r, g, b = _rgb(colour)
     radius = max(.42, min(2.2, cell * .38))
-    square = design.STYLE in ('phosphor', 'brutal')
+    square = True
     if glow and design.GLOW:
         cr.set_source_rgba(r, g, b, alpha * .13)
         for ri, row in enumerate(rows):
@@ -626,7 +534,7 @@ def draw_dot_ring(cr, w, h, value, colour=design.LED, dim=design.DIM, warn=False
             r, g, b = _rgb(active)
             cr.set_source_rgba(r, g, b, 1)
             cr.set_line_width(lw)
-            cr.set_line_cap(cairo.LINE_CAP_BUTT if design.STYLE in ('phosphor', 'brutal') else cairo.LINE_CAP_ROUND)
+            cr.set_line_cap(cairo.LINE_CAP_BUTT)
             cr.arc(cx, cy, radius, -math.pi / 2, -math.pi / 2 + math.tau * min(1.0, value))
             cr.stroke()
         return

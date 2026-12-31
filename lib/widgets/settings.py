@@ -238,8 +238,7 @@ def css(p, accent, scale=1.0, font_scale=1.0):
     text, dim, line = design.TEXT, design.MUTED, design.BORDER
     accent_fg, soft = design.ink_on(accent), design.rgba(accent, .16)
     danger, success = design.DANGER, design.ACCENT2
-    shapes = {'phosphor': (2, 2, 2, 2, 1)}
-    r_shell, r_card, r_ctrl, r_pill, border_w = shapes.get(design.STYLE, shapes['dotmatrix'])
+    r_shell, r_card, r_ctrl, r_pill, border_w = 2, 2, 2, 2, 1
     bw = max(1, round(border_w * .87 * scale))
     return f"""
 window {{ background: transparent; }}

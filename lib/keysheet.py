@@ -344,18 +344,18 @@ def build(data):
     return g
 
 CSS = """
-window { background:#0d131d; color:#eef3ff; font-family:'Google Sans Flex',sans-serif; font-size:13px; border-radius:16px; }
-.sheet { padding:18px 20px 15px; border:1px solid #33415a; border-radius:16px; }
-.brand { color:#86e0d1; letter-spacing:3px; font-size:10px; font-weight:750; }
+window { background:#10131a; color:#e6edf5; font-family:'JetBrains Mono','DejaVu Sans Mono',monospace; font-size:13px; border-radius:2px; }
+.sheet { padding:18px 20px 15px; border:1px solid #2b3547; border-radius:2px; }
+.brand { color:#38bdf8; letter-spacing:2px; font-size:10px; font-weight:700; }
 .title { font-weight:700; font-size:22px; letter-spacing:-.4px; }
-.sub { color:#8fa0bb; font-size:11.5px; }
-.head { color:#8fe3d4; font-size:10.5px; font-weight:750; letter-spacing:1.5px; }
-.key { font-family:'Noto Sans Mono',monospace; font-size:11.5px; color:#dbe5ff; }
-.desc { color:#b6c3db; font-size:12px; }
-.host { color:#9fb0ca; font-size:11px; }
-button { background:#1f2c3e; color:#e8eeff; border:0; border-radius:9px; min-height:24px; padding:1px 10px; font-weight:600; font-size:11px; }
-button:hover { background:#2f4058; }
-entry { background:#121b29; color:#eef3ff; border:1px solid #33415a; border-radius:9px; min-height:26px; font-size:12px; }
+.sub { color:#8291a8; font-size:11.5px; }
+.head { color:#38bdf8; font-size:10.5px; font-weight:700; letter-spacing:1.5px; }
+.key { font-family:'JetBrains Mono','DejaVu Sans Mono',monospace; font-size:11.5px; color:#e6edf5; }
+.desc { color:#8291a8; font-size:12px; }
+.host { color:#8291a8; font-size:11px; }
+button { background:#161b24; color:#e6edf5; border:1px solid #2b3547; border-radius:2px; min-height:24px; padding:1px 10px; font-weight:600; font-size:11px; }
+button:hover { background:#1e2533; border-color:#38bdf8; color:#38bdf8; }
+entry { background:#0b0d11; color:#e6edf5; border:1px solid #2b3547; border-radius:2px; min-height:26px; font-size:12px; }
 .off { opacity:.16; }
 """
 

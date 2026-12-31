@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Shared GTK4 card for the AsciiWm canvas widgets.
 
-One visual language: Ferron x dotmatrix. Dark glass card, red LED brand line,
-Doto display numbers, Geist body text. Every widget is an undecorated toplevel
+One visual language: the AWM v2 terminal look. Dark card, accent LED brand line,
+JetBrains Mono text and 2 px frames. Every widget is an undecorated toplevel
 so asciiwm can treat it as a canvas object.
 """
 import json

@@ -703,7 +703,7 @@ class Bar:
         self.wake, self.link_wake = threading.Event(), threading.Event()
         self.audio_changed, self.audio_watch_alive = threading.Event(), False
         self.stream = None
-        self.caelestia = design.MOTIF == 'caelestia'
+        self.caelestia = False
         self.motif = dl.theme_motif()
         self.hidden, self.half_days = dl.bar_hidden(), dl.clock_12()
         if self.caelestia:
@@ -1238,7 +1238,7 @@ class Bar:
 
     def restyle(self):
         design.apply_palette(self.colors, self.accent, self.theme_style)
-        self.caelestia = design.MOTIF == 'caelestia'
+        self.caelestia = False
         self.dot_bright = dl.dot_brightness()
         for name in dl.BAR_LAYOUTS:
             self.row.remove_css_class('bar-' + name)

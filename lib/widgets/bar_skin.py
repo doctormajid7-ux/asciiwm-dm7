@@ -110,7 +110,7 @@ def layout_css(accent, scale=1.0, layout='islands', vertical=False):
 
 
 def css(p, accent, scale=1.0, layout='islands', vertical=False):
-    """Ferron x dotmatrix bar: compact dark glass islands with red LED states, skinned per style family."""
+    """AWM v2 terminal bar: boxed, tmux, HUD and floating island layouts."""
     px = design.px
     ink, text, muted, dim = design.SURFACE, design.TEXT, design.MUTED, design.DIM
     accent = accent or design.LED
@@ -250,7 +250,6 @@ tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; 
 .dock-menu button.dock-menu-item .dock-folder-glyph {{ color: {design.TEXT}; font-family: {design.FONT_ICON}; font-size: {px(18, scale)}px; }}
 .dock-menu button.dock-menu-item .dock-folder-word {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(9, scale)}px; font-weight: 700; }}
 .dock-menu button.dock-menu-item .dock-folder-count {{ color: {design.MUTED}; font-family: {design.FONT_DOT}; font-size: {px(10, scale)}px; }}
-{design.motif_bar_css(scale)}
 {layout_css(accent, scale, layout, vertical)}
 """
 

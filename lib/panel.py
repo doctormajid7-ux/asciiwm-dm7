@@ -14,18 +14,18 @@ GLib.set_prgname('awm-guide')
 Gtk.init()
 css = Gtk.CssProvider()
 css.load_from_string("""
-window { background:#141b2a; color:#edf2ff; font-family:'Google Sans Flex',sans-serif; font-size:16px; border-radius:18px; }
-.main { padding:26px 30px 25px; border:1px solid #35435a; border-radius:18px; }
+window { background:#10131a; color:#e6edf5; font-family:'JetBrains Mono','DejaVu Sans Mono',monospace; font-size:16px; border-radius:2px; }
+.main { padding:26px 30px 25px; border:1px solid #2b3547; border-radius:2px; }
 .title { font-weight:700; font-size:26px; letter-spacing:-1px; }
-.brand { color:#86e0d1; letter-spacing:3px; font-size:12px; font-weight:750; }
-.hint { color:#adbad3; font-size:15px; }
-.key { color:#e0e6ff; font-weight:600; }
-button { background:#263449; color:#e8edff; border:0; border-radius:12px; min-height:38px; padding:5px 18px; box-shadow:none; font-weight:600; }
-button:hover { background:#374961; }
-button.primary { background:#95e5d7; color:#0c3136; }
-button.primary:hover { background:#b4f4e8; }
-button.close { padding:0; min-width:30px; min-height:30px; border-radius:20px; font-size:19px; }
-separator { background:#2c384d; margin:6px 0; }
+.brand { color:#38bdf8; letter-spacing:2px; font-size:12px; font-weight:700; }
+.hint { color:#8291a8; font-size:15px; }
+.key { color:#e6edf5; font-weight:600; }
+button { background:#161b24; color:#e6edf5; border:1px solid #2b3547; border-radius:2px; min-height:38px; padding:5px 18px; box-shadow:none; font-weight:600; }
+button:hover { background:#1e2533; border-color:#38bdf8; color:#38bdf8; }
+button.primary { background:#38bdf8; color:#0b0d11; border-color:#38bdf8; }
+button.primary:hover { background:#7dd3fc; border-color:#7dd3fc; }
+button.close { padding:0; min-width:30px; min-height:30px; border-radius:2px; font-size:19px; }
+separator { background:#2b3547; margin:6px 0; }
 """)
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER+1)
 loop=GLib.MainLoop()
