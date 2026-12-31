@@ -22,24 +22,26 @@ Gtk.init()
 sys.path[:0] = [str(ROOT), str(ROOT / 'widgets')]
 import awmlib  # noqa: E402
 import chars  # noqa: E402
+import design  # noqa: E402
 import lang  # noqa: E402
 ASCII = awmlib.cards_ascii()
+design.apply_palette(awmlib.shell_palette(), awmlib.theme_accent() or design.LED)
 
 css = Gtk.CssProvider()
-css.load_from_string("""
-window { background: transparent; }
-.card { background: rgba(16,22,36,0.86); border:1px solid #2f3d55; border-radius:14px;
-        padding:12px 16px; color:#e9eeff; font-family:'Google Sans Flex',sans-serif; }
-.time { font-size:34px; font-weight:700; letter-spacing:-1px; }
-.date { font-size:12px; color:#93a2bd; letter-spacing:1.4px; }
-.rows { margin-top:6px; }
-.k { color:#7f8ea8; font-size:12px; }
-.v { color:#cfe4ff; font-size:12px; font-weight:600; }
-.zoom { color:#95e5d7; }
+css.load_from_string(f"""
+window {{ background: transparent; }}
+.card {{ background: {design.rgba(design.SURFACE, .93)}; border: 1px solid {design.BORDER}; border-radius: 2px;
+        padding: 10px 14px; color: {design.TEXT}; font-family: {design.FONT_UI};
+        box-shadow: 0 14px 36px rgba(0,0,0,.6); }}
+.time {{ font-size: 32px; font-weight: 700; letter-spacing: -1px; }}
+.date {{ font-size: 10px; color: {design.MUTED}; letter-spacing: 1.2px; }}
+.rows {{ margin-top: 4px; }}
+.k {{ color: {design.MUTED}; font-size: 11px; }}
+.v {{ color: {design.TEXT}; font-size: 11px; font-weight: 600; }}
+.zoom {{ color: {design.LED}; }}
 """ + ("""
-.card { border-color:transparent; border-radius:0; padding:18px 20px;
-    font-family:'JetBrains Mono','DejaVu Sans Mono',monospace; }
-.time { font-size:31px; }
+.card { border-color: transparent; border-radius: 0; padding: 16px 18px; }
+.time { font-size: 30px; }
 """ if ASCII else ''))
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                           Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
@@ -67,7 +69,7 @@ win.set_child(shown)
 prefs = Gio.File.new_for_path(str(awmlib.prefs_path())).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
 prefs.connect('changed', lambda *_: awmlib.bar_side() != SIDE and os.execv(sys.executable, [sys.executable] + sys.argv))
 
-clock = (chars.Big('00:00', 44, '#e9eeff') if ASCII and chars.painter() else
+clock = (chars.Big('00:00', 44, design.TEXT) if ASCII and chars.painter() else
          Gtk.Label(label='--:--', xalign=0, css_classes=['time']))
 date = Gtk.Label(label='', xalign=0, css_classes=['date'])
 card.append(clock)

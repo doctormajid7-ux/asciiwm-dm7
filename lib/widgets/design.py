@@ -1,83 +1,81 @@
-"""Design system for the shell: colours, type, shape and motion tokens per style family.
+"""Design system for the AWM v2 terminal shell.
 
-Ferron gives the structure: compact bar islands, panels, rounded cards and dense list
-rows. A style family gives the skin: dotmatrix (Doto display numbers, dot/LED icons,
-soft glow), paper (matte, serif titles, thin rules), slate (neutral, outline icons),
-phosphor (monospace terminal, scanlines) and brutal (thick borders, hard shadows).
-The chosen theme in themes.json names its family; apply_palette() loads both its
-colours and its family tokens.
+One drawing style: JetBrains Mono everywhere, 2 px frames, 1 px rules, 4 px floating
+islands and a flat dark-terminal depth. The seven themes in themes.json only change the
+palette and accents; old styles, motifs and custom fonts are ignored at runtime.
 """
 import ctypes as ct
 import os
 import re
 from pathlib import Path
 
-# Surfaces
-INK = '#070707'
-SURFACE = '#0b0b0b'
-SURFACE_2 = '#111111'
-RAISED = '#1a1a1a'
-RAISED_HOVER = '#242424'
-RAISED_ACTIVE = '#303030'
-FIELD = '#090909'
-BORDER = '#2d2d2d'
-BORDER_SOFT = '#202020'
-BORDER_HOVER = '#454545'
+# AWM v2 terminal palette — Cyber Noir is the default look.
+INK = '#0b0d11'
+SURFACE = '#10131a'
+SURFACE_2 = '#161b24'
+RAISED = '#161b24'
+RAISED_HOVER = '#1e2533'
+RAISED_ACTIVE = '#1e2533'
+FIELD = '#0b0d11'
+BORDER = '#2b3547'
+BORDER_SOFT = '#1b2331'
+BORDER_HOVER = '#38bdf8'
 
 # Text and accents
-TEXT = '#f5f4ef'
-MUTED = '#a3a29b'
-DIM = '#77766f'
-LED = '#ff4438'
-LED_SOFT = '#ff7064'
-LED_DEEP = '#5c1712'
-ACCENT2 = '#ff7064'
-WARN = '#ffb454'
-OK = '#7ddcae'
+TEXT = '#e6edf5'
+MUTED = '#8291a8'
+DIM = '#61718a'
+LED = '#38bdf8'
+LED_SOFT = '#7dd3fc'
+LED_DEEP = '#0b3a55'
+ACCENT2 = '#34d399'
+WARN = '#f59e0b'
+OK = '#34d399'
+DANGER = '#f43f5e'
 
-# Type
-FONT_UI = "'Geist','Inter','Noto Sans',sans-serif"
-FONT_DOT = "'Doto','Geist',sans-serif"
-FONT_MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace"
-FONT_BRAND = "'Doto','Geist',sans-serif"
-FONT_TITLE = "'Doto','Geist',sans-serif"
+# Type — one monospace terminal face everywhere
+_MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace"
+FONT_UI = _MONO
+FONT_DOT = _MONO
+FONT_MONO = _MONO
+FONT_BRAND = _MONO
+FONT_TITLE = _MONO
 UI_WEIGHT = 500
 FONT_ICON = "'Material Symbols Rounded'"
 MOTIF = ''
 MOTIF_ICON_PACK = ''
 MOTIF_TITLE_BAR = ''
 
-# Shape
-RADIUS_PANEL = 22
-RADIUS_CARD = 20
-RADIUS_ITEM = 12
-RADIUS_FIELD = 12
-RADIUS_PILL = 99
-RADIUS_ISLAND = 18
-RADIUS_SLIDER = 9
-RADIUS_SWITCH = 12
+# Shape — TUI corners: 2 px frames, 4 px floating islands
+RADIUS_PANEL = 2
+RADIUS_CARD = 2
+RADIUS_ITEM = 2
+RADIUS_FIELD = 2
+RADIUS_PILL = 2
+RADIUS_ISLAND = 4
+RADIUS_SLIDER = 0
+RADIUS_SWITCH = 0
 CARD_BORDER = 1
 ISLAND_BORDER = 1
 BUTTON_BORDER = 1
 
-# Effects
-SHADOW_CARD = '0 14px 36px rgba(0,0,0,.38)'
-SHADOW_PANEL = '0 18px 44px rgba(0,0,0,.48)'
-SHADOW_ISLAND = '0 5px 16px rgba(0,0,0,.34)'
-GLOW = True
-ICON_STYLE = 'dot'
+# Effects — dark terminal depth, no CRT scanlines by default
+SHADOW_CARD = '0 14px 36px rgba(0,0,0,.6)'
+SHADOW_PANEL = '0 14px 36px rgba(0,0,0,.6)'
+SHADOW_ISLAND = '0 14px 36px rgba(0,0,0,.6)'
+GLOW = False
+ICON_STYLE = 'line'
 ICON_STROKE = 1.0
-DOTTED_TEXT = True
-DISPLAY_WEIGHT = 900
-TITLE_WEIGHT = 900
-BRAND_WEIGHT = 900
+DOTTED_TEXT = False
+DISPLAY_WEIGHT = 700
+TITLE_WEIGHT = 700
+BRAND_WEIGHT = 700
 SCANLINE = ''
 
 # Bar
-BAR_ISLAND_MIN = 34
+BAR_ISLAND_MIN = 28
 
-_UI = "'Geist','Inter','Noto Sans',sans-serif"
-_MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace"
+_UI = _MONO
 _SERIF = "'Liberation Serif','DejaVu Serif',Georgia,serif"
 _DOTO = "'Doto','Geist',sans-serif"
 
@@ -118,12 +116,13 @@ STYLES = {
     },
     'phosphor': {
         'font_display': _MONO, 'font_ui': _MONO, 'font_mono': _MONO, 'font_brand': _MONO,
-        'display_weight': 800, 'title_weight': 800, 'brand_weight': 800,
-        'radius_panel': 0, 'radius_card': 0, 'radius_item': 0, 'radius_field': 0,
-        'radius_pill': 0, 'radius_island': 0, 'radius_slider': 0, 'radius_switch': 0,
+        'display_weight': 700, 'title_weight': 700, 'brand_weight': 700,
+        'radius_panel': 2, 'radius_card': 2, 'radius_item': 2, 'radius_field': 2,
+        'radius_pill': 2, 'radius_island': 4, 'radius_slider': 0, 'radius_switch': 0,
         'card_border': 1, 'island_border': 1, 'button_border': 1,
-        'shadow_card': 'none', 'shadow_panel': 'none', 'shadow_island': 'none',
-        'glow': True, 'icon_style': 'line', 'icon_stroke': 1.0, 'scanline': True, 'dotted_text': False,
+        'shadow_card': '0 14px 36px rgba(0,0,0,.6)', 'shadow_panel': '0 14px 36px rgba(0,0,0,.6)',
+        'shadow_island': '0 14px 36px rgba(0,0,0,.6)',
+        'glow': False, 'icon_style': 'line', 'icon_stroke': 1.0, 'scanline': False, 'dotted_text': False,
     },
     'brutal': {
         'font_display': _UI, 'font_ui': _UI, 'font_mono': _MONO, 'font_brand': _UI,
@@ -215,8 +214,8 @@ MOTIFS = {
                   'font_ui': _family('Google Sans Flex'), 'font_mono': _JET,
                   'display_weight': 500, 'title_weight': 600, 'brand_weight': 600, 'ui_weight': 500},
 }
-STYLE = 'dotmatrix'
-_STYLE_SPEC = STYLES['dotmatrix']
+STYLE = 'phosphor'
+_STYLE_SPEC = STYLES['phosphor']
 _MOTIF_SPEC = {}
 
 
@@ -273,8 +272,8 @@ def _font_stack(name, fallback):
     return f"'{clean}',{fallback}" if _FONT_NAME.fullmatch(clean) else fallback
 
 
-def apply_style(style='dotmatrix', motif='', fonts=None):
-    """Load one style family's drawing tokens, then optional motif and theme fonts."""
+def apply_style(style='phosphor', motif='', fonts=None):
+    """AWM v2 has one terminal drawing style; old styles, motifs and fonts are ignored."""
     global STYLE, _STYLE_SPEC, _MOTIF_SPEC, MOTIF, MOTIF_ICON_PACK, MOTIF_TITLE_BAR
     global FONT_DOT, FONT_UI, FONT_MONO, FONT_BRAND, FONT_TITLE
     global DISPLAY_WEIGHT, TITLE_WEIGHT, BRAND_WEIGHT, UI_WEIGHT
@@ -282,30 +281,17 @@ def apply_style(style='dotmatrix', motif='', fonts=None):
     global RADIUS_ISLAND, RADIUS_SLIDER, RADIUS_SWITCH
     global CARD_BORDER, ISLAND_BORDER, BUTTON_BORDER
     global GLOW, ICON_STYLE, ICON_STROKE, DOTTED_TEXT
-    STYLE = style if style in STYLES else 'dotmatrix'
+    STYLE = 'phosphor'
     s = _STYLE_SPEC = STYLES[STYLE]
-    m = MOTIFS.get(motif, {}) if isinstance(motif, str) else {}
-    _MOTIF_SPEC = m
-    MOTIF = motif if m else ''
-    MOTIF_ICON_PACK, MOTIF_TITLE_BAR = m.get('icon_pack', ''), m.get('title_bar', '')
-    FONT_DOT = m.get('font_display', s['font_display'])
-    FONT_BRAND = m.get('font_brand', s['font_brand'])
-    FONT_TITLE = m.get('font_title', s['font_display'])
-    FONT_UI, FONT_MONO = m.get('font_ui', s['font_ui']), m.get('font_mono', s['font_mono'])
-    if isinstance(fonts, dict):
-        FONT_DOT = _font_stack(fonts.get('display'), FONT_DOT)
-        FONT_BRAND = _font_stack(fonts.get('brand'), FONT_BRAND)
-        FONT_TITLE = _font_stack(fonts.get('title'), FONT_TITLE)
-        FONT_UI = _font_stack(fonts.get('ui'), FONT_UI)
-        FONT_MONO = _font_stack(fonts.get('mono'), FONT_MONO)
-    DISPLAY_WEIGHT = m.get('display_weight', s['display_weight'])
-    TITLE_WEIGHT = m.get('title_weight', s['title_weight'])
-    BRAND_WEIGHT = m.get('brand_weight', s['brand_weight'])
-    UI_WEIGHT = m.get('ui_weight', 500)
-    RADIUS_PANEL, RADIUS_CARD, RADIUS_ITEM, RADIUS_FIELD = (s['radius_panel'], s['radius_card'],
-                                                             s['radius_item'], s['radius_field'])
-    RADIUS_PILL, RADIUS_ISLAND, RADIUS_SLIDER, RADIUS_SWITCH = (s['radius_pill'], s['radius_island'],
-                                                                s['radius_slider'], s['radius_switch'])
+    _MOTIF_SPEC = {}
+    MOTIF = MOTIF_ICON_PACK = MOTIF_TITLE_BAR = ''
+    FONT_DOT = FONT_UI = FONT_MONO = FONT_BRAND = FONT_TITLE = s['font_display']
+    DISPLAY_WEIGHT, TITLE_WEIGHT, BRAND_WEIGHT, UI_WEIGHT = (
+        s['display_weight'], s['title_weight'], s['brand_weight'], 500)
+    RADIUS_PANEL, RADIUS_CARD, RADIUS_ITEM, RADIUS_FIELD = (
+        s['radius_panel'], s['radius_card'], s['radius_item'], s['radius_field'])
+    RADIUS_PILL, RADIUS_ISLAND, RADIUS_SLIDER, RADIUS_SWITCH = (
+        s['radius_pill'], s['radius_island'], s['radius_slider'], s['radius_switch'])
     CARD_BORDER, ISLAND_BORDER, BUTTON_BORDER = s['card_border'], s['island_border'], s['button_border']
     GLOW, ICON_STYLE, ICON_STROKE, DOTTED_TEXT = s['glow'], s['icon_style'], s['icon_stroke'], s['dotted_text']
     _shadows()
@@ -319,6 +305,8 @@ def _shadows():
     SHADOW_CARD = s['shadow_card'].replace('{edge}', edge)
     SHADOW_PANEL = s['shadow_panel'].replace('{edge}', edge)
     SHADOW_ISLAND = s['shadow_island'].replace('{edge}', edge)
+    if _luma(SURFACE) > .5:
+        SHADOW_CARD = SHADOW_PANEL = SHADOW_ISLAND = '0 10px 28px rgba(24,26,28,.16)'
     if s['scanline']:
         strength = '.16' if _luma(SURFACE) < .5 else '.05'
         SCANLINE = ('background-image: repeating-linear-gradient(to bottom, '
@@ -328,64 +316,70 @@ def _shadows():
 
 
 def apply_palette(colors, accent=None, style=None, motif=None, fonts=None):
-    """Take the live shell colours (theme or wallpaper), accent, style family and motif."""
+    """Take the live terminal colours, accent and the single phosphor style."""
     global INK, SURFACE, SURFACE_2, RAISED, RAISED_HOVER, RAISED_ACTIVE, FIELD, BORDER, BORDER_SOFT, BORDER_HOVER
-    global TEXT, MUTED, DIM, LED, LED_SOFT, LED_DEEP, ACCENT2, DOT_BRIGHTNESS
+    global TEXT, MUTED, DIM, LED, LED_SOFT, LED_DEEP, ACCENT2, WARN, DANGER, DOT_BRIGHTNESS
     dl = None
     try:
         import awmlib as _dl
         dl = _dl
     except Exception:
         pass
-    if style is None:
-        try:
-            style = dl.theme_style() if dl is not None else 'dotmatrix'
-        except Exception:
-            style = 'dotmatrix'
-    if motif is None:
-        try:
-            motif = dl.theme_motif() if dl is not None else ''
-        except Exception:
-            motif = ''
-    if fonts is None:
-        try:
-            fonts = dl.theme_fonts() if dl is not None else {}
-        except Exception:
-            fonts = {}
-    apply_style(style, motif, fonts)
+    apply_style('phosphor')
     if not isinstance(colors, dict):
         colors = {}
     def pick(key, default):
         v = colors.get(key)
         return v.lower() if isinstance(v, str) and len(v) == 7 and v.startswith('#') else default
-    bg, raised_ = pick('bg', '#0b0b0b'), pick('raised', '#1a1a1a')
-    text, dim_, line = pick('text', '#f5f4ef'), pick('dim', '#a3a29b'), pick('line', '#2d2d2d')
-    led = accent if isinstance(accent, str) and len(accent) == 7 and accent.startswith('#') else '#ff4438'
+    bg, raised_ = pick('bg', '#10131a'), pick('raised', '#161b24')
+    text, dim_, line = pick('text', '#e6edf5'), pick('dim', '#8291a8'), pick('line', '#2b3547')
+    canvas = pick('canvas', '#0b0d11')
+    hover = pick('hover', _mix(raised_, text, .10))
+    led = accent if isinstance(accent, str) and len(accent) == 7 and accent.startswith('#') else '#38bdf8'
     led = led.lower()
+    matched = None
     try:
-        second = dl.theme_accent2() if dl is not None and hasattr(dl, 'theme_accent2') else None
+        for entry in dl.themes().values() if dl is not None and hasattr(dl, 'themes') else ():
+            bar = entry.get('bar') or {}
+            if str(entry.get('accent', '')).lower() == led and str(bar.get('bg', '')).lower() == bg:
+                matched = entry
+                break
     except Exception:
-        second = None
-    second = second.lower() if isinstance(second, str) and len(second) == 7 and second.startswith('#') else led
+        matched = None
+    def theme_value(method, field, fallback, current):
+        if matched is not None:
+            v = matched.get(field)
+            if isinstance(v, str) and len(v) == 7 and v.startswith('#'):
+                return v.lower()
+        try:
+            v = getattr(dl, method)() if dl is not None and hasattr(dl, method) else None
+        except Exception:
+            v = None
+        return v.lower() if isinstance(v, str) and len(v) == 7 and v.startswith('#') else (current or fallback)
+    second = theme_value('theme_accent2', 'accent2', '#34d399', led)
+    third = theme_value('theme_accent3', 'accent3', '#f59e0b', None)
+    danger = theme_value('theme_danger', 'danger', '#f43f5e', None)
     light = _luma(bg) > .48
     new = {
-        'INK': _mix(bg, '#000000', .28) if not light else _mix(bg, '#000000', .06),
+        'INK': canvas,
         'SURFACE': bg,
         'SURFACE_2': _mix(bg, raised_, .55),
         'RAISED': raised_,
-        'RAISED_HOVER': _mix(raised_, text, .10),
-        'RAISED_ACTIVE': _mix(raised_, text, .18),
-        'FIELD': _mix(bg, '#ffffff', .45) if light else _mix(bg, '#000000', .22),
+        'RAISED_HOVER': hover,
+        'RAISED_ACTIVE': hover,
+        'FIELD': canvas,
         'BORDER': line,
         'BORDER_SOFT': _mix(line, bg, .45),
-        'BORDER_HOVER': _mix(line, text, .20),
+        'BORDER_HOVER': led,
         'TEXT': text,
         'MUTED': dim_,
-        'DIM': _mix(dim_, bg, .35),
+        'DIM': _mix(dim_, bg, .25),
         'LED': led,
         'LED_SOFT': _mix(led, '#ffffff', .28),
         'LED_DEEP': _mix(led, '#000000', .60),
         'ACCENT2': second,
+        'WARN': third,
+        'DANGER': danger,
     }
     old = {name: globals()[name] for name in new}
     for name, value in new.items():
@@ -463,22 +457,23 @@ def buttons_css(scale=1.0, primary=None):
     on = ink_on(primary)
     return f"""
 button {{ background: {RAISED}; color: {TEXT}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER};
-         border-radius: {px(RADIUS_ITEM, scale)}px; min-height: {px(32, scale)}px;
-         padding: 2px {px(12, scale)}px; font-family: {FONT_UI};
-         font-size: {px(13, scale)}px; font-weight: 600; box-shadow: none; }}
-button:hover {{ background: {RAISED_HOVER}; border-color: {BORDER_HOVER}; }}
+         border-radius: {px(RADIUS_ITEM, scale)}px; min-height: {px(28, scale)}px;
+         padding: {px(2, scale)}px {px(9, scale)}px; font-family: {FONT_UI};
+         font-size: {px(11, scale)}px; font-weight: 600; box-shadow: none; }}
+button:hover {{ background: {RAISED_HOVER}; border-color: {LED}; color: {LED}; }}
+button:hover label {{ color: {LED}; }}
 button:active {{ background: {RAISED_ACTIVE}; }}
 button:focus-visible {{ outline: 2px solid {primary}; outline-offset: 1px; }}
 button.primary {{ background: {primary}; color: {on}; border-color: {primary}; }}
-button.primary:hover {{ background: {LED_SOFT}; border-color: {LED_SOFT}; }}
+button.primary:hover {{ background: {LED_SOFT}; border-color: {LED_SOFT}; color: {on}; }}
 button.primary label {{ color: {on}; }}
 button.ghost {{ background: transparent; color: {MUTED}; border-color: transparent;
-                min-width: {px(28, scale)}px; padding: 1px {px(6, scale)}px; }}
+                min-width: {px(26, scale)}px; padding: {px(1, scale)}px {px(6, scale)}px; }}
 button.ghost:hover {{ background: {RAISED_HOVER}; color: {TEXT}; border-color: transparent; }}
 button.quiet {{ background: transparent; border-color: transparent; color: {MUTED}; }}
 button.quiet:hover {{ background: {RAISED_HOVER}; color: {TEXT}; }}
-button.lit {{ background: {rgba(LED, .18)}; border-color: {rgba(LED, .55)}; color: {TEXT}; }}
-button.lit label {{ color: {LED_SOFT}; }}
+button.lit {{ background: {rgba(LED, .16)}; border-color: {rgba(LED, .65)}; color: {LED}; }}
+button.lit label {{ color: {LED}; }}
 button:disabled {{ opacity: .42; }}
 """
 
@@ -487,33 +482,34 @@ def controls_css(scale=1.0, accent=None):
     accent = accent or LED
     sw_slider = max(0, RADIUS_SWITCH - 2)
     return f"""
-switch {{ background: {BORDER}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER}; border-radius: {px(RADIUS_SWITCH, scale)}px;
-          min-height: 22px; min-width: 38px; }}
-switch:checked {{ background: {accent}; border-color: {accent}; }}
-switch slider {{ background: {TEXT}; border: 0; box-shadow: none; border-radius: {px(sw_slider, scale)}px;
-                min-width: 16px; min-height: 16px; margin: 2px; }}
-switch:checked slider {{ background: {SURFACE}; }}
+switch {{ background: {FIELD}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER}; border-radius: {px(RADIUS_SWITCH, scale)}px;
+          min-height: 20px; min-width: 36px; }}
+switch:checked {{ background: {rgba(accent, .25)}; border-color: {accent}; }}
+switch slider {{ background: {MUTED}; border: 0; box-shadow: none; border-radius: {px(sw_slider, scale)}px;
+                min-width: 14px; min-height: 14px; margin: 2px; }}
+switch:checked slider {{ background: {accent}; }}
 scale {{ padding: 4px 6px; min-height: 22px; }}
-scale trough {{ background: {BORDER}; border: 0; border-radius: {px(RADIUS_SLIDER, scale)}px; min-height: 5px; outline: none; }}
-scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: {px(RADIUS_SLIDER, scale)}px; min-height: 5px; }}
-scale slider {{ background: {TEXT}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER_HOVER}; box-shadow: none;
-                border-radius: {px(RADIUS_SLIDER, scale)}px; min-width: 15px; min-height: 15px; margin: -6px; }}
+scale trough {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: {px(RADIUS_SLIDER, scale)}px; min-height: 6px; outline: none; }}
+scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: 0; min-height: 6px; }}
+scale slider {{ background: {TEXT}; border: {px(BUTTON_BORDER, scale)}px solid {accent}; box-shadow: none;
+                border-radius: 0; min-width: 12px; min-height: 16px; margin: -6px; }}
 entry, passwordentry {{ background: {FIELD}; color: {TEXT}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER};
                         border-radius: {px(RADIUS_FIELD, scale)}px; padding: 5px {px(9, scale)}px;
-                        font-family: {FONT_UI}; font-size: {px(13, scale)}px; }}
+                        font-family: {FONT_UI}; font-size: {px(12, scale)}px; caret-color: {accent}; }}
 entry:focus, passwordentry:focus {{ border-color: {accent}; }}
 textview, textview text {{ background: {FIELD}; color: {TEXT}; font-family: {FONT_UI};
-                           font-size: {px(13, scale)}px; }}
-separator {{ background: {BORDER_SOFT}; }}
-levelbar block {{ border: 0; min-height: 5px; border-radius: {px(RADIUS_SLIDER, scale)}px; }}
-levelbar block.empty {{ background: {BORDER}; }}
+                           font-size: {px(12, scale)}px; }}
+separator {{ background: {BORDER}; }}
+levelbar block {{ border: 0; min-height: 6px; border-radius: 0; }}
+levelbar block.empty {{ background: {FIELD}; }}
 levelbar block.filled {{ background: {accent}; }}
 progressbar {{ min-height: 6px; }}
-progressbar trough {{ background: {BORDER_SOFT}; border: 0; border-radius: {px(RADIUS_SLIDER, scale)}px; min-height: 6px; padding: 0; }}
-progressbar progress {{ background: {accent}; border: 0; border-radius: {px(RADIUS_SLIDER, scale)}px; min-height: 6px; }}
+progressbar trough {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 0; min-height: 6px; padding: 0; }}
+progressbar progress {{ background: {accent}; border: 0; border-radius: 0; min-height: 6px; }}
 list, listbox, row {{ background: transparent; }}
-row:selected, listbox row:selected {{ background: {RAISED}; }}
-scrollbar slider {{ background: {BORDER_HOVER}; border-radius: {px(RADIUS_PILL, scale)}px; min-width: 5px; min-height: 5px; }}
+row:selected, listbox row:selected {{ background: {RAISED_HOVER}; }}
+scrollbar slider {{ background: {BORDER}; border-radius: 0; min-width: 6px; min-height: 6px; }}
+scrollbar slider:hover {{ background: {accent}; }}
 """
 
 
@@ -905,32 +901,33 @@ def card_css(scale=1.0):
     """Shared GTK4 card and widget style."""
     return f"""
 window {{ background: transparent; }}
-.card {{ background-color: {SURFACE}; {SCANLINE}border: {px(CARD_BORDER, scale)}px solid {BORDER}; border-radius: {px(RADIUS_CARD, scale)}px;
+.card {{ background-color: {SURFACE}; border: {px(CARD_BORDER, scale)}px solid {BORDER}; border-radius: {px(RADIUS_CARD, scale)}px;
          box-shadow: {SHADOW_CARD}; }}
-.head {{ padding: {px(14, scale)}px {px(14, scale)}px 0 {px(18, scale)}px; }}
-.brand {{ color: {dot_ink(LED)}; font-family: {FONT_BRAND}; letter-spacing: {px(1.5, scale)}px;
-          font-size: {px(10, scale)}px; font-weight: {BRAND_WEIGHT}; }}
-.title {{ color: {dot_ink(TEXT)}; font-family: {FONT_DOT}; font-size: {px(20, scale)}px; font-weight: {TITLE_WEIGHT};
-          letter-spacing: .2px; }}
-.close {{ background: transparent; color: {MUTED}; border: 0; border-radius: {px(min(10, RADIUS_ITEM), scale)}px;
-         min-width: {px(26, scale)}px; min-height: {px(26, scale)}px; padding: 0;
-         font-family: {FONT_UI}; font-size: {px(16, scale)}px; box-shadow: none; }}
-.close:hover {{ background: {RAISED_HOVER}; color: {TEXT}; }}
-.body {{ padding: {px(8, scale)}px {px(18, scale)}px {px(16, scale)}px; }}
-.tiny {{ font-family: {FONT_UI}; font-size: {px(10, scale)}px; letter-spacing: {px(1.1, scale)}px;
+.head {{ padding: {px(10, scale)}px {px(12, scale)}px 0 {px(14, scale)}px; }}
+.brand {{ color: {LED}; font-family: {FONT_BRAND}; letter-spacing: {px(1.4, scale)}px;
+          font-size: {px(9, scale)}px; font-weight: 700; }}
+.title {{ color: {TEXT}; font-family: {FONT_DOT}; font-size: {px(16, scale)}px; font-weight: 700;
+          letter-spacing: .3px; }}
+.close {{ background: transparent; color: {MUTED}; border: 0; border-radius: {px(RADIUS_ITEM, scale)}px;
+         min-width: {px(24, scale)}px; min-height: {px(24, scale)}px; padding: 0;
+         font-family: {FONT_UI}; font-size: {px(14, scale)}px; box-shadow: none; }}
+.close:hover {{ background: {RAISED_HOVER}; color: {DANGER}; }}
+.body {{ padding: {px(8, scale)}px {px(14, scale)}px {px(12, scale)}px; }}
+.tiny {{ font-family: {FONT_UI}; font-size: {px(9, scale)}px; letter-spacing: {px(1.1, scale)}px;
          color: {MUTED}; font-weight: 700; }}
-.small {{ font-family: {FONT_UI}; font-size: {px(12, scale)}px; color: {MUTED}; }}
+.small {{ font-family: {FONT_UI}; font-size: {px(11, scale)}px; color: {MUTED}; }}
 .dim {{ color: {MUTED}; }}
 .mono {{ font-family: {FONT_MONO}; }}
 .big {{ font-family: {FONT_DOT}; font-size: {px(52, scale)}px; font-weight: {DISPLAY_WEIGHT};
         letter-spacing: 0; color: {dot_ink(TEXT)}; }}
 .mid {{ font-family: {FONT_DOT}; font-size: {px(30, scale)}px; font-weight: {DISPLAY_WEIGHT};
         letter-spacing: 0; color: {dot_ink(TEXT)}; }}
-.pill {{ border-radius: {px(RADIUS_PILL, scale)}px; padding: 1px {px(8, scale)}px; font-family: {FONT_UI};
-         font-size: {px(10, scale)}px; font-weight: 750; letter-spacing: .7px; }}
-.pill.open {{ background: {rgba(LED, .18)}; color: {LED_SOFT}; }}
-.pill.closed {{ background: {rgba(MUTED, .14)}; color: {MUTED}; }}
-.pill.warn {{ background: {rgba(WARN, .16)}; color: {WARN}; }}
+.pill {{ border: 1px solid {BORDER}; background: {RAISED}; border-radius: {px(RADIUS_PILL, scale)}px;
+         padding: {px(1, scale)}px {px(7, scale)}px; font-family: {FONT_UI};
+         font-size: {px(9, scale)}px; font-weight: 700; letter-spacing: .8px; }}
+.pill.open {{ background: {rgba(LED, .16)}; border-color: {LED}; color: {LED}; }}
+.pill.closed {{ background: transparent; color: {MUTED}; }}
+.pill.warn {{ background: {rgba(WARN, .16)}; border-color: {WARN}; color: {WARN}; }}
 .list-row {{ background: {rgba(TEXT, .03)}; border: 1px solid transparent;
              border-radius: {px(RADIUS_ITEM, scale)}px; padding: {px(6, scale)}px {px(10, scale)}px; }}
 button.row-item {{ background: {rgba(TEXT, .03)}; border: 1px solid transparent;
@@ -958,9 +955,8 @@ button.swatch {{ padding: 0; background: transparent; border: 0; }}
 button.swatch:hover {{ background: {TEXT}; }}
 {buttons_css(scale)}
 {controls_css(scale)}
-tooltip {{ background: {SURFACE_2}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER}; border-radius: {px(min(8, RADIUS_FIELD), scale)}px; }}
-tooltip label {{ font-family: {FONT_UI}; font-size: 11px; color: {TEXT}; }}
-{motif_card_css(scale)}
+tooltip {{ background: {SURFACE}; border: {px(BUTTON_BORDER, scale)}px solid {BORDER}; border-radius: {px(RADIUS_ITEM, scale)}px; }}
+tooltip label {{ font-family: {FONT_UI}; font-size: {px(10, scale)}px; color: {TEXT}; }}
 """
 
 

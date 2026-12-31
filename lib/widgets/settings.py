@@ -230,16 +230,15 @@ def _starter_texture(bg_key=None, dex=None):
 
 
 def css(p, accent, scale=1.0, font_scale=1.0):
-    """Settings after the ergonomic refonte: grouped sidebar, cards, rows, pills and soft accent states."""
+    """Settings in the AWM v2 terminal look: mono, 2 px frames, panel rows and accent outlines."""
     px = lambda n: max(1, round(n * .87 * scale))  # noqa: E731
     fs = lambda n: max(1, round(n * .87 * scale * font_scale))  # noqa: E731
     accent = accent or design.LED
     bg, side, raised, raised2 = design.SURFACE, design.SURFACE_2, design.RAISED, design.RAISED_HOVER
     text, dim, line = design.TEXT, design.MUTED, design.BORDER
     accent_fg, soft = design.ink_on(accent), design.rgba(accent, .16)
-    danger, success = '#f07178', '#5ad48b'
-    shapes = {'dotmatrix': (20, 14, 10, 6, 1), 'paper': (6, 4, 4, 3, 1), 'ink': (6, 4, 4, 3, 1),
-              'slate': (12, 8, 6, 4, 1), 'phosphor': (0, 0, 0, 0, 1), 'brutal': (0, 0, 0, 0, 2.5)}
+    danger, success = design.DANGER, design.ACCENT2
+    shapes = {'phosphor': (2, 2, 2, 2, 1)}
     r_shell, r_card, r_ctrl, r_pill, border_w = shapes.get(design.STYLE, shapes['dotmatrix'])
     bw = max(1, round(border_w * .87 * scale))
     return f"""
@@ -260,13 +259,13 @@ window {{ background: transparent; }}
 .panel .glyph {{ color: {dim}; font-family: {design.FONT_ICON}; font-size: {fs(15.5)}px; font-weight: 400; }}
 .panel .secret {{ color: {design.LED_SOFT}; font-family: {design.FONT_MONO}; font-size: {fs(10.5)}px; }}
 .panel .qr {{ background: #ffffff; border-radius: {px(6)}px; padding: {px(5)}px; }}
-.panel .remove-mark {{ background: {danger}; color: #ffffff; border-radius: 99px; padding: 0 {px(4.5)}px; font-weight: 700; }}
+.panel .remove-mark {{ background: {danger}; color: #ffffff; border-radius: 2px; padding: 0 {px(4.5)}px; font-weight: 700; }}
 .panel .brand {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(9)}px; font-weight: 700; letter-spacing: {px(1.5)}px; }}
-.panel .title {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(24)}px; font-weight: 900; letter-spacing: .3px; }}
+.panel .title {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(16)}px; font-weight: 700; letter-spacing: .3px; }}
 .panel .section {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
 .panel .side-label, .panel .nav-group-label {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {fs(8.7)}px;
                                                font-weight: 700; letter-spacing: {px(1.2)}px; }}
-.panel .card {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(13)}px {px(15)}px; }}
+.panel .card {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(9)}px {px(12)}px; }}
 .panel .card-title {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
 .panel .pill {{ background: {bg}; border: 1px solid {line}; border-radius: {px(r_pill)}px; color: {dim};
                 font-family: {design.FONT_MONO}; font-size: {fs(9.5)}px; font-weight: 700; padding: {px(1.5)}px {px(6)}px; }}
@@ -360,22 +359,22 @@ window {{ background: transparent; }}
 .panel .gallery {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; }}
 .panel .account-name {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(19)}px; font-weight: 900; }}
 .panel .account-role {{ color: {dim}; font-size: {fs(10.5)}px; }}
-.panel .avatar {{ background: {soft}; border: 2px solid {accent}; border-radius: 99px; min-width: {px(54)}px; min-height: {px(54)}px; }}
+.panel .avatar {{ background: {soft}; border: 2px solid {accent}; border-radius: 2px; min-width: {px(54)}px; min-height: {px(54)}px; }}
 .panel .avatar-text {{ color: {accent}; font-family: {design.FONT_DOT}; font-size: {fs(22)}px; font-weight: 900; }}
-.panel .avatar picture {{ border-radius: 99px; }}
+.panel .avatar picture {{ border-radius: 2px; }}
 .panel colordialogbutton {{ padding: 0; min-height: {px(23)}px; min-width: {px(38)}px; }}
 .panel colordialogbutton button {{ min-height: {px(21)}px; min-width: {px(35)}px; padding: 0; border-radius: {px(5)}px; }}
 .panel scale {{ padding: {px(2)}px {px(4)}px; min-height: {px(18)}px; }}
-.panel scale trough {{ background: {bg}; border: 1px solid {line}; border-radius: 99px; min-height: {px(4)}px; outline: none; }}
-.panel scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: 99px; min-height: {px(4)}px; }}
+.panel scale trough {{ background: {bg}; border: 1px solid {line}; border-radius: 0; min-height: {px(6)}px; outline: none; }}
+.panel scale highlight {{ background: {accent}; border: 0; margin: 0; min-width: 0; border-radius: 0; min-height: {px(6)}px; }}
 .panel scale slider {{ background: {text}; border: 1.5px solid {accent}; box-shadow: none; border-radius: {px(4.5)}px;
                       min-width: {px(13)}px; min-height: {px(13)}px; margin: -5px; }}
-.panel switch {{ background: {bg}; border: {bw}px solid {line}; border-radius: 99px; min-height: {px(18)}px; min-width: {px(34)}px; }}
+.panel switch {{ background: {bg}; border: {bw}px solid {line}; border-radius: 0; min-height: {px(18)}px; min-width: {px(34)}px; }}
 .panel switch:checked {{ background: {accent}; border-color: {accent}; }}
-.panel switch slider {{ background: {text}; border: 0; box-shadow: none; border-radius: 99px; min-width: {px(14)}px; min-height: {px(14)}px; margin: {px(2)}px; }}
+.panel switch slider {{ background: {text}; border: 0; box-shadow: none; border-radius: 0; min-width: {px(14)}px; min-height: {px(14)}px; margin: {px(2)}px; }}
 .panel switch:checked slider {{ background: {accent_fg}; }}
 .panel separator {{ background: {line}; min-height: 1px; }}
-.panel scrollbar slider {{ background: {line}; border-radius: 99px; min-width: 4px; min-height: 4px; }}
+.panel scrollbar slider {{ background: {line}; border-radius: 0; min-width: 6px; min-height: 6px; }}
 .panel scrollbar trough {{ background: transparent; }}
 """
 
@@ -956,7 +955,7 @@ class Settings:
         self.scroll.set_max_content_width(round(WIDTH * max(1.0, self.scale)))
 
     def page_themes(self):
-        self.theme_entries = [('', 'Wallpaper', 'Follow the wallpaper colours', 'wallpaper', None),
+        self.theme_entries = [('', 'Cyber Noir default', 'Standard terminal palette', 'terminal', None),
                               ('custom', 'Custom', 'Your own accent and colours', 'palette', None)]
         for name, theme in dl.themes().items():
             if not isinstance(theme, dict):
@@ -1125,7 +1124,7 @@ class Settings:
 
     def theme_summary(self):
         current = dl.current_theme_name() or ''
-        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Wallpaper')
+        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Cyber Noir default')
         return f'{cur_name} is on'
 
     def refresh_theme_details(self):
@@ -1144,7 +1143,7 @@ class Settings:
             tag = 'In use' if k == current else b._theme_tagline
             if b._theme_tag.get_text() != tag:
                 b._theme_tag.set_text(tag)
-        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Wallpaper')
+        cur_name = next((e[1] for e in self.theme_entries if e[0] == current), 'Cyber Noir default')
         if getattr(self, 'page', '') == 'themes':
             self.page_sub.set_text(f'{cur_name} is on')
         motif = ''
@@ -1154,12 +1153,12 @@ class Settings:
             accent = theme.get('accent', self.accent)
             sub = ' · '.join(x for x in (theme.get('tagline', ''), (theme.get('mode', '') or '').capitalize()) if x)
             desc = theme.get('description') or theme.get('about', '')
-            style = theme.get('style', 'dotmatrix')
+            style = theme.get('style', 'phosphor')
             motif = theme.get('motif', '') if isinstance(theme.get('motif'), str) else ''
-            badge = (motif or style).upper()
+            badge = 'TERMINAL' if style == 'phosphor' else (motif or style).upper()
             tb = win_cfg.get('title_bar_style', 'plain')
             tbm = theme.get('title_bar_motif', '')
-            changes = [f"{style.capitalize()} look" + (f" with the {motif} motif" if motif else '')]
+            changes = ['Terminal look' + (f" with the {motif} motif" if motif else '')]
             changes.append(f"Windows: {win_cfg.get('corner_radius', 0)} px corners, " +
                            (f'{tbm} title bar' if tbm else f'{tb} title bar') +
                            (', shadow' if win_cfg.get('shadow') else ', no shadow'))
@@ -1181,8 +1180,8 @@ class Settings:
             else:
                 bar = {k: self.colors.get(k, design.SURFACE) for k in ('bg', 'raised', 'text', 'dim', 'line')}
                 accent = self.accent
-                sub = 'Follow the wallpaper colours'
-                desc = 'No fixed theme: the bar, cards and icons take their colours from the current background picture.'
+                sub = 'Cyber Noir terminal palette'
+                desc = 'The standard AWM v2 terminal look: sky blue on blue-black with square frames.'
                 badge = 'AUTO'
                 changes = ['Follows the background palette', 'Windows keep the compositor default look',
                            'Pick a theme above to change every surface at once']
@@ -3791,7 +3790,7 @@ class Settings:
         self.custom_colors[key] = value
         self.colors = {k: self.custom_colors[k] for k in ('bg', 'raised', 'text', 'dim', 'line')}
         self.accent = self.custom_colors['accent']
-        self.theme_style = 'dotmatrix'
+        self.theme_style = dl.theme_style()
         design.apply_palette(self.colors, self.accent, self.theme_style)
         self.restyle()
         self._lit('theme-default', False)

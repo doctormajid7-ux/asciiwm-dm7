@@ -249,7 +249,7 @@ def open_app(app, env):
 
 
 def css(p, accent, scale=1.0, split=False):
-    """Ferron x dotmatrix launcher: dark glass panel, Doto titles, red LED selection."""
+    """AWM v2 terminal launcher: square TUI panel, monospace labels and accent outline selection."""
     px = lambda n: design.px(n, scale)  # noqa: E731
     accent = accent or design.LED
     rows = f"""
@@ -269,7 +269,7 @@ window {{ background: transparent; }}
 .panel label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
 .panel .brand {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_BRAND}; font-size: {px(9)}px; font-weight: {design.BRAND_WEIGHT};
                 letter-spacing: {px(1.6)}px; }}
-.panel .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(21)}px; font-weight: {design.TITLE_WEIGHT};
+.panel .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(16)}px; font-weight: 700;
                 letter-spacing: .3px; }}
 .panel .dim, .panel .about {{ color: {design.MUTED}; font-size: {px(12)}px; }}
 .panel .counter {{ color: {design.dot_ink(design.DIM)}; font-family: {design.FONT_DOT}; font-weight: {design.DISPLAY_WEIGHT}; font-size: {px(12)}px;
@@ -316,7 +316,7 @@ window {{ background: transparent; }}
 .menu label {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(13)}px; }}
 .menu .brand {{ color: {design.dot_ink(accent)}; font-family: {design.FONT_BRAND}; font-size: {px(9)}px; font-weight: {design.BRAND_WEIGHT};
                letter-spacing: {px(1.6)}px; }}
-.menu .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(22)}px; font-weight: {design.TITLE_WEIGHT};
+.menu .title {{ color: {design.dot_ink(design.TEXT)}; font-family: {design.FONT_DOT}; font-size: {px(16)}px; font-weight: 700;
                letter-spacing: .3px; }}
 .menu .dim, .menu .about {{ color: {design.MUTED}; font-size: {px(12)}px; }}
 .menu .counter {{ color: {design.dot_ink(design.DIM)}; font-family: {design.FONT_DOT}; font-weight: {design.DISPLAY_WEIGHT}; font-size: {px(12)}px;

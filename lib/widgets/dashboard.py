@@ -194,14 +194,14 @@ window {{ background: transparent; }}
 .dim, .small {{ color: {muted}; font-family: {design.FONT_UI}; font-size: {px(11)}px; }}
 .weight {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 600; }}
 .dash button {{ background: transparent; color: {text}; border: 0; box-shadow: none; outline: none;
-                border-radius: 99px; min-height: {px(30)}px; min-width: {px(30)}px; padding: {px(4)}px {px(9)}px;
+                border-radius: 2px; min-height: {px(30)}px; min-width: {px(30)}px; padding: {px(4)}px {px(9)}px;
                 font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 500; }}
 .dash button:hover {{ background: {hover}; }}
 .dash button.pill {{ background: {raised}; }}
 .dash button.pill:hover {{ background: {hover}; }}
 .dash button.primary {{ background: {accent}; color: {on_accent}; }}
 .dash button.primary:hover {{ background: {design.LED_SOFT}; }}
-.dash button.day {{ background: transparent; color: {text}; border-radius: 99px; padding: 0;
+.dash button.day {{ background: transparent; color: {text}; border-radius: 2px; padding: 0;
                     min-height: {px(30)}px; min-width: 0; font-size: {px(12)}px; font-weight: 500; }}
 .dash button.day:hover {{ background: {hover}; }}
 .dash button.day.other {{ color: {dim}; }}
@@ -216,16 +216,16 @@ window {{ background: transparent; }}
 .dash button.dash-close {{ background: {raised}; min-width: {px(30)}px; min-height: {px(30)}px;
                            padding: 0; font-size: {px(18)}px; color: {muted}; }}
 .dash button.dash-close:hover {{ background: {hover}; color: {text}; }}
-.dash entry {{ background: {field}; color: {text}; border: 0; border-radius: 99px;
+.dash entry {{ background: {field}; color: {text}; border: 0; border-radius: 2px;
                padding: {px(7)}px {px(13)}px; min-height: {px(30)}px; font-family: {design.FONT_UI};
                font-size: {px(12)}px; }}
 .dash entry:focus {{ box-shadow: inset 0 0 0 2px {accent}; }}
 .dash progressbar, .dash progressbar trough, .dash progressbar progress,
 .dash progressbar slider, .dash scale slider {{ min-width: 0; min-height: 0; }}
 .dash progressbar {{ min-height: {px(5)}px; }}
-.dash progressbar trough {{ background: {design.BORDER_SOFT}; border: 0; border-radius: 99px;
+.dash progressbar trough {{ background: {design.BORDER_SOFT}; border: 0; border-radius: 2px;
                             min-height: {px(5)}px; padding: 0; }}
-.dash progressbar progress {{ background: {accent}; border: 0; border-radius: 99px; min-height: {px(5)}px; }}
+.dash progressbar progress {{ background: {accent}; border: 0; border-radius: 2px; min-height: {px(5)}px; }}
 .notice {{ background: {surface}; border: 0; border-radius: {px(18)}px; padding: {px(10)}px {px(12)}px; }}
 .notice-title {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(13)}px; font-weight: 600; }}
 .notice-body {{ color: {muted}; font-family: {design.FONT_UI}; font-size: {px(12)}px; }}

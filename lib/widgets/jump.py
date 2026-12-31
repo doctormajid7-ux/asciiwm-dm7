@@ -18,6 +18,7 @@ import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import awmlib as dl
+import design
 import lang
 
 KEYS = 'asdfghjklqwe'
@@ -68,21 +69,21 @@ window {{ background: transparent; }}
 @keyframes arrive {{ from {{ opacity: 0; transform: translateY(10px) scale(.985); }} to {{ opacity: 1; transform: none; }} }}
 .panel {{ animation: arrive 170ms cubic-bezier(.2,.8,.2,1); }}
 .tile {{ animation: arrive 260ms cubic-bezier(.2,.8,.2,1) both; }}
-.panel {{ background: #101724; border-radius: 22px; border: 1px solid #435167;
-         padding: {px(18)}px; color: #ecf3ff; font: {px(14)}px Sans; }}
-.heading {{ font-weight: bold; font-size: {px(20)}px; }}
-.dim {{ color: #adbed5; font-size: {px(13)}px; }}
-button {{ background: #1c273a; color: #edf4ff; border-radius: 12px;
-         border: 1px solid #33445d; box-shadow: none; padding: {px(10)}px {px(13)}px; }}
-button:hover {{ background: #283c52; border-color: #76dfd0; }}
+.panel {{ background: {design.SURFACE}; border-radius: {design.RADIUS_PANEL}px; border: 1px solid {design.BORDER};
+         padding: {px(14)}px; color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(12)}px; }}
+.heading {{ color: {design.TEXT}; font-weight: 700; font-size: {px(16)}px; }}
+.dim {{ color: {design.MUTED}; font-size: {px(11)}px; }}
+button {{ background: {design.RAISED}; color: {design.TEXT}; border-radius: {design.RADIUS_ITEM}px;
+         border: 1px solid {design.BORDER}; box-shadow: none; padding: {px(8)}px {px(10)}px; }}
+button:hover {{ background: {design.RAISED_HOVER}; border-color: {design.LED}; color: {design.LED}; }}
 button:focus {{ outline: none; }}
-.key {{ color: #10202b; background: #91ebd6; border-radius: 6px;
+.key {{ color: {design.INK}; background: {design.LED}; border-radius: 2px;
        padding: {px(3)}px {px(9)}px; font-weight: bold; font-size: {px(13)}px; }}
 .name {{ font-weight: bold; font-size: {px(15)}px; }}
-.current {{ color: #91ebd6; font-size: {px(13)}px; font-weight: bold; }}
-.tile-close {{ background: #1c273a; color: #edf4ff; border-radius: 99px; min-width: {px(24)}px; min-height: {px(24)}px;
-               padding: 0; margin: {px(5)}px; font-weight: bold; border: 1px solid #33445d; font-size: {px(12)}px; }}
-.tile-close:hover {{ background: #c9485b; border-color: #e06579; color: #ffffff; }}
+.current {{ color: {design.LED}; font-size: {px(11)}px; font-weight: 700; }}
+.tile-close {{ background: {design.SURFACE}; color: {design.TEXT}; border-radius: 2px; min-width: {px(22)}px; min-height: {px(22)}px;
+               padding: 0; margin: {px(4)}px; font-weight: 700; border: 1px solid {design.BORDER}; font-size: {px(11)}px; }}
+.tile-close:hover {{ background: {design.DANGER}; border-color: {design.DANGER}; color: {design.TEXT}; }}
 """
 
 

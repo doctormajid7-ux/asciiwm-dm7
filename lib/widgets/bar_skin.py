@@ -54,55 +54,58 @@ def load(path):
 
 
 def layout_gap(layout, scale=1.0):
-    """Space between the five bar groups: flush inside one frame, loose when they float."""
-    if layout in ('boxed', 'tmux'):
+    """Space between the five bar groups from the AWM v2 taskbar CSS."""
+    if layout == 'tmux':
         return 0
-    if layout == 'hud':
-        return max(4, round(6 * scale))
+    if layout in ('boxed', 'hud'):
+        return max(4, round(4 * scale))
     return max(8, round(10 * scale))
 
 
 def layout_css(accent, scale=1.0, layout='islands', vertical=False):
-    """Surface arrangement of the four bar layouts, layered after the theme family rules."""
+    """Exact v2 taskbar layouts: boxed TUI bar, tmux, floating islands and minimal HUD."""
     if layout not in ('boxed', 'tmux', 'hud'):
         return ''
     px = design.px
-    ink, text, muted = design.SURFACE, design.TEXT, design.MUTED
-    alpha = 1.0 if design.STYLE in ('paper', 'phosphor', 'brutal') else .93
+    panel, raised, border, ink = design.SURFACE, design.RAISED, design.BORDER, design.INK
     edge = 'right' if vertical else 'bottom'
     cross = 'top' if vertical else 'left'
+    trail = 'bottom' if vertical else 'right'
     flat = 'background-color: transparent; background-image: none; border: 0; border-radius: 0; box-shadow: none;'
     if layout == 'boxed':
-        rad = 0 if design.RADIUS_ISLAND in (0, '0') else px(design.RADIUS_ISLAND, scale)
         return f"""
-.bar-boxed {{ background-color: {design.rgba(ink, alpha)}; {design.SCANLINE}
-  border: {px(1, scale)}px solid {design.rgba(muted, .42)}; border-radius: {rad}px;
-  padding: {px(1, scale)}px; box-shadow: {design.SHADOW_ISLAND}; }}
-.bar-boxed .island {{ {flat} padding: {px(3, scale)}px {px(8, scale)}px; }}
-.bar-boxed .island.island-tools, .bar-boxed .island.island-centre,
-.bar-boxed .island.island-links, .bar-boxed .island.island-right {{
-  border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .16)}; }}
+.bar-boxed {{ background-color: {panel}; border: 0; border-{edge}: {px(1, scale)}px solid {border};
+  border-radius: 0; padding: {px(5, scale)}px {px(8, scale)}px; box-shadow: none; }}
+.bar-boxed .island {{ {flat} padding: {px(1, scale)}px {px(2, scale)}px; }}
+.bar-boxed .island button {{ background-color: {raised}; border: {px(1, scale)}px solid {border};
+  border-radius: {px(2, scale)}px; min-height: {px(28, scale)}px; padding: 0 {px(7, scale)}px; }}
+.bar-boxed .island button:hover, .bar-boxed .island button.lit,
+.bar-boxed .island button.app.focused {{ background-color: {design.RAISED_HOVER}; border-color: {accent}; }}
+.bar-boxed .island button:hover label, .bar-boxed .island button.lit label {{
+  color: {accent}; }}
 """
     if layout == 'tmux':
-        sep = f'border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .24)};'
         return f"""
-.bar-tmux {{ background-color: {design.rgba(ink, alpha)}; {design.SCANLINE}
-  border: {px(1, scale)}px solid {design.rgba(muted, .42)}; border-{edge}: {px(2, scale)}px solid {accent};
-  border-radius: 0; padding: 0; box-shadow: none; }}
-.bar-tmux .island {{ {flat} padding: {px(3, scale)}px {px(8, scale)}px; }}
-.bar-tmux .island.island-tools, .bar-tmux .island.island-centre,
-.bar-tmux .island.island-links, .bar-tmux .island.island-right {{ {sep} }}
-.bar-tmux .island.island-left {{ background-color: {design.rgba(accent, .17)}; }}
-.bar-tmux .island .word {{ letter-spacing: 1.2px; }}
+.bar-tmux {{ background-color: {panel}; border: 0; border-{edge}: {px(1, scale)}px solid {border};
+  border-radius: 0; padding: {px(2, scale)}px {px(4, scale)}px; box-shadow: none; }}
+.bar-tmux .island {{ {flat} padding: 0; }}
+.bar-tmux .island button {{ background-color: transparent; border: 0;
+  border-{trail}: {px(1, scale)}px solid {border}; border-radius: 0;
+  min-height: {px(26, scale)}px; padding: 0 {px(8, scale)}px; }}
+.bar-tmux .island button:hover, .bar-tmux .island button.lit,
+.bar-tmux .island button.app.focused {{ background-color: {accent}; border-color: {accent}; color: {ink}; }}
+.bar-tmux .island button:hover label, .bar-tmux .island button.lit label {{
+  color: {ink}; font-weight: 700; }}
 """
-    rule = f'border-{edge}: {px(1, scale)}px solid {design.rgba(muted, .32)};'
     return f"""
-.bar-hud {{ background-color: transparent; border: 0; border-radius: 0; box-shadow: none;
-  padding: {px(1, scale)}px {px(4, scale)}px {px(3, scale)}px; {rule} }}
-.bar-hud .island {{ {flat} padding: {px(2, scale)}px {px(6, scale)}px; }}
-.bar-hud .island.island-links, .bar-hud .island.island-right {{
-  border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .18)}; padding-{cross}: {px(8, scale)}px; }}
-.bar-hud .island .word {{ letter-spacing: 1px; }}
+.bar-hud {{ background-color: {design.rgba(panel, .86)}; border: 0; border-{edge}: {px(1, scale)}px solid {border};
+  border-radius: 0; box-shadow: none; padding: {px(4, scale)}px {px(10, scale)}px; }}
+.bar-hud .island {{ {flat} padding: 0 {px(2, scale)}px; }}
+.bar-hud .island button {{ background-color: transparent; border: 0;
+  border-{edge}: {px(2, scale)}px solid transparent; border-radius: 0; padding: 0 {px(6, scale)}px; }}
+.bar-hud .island button:hover, .bar-hud .island button.lit,
+.bar-hud .island button.app.focused {{ background-color: transparent; border-{edge}-color: {accent}; color: {accent}; }}
+.bar-hud .island button:hover label, .bar-hud .island button.lit label {{ color: {accent}; }}
 """
 
 
@@ -111,40 +114,39 @@ def css(p, accent, scale=1.0, layout='islands', vertical=False):
     px = design.px
     ink, text, muted, dim = design.SURFACE, design.TEXT, design.MUTED, design.DIM
     accent = accent or design.LED
-    island_alpha = 1.0 if design.STYLE in ('paper', 'phosphor', 'brutal') else .93
-    tip_radius = px(min(8, design.RADIUS_FIELD, design.RADIUS_ITEM), scale)
-    swatch_radius = px(min(6, design.RADIUS_ITEM), scale)
-    clock_size = 20 if design.STYLE in ('paper', 'slate') else 21
+    tip_radius = px(min(4, design.RADIUS_FIELD, design.RADIUS_ITEM), scale)
+    swatch_radius = px(min(4, design.RADIUS_ITEM), scale)
+    clock_size = 18
     return f"""
 window {{ background: transparent; }}
-.island {{ background-color: {design.rgba(ink, island_alpha)}; {design.SCANLINE}border: {px(design.ISLAND_BORDER, scale)}px solid {design.rgba(muted, .22)};
-          border-radius: {px(design.RADIUS_ISLAND, scale)}px; padding: {px(3, scale)}px {px(8, scale)}px;
+.island {{ background-color: {ink}; border: {px(design.ISLAND_BORDER, scale)}px solid {design.BORDER};
+          border-radius: {px(design.RADIUS_ISLAND, scale)}px; padding: {px(3, scale)}px {px(5, scale)}px;
           min-height: {px(design.BAR_ISLAND_MIN, scale)}px;
           box-shadow: {design.SHADOW_ISLAND}; }}
-.island label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(12, scale)}px; }}
-.island .sub {{ color: {muted}; font-size: {px(10, scale)}px; }}
-.island .main {{ font-size: {px(13, scale)}px; font-weight: 600; }}
-.island .clock {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(clock_size, scale)}px;
-                 font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: .3px; }}
-.island .clock-date {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(12, scale)}px;
-                       font-weight: {design.TITLE_WEIGHT}; letter-spacing: .2px; }}
-.island .glyph {{ font-family: {design.FONT_ICON}; font-size: {px(18, scale)}px; }}
-.island .word {{ font-family: {design.FONT_UI}; font-size: {px(10, scale)}px; font-weight: {design.BRAND_WEIGHT}; letter-spacing: .7px; }}
-.island .num {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(12, scale)}px; font-weight: {design.DISPLAY_WEIGHT}; }}
-.island .weather {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(14, scale)}px;
-                    font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: .2px; }}
-.island .ring-word {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(8.5, scale)}px;
-                      font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: -.1px; }}
-.island .ring-pct {{ color: {design.dot_ink(text)}; font-family: {design.FONT_DOT}; font-size: {px(8, scale)}px;
-                     font-weight: {design.DISPLAY_WEIGHT}; letter-spacing: -.2px; }}
+.island label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(11, scale)}px; }}
+.island .sub {{ color: {muted}; font-size: {px(9.5, scale)}px; }}
+.island .main {{ font-size: {px(12, scale)}px; font-weight: 700; }}
+.island .clock {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(clock_size, scale)}px;
+                 font-weight: 700; letter-spacing: .2px; }}
+.island .clock-date {{ color: {muted}; font-family: {design.FONT_DOT}; font-size: {px(11, scale)}px;
+                       font-weight: 600; letter-spacing: .2px; }}
+.island .glyph {{ font-family: {design.FONT_ICON}; font-size: {px(17, scale)}px; }}
+.island .word {{ font-family: {design.FONT_UI}; font-size: {px(9.5, scale)}px; font-weight: 700; letter-spacing: .8px; }}
+.island .num {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(11, scale)}px; font-weight: 700; }}
+.island .weather {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(12, scale)}px;
+                    font-weight: 700; letter-spacing: .2px; }}
+.island .ring-word {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(8, scale)}px;
+                      font-weight: 700; letter-spacing: 0; }}
+.island .ring-pct {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(7.5, scale)}px;
+                     font-weight: 700; letter-spacing: 0; }}
 .island button {{ background: transparent; color: {text}; border: {px(design.BUTTON_BORDER, scale)}px solid transparent;
                  box-shadow: none; outline: none; border-radius: {px(design.RADIUS_ITEM, scale)}px;
-                 padding: 0 {px(6, scale)}px; min-height: {px(28, scale)}px; min-width: {px(28, scale)}px;
+                 padding: 0 {px(5, scale)}px; min-height: {px(26, scale)}px; min-width: {px(26, scale)}px;
                  transition: background 120ms ease-out, border-color 120ms ease-out; }}
-.island button:hover {{ background: {design.rgba(text, .08)}; border-color: {design.rgba(text, .10)}; }}
-.island button:active {{ background: {design.rgba(text, .15)}; }}
-.island button.lit {{ background: {design.rgba(accent, .17)}; border-color: {design.rgba(accent, .42)}; }}
-.island button.lit label {{ color: {design.LED_SOFT}; }}
+.island button:hover {{ background: {design.RAISED_HOVER}; border-color: {design.rgba(text, .14)}; }}
+.island button:active {{ background: {design.RAISED_ACTIVE}; }}
+.island button.lit {{ background: {design.rgba(accent, .16)}; border-color: {accent}; }}
+.island button.lit label {{ color: {accent}; }}
 .island button.hot {{ background: {design.rgba(WARN, .18)}; border-color: {design.rgba(WARN, .45)}; }}
 .island button.hot label {{ color: {WARN}; }}
 .island button.tool {{ padding: 0 {px(5, scale)}px; }}
@@ -214,18 +216,18 @@ tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; 
                border-radius: {px(2, scale)}px; min-height: {px(2, scale)}px; min-width: {px(24, scale)}px; }}
 .dock-sheet.short {{ min-width: {px(18, scale)}px; }}
 .dock-preview {{ background: {design.rgba(design.SURFACE, .985)}; color: {design.TEXT};
-    border: {px(1, scale)}px solid {design.BORDER}; border-radius: {px(18, scale)}px;
-    padding: {px(8, scale)}px; box-shadow: 0 12px 34px rgba(0, 0, 0, .46); }}
+    border: {px(1, scale)}px solid {design.BORDER}; border-radius: {px(2, scale)}px;
+    padding: {px(6, scale)}px; box-shadow: 0 14px 36px rgba(0, 0, 0, .6); }}
 .dock-preview .thumb-tile {{ background: transparent; border: 1px solid transparent; box-shadow: none; padding: 0;
-    border-radius: {px(12, scale)}px; min-height: 0; }}
+    border-radius: {px(2, scale)}px; min-height: 0; }}
 .dock-preview .thumb-tile:hover {{ background: {design.RAISED}; border-color: transparent; }}
-.dock-preview .thumb-card {{ background: {design.SURFACE_2}; border: 1px solid {design.BORDER};
-    border-radius: {px(12, scale)}px; padding: {px(5, scale)}px; }}
+.dock-preview .thumb-card {{ background: {design.RAISED}; border: 1px solid {design.BORDER};
+    border-radius: {px(2, scale)}px; padding: {px(4, scale)}px; }}
 .dock-preview .thumb-tile:hover .thumb-card {{ border-color: {accent}; }}
-.dock-preview .thumb-picture {{ background: {design.INK}; border-radius: {px(8, scale)}px; }}
+.dock-preview .thumb-picture {{ background: {design.INK}; border-radius: 0; }}
 .dock-preview .thumb-title {{ color: {design.TEXT}; font-size: {px(12, scale)}px; font-family: {design.FONT_UI}; }}
 .dock-preview .thumb-close {{ background: {design.rgba(design.SURFACE_2, .92)}; color: {design.TEXT};
-    border: 1px solid {design.BORDER}; border-radius: 99px; min-width: {px(22, scale)}px; min-height: {px(22, scale)}px;
+    border: 1px solid {design.BORDER}; border-radius: {px(2, scale)}px; min-width: {px(22, scale)}px; min-height: {px(22, scale)}px;
     padding: 0; margin: {px(4, scale)}px; font-size: {px(12, scale)}px; font-weight: 700; box-shadow: none; }}
 .dock-preview .thumb-close:hover {{ background: {accent}; border-color: {accent}; }}
 /* Dock step 2: folders, separators, drag targets and notification badges. */
@@ -240,7 +242,7 @@ tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; 
 .island.dock-apps button.app.drop-before {{ box-shadow: inset {px(3, scale)}px 0 0 {accent}, 0 {px(2, scale)}px 0 {design.rgba(design.INK, .55)}; }}
 .island.dock-apps button.app.drop-after {{ box-shadow: inset -{px(3, scale)}px 0 0 {accent}, 0 {px(2, scale)}px 0 {design.rgba(design.INK, .55)}; }}
 .island.dock-apps button.app.drop-into {{ background: {design.rgba(accent, .30)}; border-color: {accent}; }}
-.island.dock-apps button.app .dock-badge {{ background: {accent}; color: {design.SURFACE}; border-radius: 99px;
+.island.dock-apps button.app .dock-badge {{ background: {accent}; color: {design.SURFACE}; border-radius: {px(2, scale)}px;
     font-family: {design.FONT_DOT}; font-size: {px(9, scale)}px; font-weight: 700; min-width: {px(14, scale)}px;
     min-height: {px(14, scale)}px; padding: 0 {px(4, scale)}px; margin: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .55); }}
 .dock-menu button.dock-menu-item.dock-folder-row {{ padding: {px(3, scale)}px {px(6, scale)}px; }}

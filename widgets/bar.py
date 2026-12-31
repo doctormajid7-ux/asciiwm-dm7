@@ -165,13 +165,13 @@ popover.power-pop > contents, .thumb-preview {{
                border-radius: {px(12, scale)}px; min-height: 0; }}
 .thumb-tile:hover {{ background: {design.RAISED}; border-color: transparent; }}
 .thumb-card {{ background: {design.SURFACE_2}; border: 1px solid {design.BORDER};
-               border-radius: {px(12, scale)}px; padding: {px(5, scale)}px; }}
+               border-radius: {px(2, scale)}px; padding: {px(5, scale)}px; }}
 .thumb-tile:hover .thumb-card {{ border-color: {accent}; }}
-.thumb-picture {{ background: {design.INK}; border-radius: {px(8, scale)}px; }}
+.thumb-picture {{ background: {design.INK}; border-radius: 0; }}
 .thumb-title {{ color: {design.TEXT}; font-size: {px(12, scale)}px;
                 font-family: {design.FONT_UI}; }}
 .thumb-close {{ background: {design.rgba(design.SURFACE_2, .92)}; color: {design.TEXT};
-                border: 1px solid {design.BORDER}; border-radius: 99px;
+                border: 1px solid {design.BORDER}; border-radius: 2px;
                 min-width: {px(22, scale)}px; min-height: {px(22, scale)}px; padding: 0; margin: {px(4, scale)}px;
                 font-size: {px(12, scale)}px; font-weight: 700; box-shadow: none; }}
 .thumb-close:hover {{ background: {accent}; border-color: {accent}; }}
@@ -1391,8 +1391,6 @@ class Bar:
         self.scene, scene_accent = next((SCENES[n] for n in st.get('layers', []) if n in SCENES), STILL)
         self.scene_accent = scene_accent
         accent = dl.theme_accent() or design.LED
-        if dl.current_theme_name() == '' and scene_accent:
-            accent = scene_accent
         colors = dl.shell_palette()
         style = dl.theme_style()
         if accent != self.accent or colors != self.colors or style != self.theme_style:
@@ -1767,8 +1765,6 @@ class Bar:
             return
         self.prefs_mtime = mt
         colors, accent = dl.shell_palette(), dl.theme_accent() or design.LED
-        if dl.current_theme_name() == '' and self.scene_accent:
-            accent = self.scene_accent
         style, motif = dl.theme_style(), dl.theme_motif()
         if (colors != self.colors or accent != self.accent or dl.dot_brightness() != self.dot_bright
                 or style != self.theme_style or motif != self.motif):

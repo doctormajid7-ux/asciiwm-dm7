@@ -36,7 +36,7 @@ stamp = None
 def style(signs):
     rules = ['window { background: transparent; }',
              '.sign { font-weight: 800; letter-spacing: .06em; padding: 0 .2em; }',
-             '.bar { border-radius: 99px; }']
+             '.bar { border-radius: 2px; }']
     for s in signs:
         rules.append(f".s{s['id']} {{ color: {s['color']}; font-size: {s['size']}px; }}"
                      f".b{s['id']} {{ background: {s['color']}; min-height: {max(4, s['size'] // 16)}px; }}")

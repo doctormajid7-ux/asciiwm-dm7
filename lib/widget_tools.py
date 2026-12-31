@@ -773,12 +773,14 @@ def palette_theme_rows(awm: str) -> list[tuple[str, str]]:
     for name in ordered:
         spec = themes[name]
         title = spec.get('name') or name
-        bits = [f'{dl.theme_mode(spec)} theme', dl.theme_style(name)]
+        bits = [f'{dl.theme_mode(spec)} theme', 'terminal']
         if name == cur:
             bits.append('current')
         rows.append((f'{awm} theme {shlex.quote(name)}', f"Theme   {title} · {' · '.join(bits)}"))
-    state = 'default' if cur else 'current'
-    rows.append((f'{awm} theme default', f'Theme   Follow wallpaper · {state} · dynamic colours from the background'))
+    if cur:
+        rows.append((f'{awm} theme default', 'Theme   Cyber Noir · default · standard terminal look'))
+    else:
+        rows.insert(0, (f'{awm} theme default', 'Theme   Cyber Noir · default · terminal · current'))
     rows.append((f'{awm} theme next', 'Theme   Next theme · cycle through the themes'))
     rows.append((f'{awm} theme prev', 'Theme   Previous theme · cycle through the themes'))
     return rows

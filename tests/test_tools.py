@@ -616,48 +616,89 @@ class Themes(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_themes_have_bar_windows_and_accent(self):
-        names = dl.theme_names()
-        for wanted in ('midnight', 'lickintosh', 'lickintosh-dark', 'sakura', 'forest', 'amber'):
-            self.assertIn(wanted, names)
-        for name in names:
-            theme = dl.themes()[name]
-            self.assertRegex(theme['accent'], r'^#[0-9a-fA-F]{6}$')
-            for key in ('bg', 'raised', 'text', 'dim', 'line'):
-                self.assertRegex(theme['bar'][key], r'^#[0-9a-fA-F]{6}$', (name, key))
-            for key in ('bg_color', 'fg_color', 'border_color', 'border_color_focused', 'title_bar_style'):
-                self.assertIsInstance(theme['windows'][key], str, (name, key))
-            for key in ('corner_radius', 'border_width'):
-                self.assertIsInstance(theme['windows'][key], int, (name, key))
-            self.assertIsInstance(theme['windows']['shadow'], bool)
-        self.assertEqual([key for key, _ in dl.ANIMATION_STYLES],
-                         ['pop', 'fade', 'fold', 'burn', 'genie', 'drop', 'shatter'])
-        self.assertEqual([text for _, text in dl.ANIMATION_STYLES][4:],
-                         ['Genie', 'Water drop', 'Shattered glass'])
+    def test_only_the_seven_v2_terminal_themes_exist(self):
+        self.assertEqual(dl.theme_names(), ['cyber', 'cyberdeck', 'avionique', 'tactique',
+                                            'mainframe', 'blueprint', 'eink'])
+        self.assertEqual(dl.DEFAULT_THEME, 'cyber')
+        self.assertEqual(dl.THEME_STYLES, ('phosphor',))
+        self.assertEqual(dl.THEME_MOTIFS, ())
+        expected = {
+            'cyber': ('Cyber Noir', 'dark', '#10131a', '#161b24', '#0b0d11', '#2b3547',
+                      '#38bdf8', '#34d399', '#f59e0b', '#f43f5e', 1),
+            'cyberdeck': ('Cyberdeck Industriel', 'dark', '#1e2024', '#26292e', '#16181a', '#3f444d',
+                          '#ff5500', '#4ade80', '#fbbf24', '#ef4444', 1),
+            'avionique': ('Avionique HUD', 'dark', '#07100e', '#0b1916', '#040807', '#19473c',
+                          '#10b981', '#34d399', '#f59e0b', '#f43f5e', 1),
+            'tactique': ('PDA Tactique', 'dark', '#191d17', '#222820', '#121511', '#3f4a3a',
+                         '#eab308', '#84cc16', '#f97316', '#ef4444', 1),
+            'mainframe': ('Mainframe 3270', 'dark', '#080808', '#121212', '#000000', '#4a4a4a',
+                          '#ffffff', '#3b82f6', '#ef4444', '#ef4444', 3),
+            'blueprint': ('Blueprint Technique', 'dark', '#0b2545', '#10325c', '#081c36', '#2c5f9e',
+                          '#7dd3fc', '#6ee7b7', '#fde047', '#fb7185', 1),
+            'eink': ('E-Ink Papier', 'light', '#f5f2eb', '#e6e1d6', '#ebe7df', '#b5afa2',
+                     '#c2410c', '#0f766e', '#b45309', '#b91c1c', 1),
+        }
+        themes = dl.themes()
+        for key, (title, mode, bg, raised, canvas, line, accent, accent2, accent3, danger, bw) in expected.items():
+            theme = themes[key]
+            self.assertEqual(theme['name'], title, key)
+            self.assertEqual(theme['style'], 'phosphor', key)
+            self.assertEqual(dl.theme_mode(theme), mode, key)
+            self.assertEqual(dl.theme_style(key), 'phosphor', key)
+            self.assertEqual(dl.theme_motif(key), '', key)
+            self.assertEqual(dl.theme_title_bar_motif(key), '', key)
+            self.assertTrue(theme.get('name') and theme.get('about'), key)
+            self.assertEqual(theme['bar']['bg'], bg, key)
+            self.assertEqual(theme['bar']['raised'], raised, key)
+            self.assertEqual(theme['bar']['canvas'], canvas, key)
+            self.assertEqual(theme['bar']['line'], line, key)
+            self.assertEqual(theme['accent'], accent, key)
+            self.assertEqual(theme['accent2'], accent2, key)
+            self.assertEqual(theme['accent3'], accent3, key)
+            self.assertEqual(theme['danger'], danger, key)
+            win = theme['windows']
+            self.assertEqual(win['bg_color'], bg, key)
+            self.assertEqual(win['fg_color'], theme['bar']['text'], key)
+            self.assertEqual(win['corner_radius'], 2, key)
+            self.assertEqual(win['title_bar_style'], 'plain', key)
+            self.assertEqual(win['border_width'], bw, key)
+            self.assertEqual(win['border_color'], line, key)
+            self.assertEqual(win['border_color_focused'],
+                             '#181a1c' if key == 'eink' else accent, key)
+            self.assertTrue(win['shadow'], key)
+            for field in ('hover', 'canvas'):
+                self.assertRegex(theme['bar'][field], r'^#[0-9a-f]{6}$', (key, field))
+        self.assertEqual(set(themes), set(expected))
 
     def test_applying_a_theme_sets_windows_palette_and_accent(self):
         with mock.patch.object(dl, 'tune', return_value=True) as tune:
-            self.assertTrue(dl.apply_theme('lickintosh'))
+            self.assertTrue(dl.apply_theme('cyberdeck'))
         changes = tune.call_args[0][0]
-        windows = dl.themes()['lickintosh']['windows']
+        windows = dl.themes()['cyberdeck']['windows']
         for key in ('bg_color', 'fg_color', 'corner_radius', 'title_bar_style', 'border_width',
                     'border_color', 'border_color_focused', 'shadow'):
             self.assertEqual(changes[('decorations', key)], windows[key])
         self.assertEqual(changes[('decorations', 'title_bar_motif')], '')
-        self.assertEqual(dl.current_theme_name(), 'lickintosh')
-        self.assertEqual(dl.theme_accent(), dl.themes()['lickintosh']['accent'])
-        self.assertEqual(dl.shell_palette(), dl.themes()['lickintosh']['bar'])
+        self.assertEqual(dl.current_theme_name(), 'cyberdeck')
+        self.assertEqual(dl.theme_accent(), '#ff5500')
+        self.assertEqual(dl.theme_accent2(), '#4ade80')
+        self.assertEqual(dl.theme_accent3(), '#fbbf24')
+        self.assertEqual(dl.theme_danger(), '#ef4444')
+        self.assertEqual(dl.shell_palette(), dl.themes()['cyberdeck']['bar'])
         with mock.patch.object(dl, 'tune', return_value=True) as tune:
             self.assertTrue(dl.apply_theme(''))
         reset = tune.call_args[0][0]
-        for key, value in dl.DEFAULT_WINDOWS.items():
-            self.assertEqual(reset[('decorations', key)], value)
+        for key, value in dl.themes()['cyber']['windows'].items():
+            if key in reset or key != 'title_bar_motif':
+                pass
+            self.assertEqual(reset.get(('decorations', key)), value, key)
         self.assertEqual(dl.current_theme_name(), '')
-        self.assertEqual(dl.theme_accent(), dl.STILL_ACCENT)
-        self.assertEqual(dl.shell_palette()['bg'], '#0f1522')
+        self.assertEqual(dl.theme_accent(), '#38bdf8')
+        self.assertEqual(dl.shell_palette(), dl.themes()['cyber']['bar'])
         with mock.patch.object(dl, 'tune', return_value=True) as tune:
             self.assertTrue(dl.save_custom_theme({'accent': '#ff8800', 'bg': '#101820', 'text': '#f0f0e8'}))
         self.assertEqual(dl.current_theme_name(), 'custom')
+        self.assertEqual(dl.theme_style(), 'phosphor')
         self.assertEqual(dl.theme_accent(), '#ff8800')
         self.assertEqual(dl.shell_palette()['bg'], '#101820')
         self.assertEqual(dl.custom_theme()['text'], '#f0f0e8')
@@ -665,135 +706,31 @@ class Themes(unittest.TestCase):
         with mock.patch.object(dl, 'tune', return_value=True):
             self.assertTrue(dl.apply_theme(''))
 
-    def test_optional_motif_fields_are_optional_and_safe(self):
+    def test_theme_safety_and_unknown_theme_keeps_the_current_one(self):
         for name in dl.theme_names():
-            self.assertIn(dl.theme_motif(name), ('',) + dl.THEME_MOTIFS, name)
-            self.assertIn(dl.theme_title_bar_motif(name), ('',) + dl.TITLE_BAR_MOTIFS, name)
-            self.assertIsInstance(dl.theme_fonts(name), dict, name)
-            pack = dl.theme_icon_pack(name)
-            self.assertTrue(pack == '' or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,31}', pack), name)
+            self.assertEqual(dl.theme_motif(name), '')
+            self.assertEqual(dl.theme_title_bar_motif(name), '')
+            self.assertIsInstance(dl.theme_fonts(name), dict)
+            self.assertEqual(dl.theme_icon_pack(name), '')
         data = dl.themes()
-        demo = dict(data['midnight'])
-        demo.update({'motif': 'caribbean', 'icon_pack': 'ink-pirate', 'title_bar_motif': 'caribbean',
-                     'fonts': {'display': 'Pirata One', 'brand': 'Pirata One',
-                               'title': 'IM Fell English', 'body': 'Ignored'}})
-        bad = dict(demo, motif='../evil', icon_pack='Bad Pack!', title_bar_motif='nope',
-                   fonts={'display': 'x; color:red', 'title': 7})
-        data['demo'], data['bad'] = demo, bad
+        demo = dict(data['cyber'])
+        demo.update({'motif': 'caribbean', 'icon_pack': 'old-pack', 'title_bar_motif': 'caribbean',
+                     'fonts': {'display': 'Pirata One'}})
+        data['demo'] = demo
         dl.themes_file().write_text(json.dumps(data))
-        self.assertEqual(dl.theme_motif('demo'), 'caribbean')
-        self.assertEqual(dl.theme_icon_pack('demo'), 'ink-pirate')
-        self.assertEqual(dl.theme_title_bar_motif('demo'), 'caribbean')
-        self.assertEqual(dl.theme_fonts('demo'),
-                         {'display': 'Pirata One', 'brand': 'Pirata One', 'title': 'IM Fell English'})
-        self.assertEqual(dl.theme_motif('bad'), '')
-        self.assertEqual(dl.theme_icon_pack('bad'), '')
-        self.assertEqual(dl.theme_title_bar_motif('bad'), '')
-        self.assertEqual(dl.theme_fonts('bad'), {})
+        self.assertEqual(dl.theme_motif('demo'), '')
+        self.assertEqual(dl.theme_title_bar_motif('demo'), '')
+        self.assertEqual(dl.theme_icon_pack('demo'), 'old-pack')
         with mock.patch.object(dl, 'tune', return_value=True) as tune:
             self.assertTrue(dl.apply_theme('demo'))
-        self.assertEqual(tune.call_args[0][0][('decorations', 'title_bar_motif')], 'caribbean')
-        with mock.patch.object(dl, 'tune', return_value=True) as tune:
-            self.assertTrue(dl.apply_theme('midnight'))
         self.assertEqual(tune.call_args[0][0][('decorations', 'title_bar_motif')], '')
-
-    def test_ink_caribbean_assets_svg_loader_and_fallback(self):
-        ink = dl.themes()['ink']
-        self.assertEqual(dl.theme_motif('ink'), 'caribbean')
-        self.assertEqual(dl.theme_icon_pack('ink'), 'ink-pirate')
-        self.assertEqual(dl.theme_title_bar_motif('ink'), 'caribbean')
-        self.assertEqual(dl.theme_fonts('ink'),
-                         {'display': 'Pirata One', 'brand': 'Pirata One', 'title': 'IM Fell English'})
-        for name in ('Doto.ttf', 'Geist.ttf', 'PirataOne-Regular.ttf', 'IMFeENrm28P.ttf'):
-            self.assertTrue((ROOT / 'assets/fonts' / name).is_file(), name)
-        icons = ROOT / 'lib/assets/themes/ink-pirate/icons'
-        for name in ('compass', 'scroll', 'inkwell', 'spyglass', 'skull', 'anchor', 'chest', 'lantern'):
-            text = (icons / f'{name}.svg').read_text()
-            self.assertIn('viewBox="0 0 24 24"', text, name)
-            self.assertIn('stroke-linecap="round"', text, name)
-        if str(ROOT / 'lib/widgets') not in sys.path:
-            sys.path.insert(0, str(ROOT / 'lib/widgets'))
-        import cairo
-        import design
-        import dotmatrix
-        old = (design.STYLE, {k: getattr(design, k) for k in (
-            'TEXT', 'MUTED', 'DIM', 'LED', 'BORDER', 'SURFACE', 'FONT_DOT', 'MOTIF', 'MOTIF_ICON_PACK')})
-        try:
-            design.apply_palette(ink['bar'], ink['accent'], ink['style'], ink['motif'], ink['fonts'])
-            self.assertEqual(design.MOTIF, 'caribbean')
-            self.assertEqual(design.MOTIF_ICON_PACK, 'ink-pirate')
-            self.assertEqual(dotmatrix.svg_icon_path('apps').name, 'compass.svg')
-            self.assertIsNone(dotmatrix.svg_icon_path('no-such-symbol'))
-            dotmatrix._SVG_CACHE.clear()
-            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
-            dotmatrix.draw_icon(cairo.Context(surface), 'apps', 0, 0, 16, 16, design.TEXT)
-            self.assertIn(('apps', 16, design.TEXT.upper()), dotmatrix._SVG_CACHE)
-            surface2 = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
-            dotmatrix.draw_icon(cairo.Context(surface2), 'apps', 0, 0, 16, 16, design.TEXT)
-            self.assertEqual(len(dotmatrix._SVG_CACHE), 1)
-            design.apply_style('paper')
-            self.assertIsNone(dotmatrix.svg_icon_path('apps'))
-            self.assertFalse(dotmatrix._draw_svg_icon(cairo.Context(surface), 'apps', 0, 0, 16, 16, design.TEXT, 1.0))
-        finally:
-            dotmatrix._SVG_CACHE.clear()
-            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'])
-        self.assertEqual(design.STYLE, 'dotmatrix')
-        self.assertEqual(design.MOTIF, '')
-
-    def test_unknown_or_failed_theme_keeps_the_current_one(self):
-        self.assertFalse(dl.apply_theme('nope'))
+        with mock.patch.object(dl, 'tune', return_value=True):
+            self.assertTrue(dl.apply_theme(''))
+            self.assertFalse(dl.apply_theme('nope'))
         self.assertEqual(dl.current_theme_name(), '')
         with mock.patch.object(dl, 'tune', return_value=False):
-            self.assertFalse(dl.apply_theme('forest'))
+            self.assertFalse(dl.apply_theme('eink'))
         self.assertEqual(dl.current_theme_name(), '')
-
-    def test_shipped_themes_cover_the_planned_families(self):
-        shipped = {
-            'midnight': ('dark', 'dotmatrix'), 'lickintosh': ('light', 'dotmatrix'),
-            'lickintosh-dark': ('dark', 'dotmatrix'), 'sakura': ('light', 'dotmatrix'),
-            'forest': ('dark', 'dotmatrix'), 'amber': ('dark', 'dotmatrix'),
-            'paper': ('light', 'paper'), 'ink': ('dark', 'paper'),
-            'slate': ('light', 'slate'), 'graphite': ('dark', 'slate'),
-            'phosphor-green': ('dark', 'phosphor'), 'amber-crt': ('dark', 'phosphor'),
-            'paper-crt': ('light', 'phosphor'),
-            'brutal': ('light', 'brutal'), 'brutal-ink': ('dark', 'brutal'),
-        }
-        themes = dl.themes()
-        for key, (mode, style) in shipped.items():
-            self.assertIn(key, themes)
-            theme = themes[key]
-            self.assertEqual(theme.get('mode'), mode, key)
-            self.assertEqual(theme.get('style'), style, key)
-            self.assertTrue(theme.get('about'), key)
-            self.assertTrue(theme.get('name'), key)
-            self.assertEqual(dl.theme_mode(theme), mode, key)
-            self.assertEqual(dl.theme_style(key), style, key)
-        for name in dl.theme_names():
-            self.assertIn(dl.themes()[name].get('style'), dl.THEME_STYLES, name)
-        self.assertEqual(dl.theme_style(''), 'dotmatrix')
-        self.assertEqual(dl.theme_style('custom'), 'dotmatrix')
-
-    def test_terminal_shell_themes_are_complete(self):
-        wanted = {
-            'terminal': ('Terminal Phosphore', 'dark'), 'cyber': ('Cyber Noir', 'dark'),
-            'cyberdeck': ('Cyberdeck', 'dark'), 'avionique': ('Avionique HUD', 'dark'),
-            'tactique': ('PDA Tactique', 'dark'), 'mainframe': ('Mainframe 3270', 'dark'),
-            'blueprint': ('Blueprint', 'dark'), 'eink': ('E-Ink Papier', 'light'),
-        }
-        themes = dl.themes()
-        accents = set()
-        for key, (name, mode) in wanted.items():
-            self.assertIn(key, themes)
-            theme = themes[key]
-            self.assertEqual(theme['name'], name, key)
-            self.assertEqual(dl.theme_mode(theme), mode, key)
-            self.assertEqual(dl.theme_style(key), 'phosphor', key)
-            self.assertTrue(theme.get('about'), key)
-            self.assertRegex(theme.get('accent2', ''), r'^#[0-9a-f]{6}$', key)
-            self.assertEqual(theme['windows']['corner_radius'], 0, key)
-            self.assertEqual(theme['windows']['title_bar_style'], 'plain', key)
-            accents.add(theme['accent'])
-        self.assertEqual(len(accents), len(wanted))
 
     def test_palette_lists_themes_first_and_marks_the_current_one(self):
         with mock.patch.object(dl, 'tune', return_value=True):
@@ -810,6 +747,14 @@ class Themes(unittest.TestCase):
         self.assertEqual(current, ['/awm theme cyber'])
         self.assertIn('Cyber Noir', dict(rows)['/awm theme cyber'])
         self.assertIn('dark theme', dict(rows)['/awm theme cyber'])
+        self.assertIn('terminal', dict(rows)['/awm theme cyber'])
+        with mock.patch.object(dl, 'tune', return_value=True):
+            self.assertTrue(dl.apply_theme(''))
+        rows = widget_tools.palette_theme_rows('/awm')
+        self.assertEqual(rows[0][0], '/awm theme default')
+        self.assertTrue(rows[0][1].endswith(' · current'))
+        current = [cmd for cmd, label in rows if label.endswith(' · current')]
+        self.assertEqual(current, ['/awm theme default'])
         full = widget_tools.palette_rows('/awmw', '/awm')
         self.assertTrue(full[0][0].startswith('/awm theme '))
         labels = dict(full)
@@ -820,18 +765,21 @@ class Themes(unittest.TestCase):
     def test_bar_layouts_css_and_palette_rows(self):
         self.assertEqual(dl.BAR_LAYOUT_ORDER, ('boxed', 'tmux', 'islands', 'hud'))
         self.assertEqual(list(dl.BAR_LAYOUTS), list(dl.BAR_LAYOUT_ORDER))
-        self.assertEqual(dl.bar_layout(), 'islands')
-        dl.set_pref('bar_layout', 'boxed')
         self.assertEqual(dl.bar_layout(), 'boxed')
-        self.assertEqual(dl.cycle_bar_layout(), 'tmux')
+        dl.set_pref('bar_layout', 'islands')
+        self.assertEqual(dl.bar_layout(), 'islands')
+        self.assertEqual(dl.cycle_bar_layout(), 'hud')
+        dl.set_pref('bar_layout', 'boxed')
+        self.assertEqual(dl.cycle_bar_layout(1), 'tmux')
         self.assertEqual(dl.cycle_bar_layout(-1), 'hud')
         dl.set_pref('bar_layout', 'nope')
-        self.assertEqual(dl.bar_layout(), 'islands')
+        dl.set_pref('bar_layout', 'nope')
+        self.assertEqual(dl.bar_layout(), 'boxed')
         rows = widget_tools.palette_layout_rows('/awm')
         cmds = [cmd for cmd, _label in rows]
         self.assertEqual(cmds[:4], ['/awm bar boxed', '/awm bar tmux', '/awm bar islands', '/awm bar hud'])
         self.assertIn('/awm bar next', cmds)
-        self.assertIn(' · current', dict(rows)['/awm bar islands'])
+        self.assertIn(' · current', dict(rows)['/awm bar boxed'])
         self.assertIn('/awm bar hud', dict(widget_tools.palette_rows('/awmw', '/awm')))
         self.assertIn('bar_layout', dl.save_bar_profile('Layouts')['Layouts'])
         if str(ROOT / 'lib/widgets') not in sys.path:
@@ -839,86 +787,24 @@ class Themes(unittest.TestCase):
         import bar_skin
         import design
         try:
-            for name, layout, marker in (
-                    ('terminal', 'boxed', '.bar-boxed .island'),
-                    ('terminal', 'tmux', '.bar-tmux .island.island-left'),
-                    ('terminal', 'hud', '.bar-hud .island'),
-                    ('caelestia', 'boxed', '.bar-boxed {')):
+            for name in ('cyber', 'eink'):
                 theme = dl.themes()[name]
                 design.apply_palette(theme['bar'], theme['accent'], theme['style'])
-                css = bar_skin.css(design.SURFACE, theme['accent'], 1.0, layout)
-                self.assertIn(marker, css, (name, layout))
-                for placeholder in ('{design.', '{px(', '{accent', '{ink', '{muted', '{text', '{scale'):
-                    self.assertNotIn(placeholder, css, (name, layout))
-            theme = dl.themes()['terminal']
-            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
-            boxed = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'boxed')
-            self.assertIn('border-radius: 0px', boxed)
-            islands = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'islands')
-            self.assertNotIn('.bar-boxed', islands)
-            self.assertEqual(bar_skin.layout_gap('boxed', 1.15), 0)
+                for layout, marker in (('boxed', '.bar-boxed .island button'),
+                                       ('tmux', '.bar-tmux .island button'),
+                                       ('hud', '.bar-hud .island button')):
+                    css = bar_skin.css(design.SURFACE, theme['accent'], 1.0, layout)
+                    self.assertIn(marker, css, (name, layout))
+                    for placeholder in ('{design.', '{px(', '{accent', '{ink', '{muted', '{text', '{scale'):
+                        self.assertNotIn(placeholder, css, (name, layout))
+                self.assertNotIn('.bar-boxed', bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'islands'))
             self.assertEqual(bar_skin.layout_gap('tmux', 1.15), 0)
-            self.assertLess(bar_skin.layout_gap('hud', 1.0), bar_skin.layout_gap('islands', 1.0))
+            self.assertEqual(bar_skin.layout_gap('boxed', 1.0), 4)
+            self.assertEqual(bar_skin.layout_gap('hud', 1.0), 4)
+            self.assertEqual(bar_skin.layout_gap('islands', 1.0), 10)
         finally:
-            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'dotmatrix')
-
-    def test_shell_inspired_themes_are_complete(self):
-        wanted = {
-            'hud': ('dark', 'slate', 'hud', 'hud'),
-            'neon-noir': ('dark', 'slate', 'neon', 'neon'),
-            'broadsheet': ('light', 'paper', 'print', 'print'),
-            'art-deco': ('dark', 'slate', 'deco', 'deco'),
-            'observatory': ('dark', 'paper', 'observatory', 'observatory'),
-            'cathedral': ('dark', 'paper', 'cathedral', 'cusp'),
-            'abyss': ('dark', 'slate', 'abyss', 'lume'),
-            'wasteland': ('dark', 'brutal', 'wasteland', 'plate'),
-            'wabi-sabi': ('light', 'paper', 'wabi-sabi', 'pebble'),
-            'devaloka': ('dark', 'paper', 'devaloka', 'zari'),
-            'siege': ('dark', 'brutal', 'siege', 'crenel'),
-            'sekiro': ('dark', 'paper', 'sekiro', 'posture'),
-            'grimoire': ('dark', 'paper', 'grimoire', 'thorn'),
-            'still': ('dark', 'paper', 'still', 'soft'),
-            'astral': ('dark', 'slate', 'astral', 'pill'),
-            'cave-abode': ('light', 'paper', 'cave-abode', 'seal'),
-            'caelestia': ('dark', 'slate', 'caelestia', 'pill'),
-            'caelestia-light': ('light', 'slate', 'caelestia', 'pill'),
-        }
-        themes = dl.themes()
-        for key, (mode, style, motif, bar) in wanted.items():
-            self.assertIn(key, themes)
-            theme = themes[key]
-            self.assertEqual(dl.theme_mode(theme), mode, key)
-            self.assertEqual(dl.theme_style(key), style, key)
-            self.assertEqual(dl.theme_motif(key), motif, key)
-            self.assertEqual(dl.theme_title_bar_motif(key), bar, key)
-            self.assertTrue(theme.get('name'), key)
-            self.assertTrue(theme.get('about'), key)
-
-    def test_each_shell_motif_has_bar_and_card_rules(self):
-        if str(ROOT / 'lib/widgets') not in sys.path:
-            sys.path.insert(0, str(ROOT / 'lib/widgets'))
-        import design
-        keys = ('hud', 'neon-noir', 'broadsheet', 'art-deco', 'observatory', 'cathedral',
-                'abyss', 'wasteland', 'wabi-sabi', 'devaloka', 'siege', 'sekiro',
-                'grimoire', 'still', 'astral', 'cave-abode', 'caelestia', 'caelestia-light')
-        try:
-            for key in keys:
-                theme = dl.themes()[key]
-                design.apply_palette(theme['bar'], theme['accent'], theme['style'], theme['motif'],
-                                     theme.get('fonts'))
-                self.assertEqual(design.MOTIF, theme['motif'], key)
-                bar = design.motif_bar_css(1.15)
-                card = design.motif_card_css(1.15)
-                self.assertIn('.island', bar, key)
-                self.assertIn('.card', card, key)
-                self.assertIn(theme['fonts']['ui'], bar, key)
-                self.assertIn(theme['fonts']['ui'], card, key)
-                self.assertIn(theme['fonts']['title'], card, key)
-                self.assertRegex(theme.get('accent2', ''), r'^#[0-9a-f]{6}$', key)
-        finally:
-            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'])
-        self.assertEqual(design.MOTIF, '')
-        self.assertEqual(design.motif_bar_css(), '')
+            theme = dl.themes()['cyber']
+            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
 
     def test_every_theme_keeps_the_contrast_floors(self):
         def luma(h):
@@ -936,65 +822,64 @@ class Themes(unittest.TestCase):
             self.assertGreaterEqual(ratio(bar['text'], bar['bg']), 10, name)
             self.assertGreaterEqual(ratio(bar['dim'], bar['bg']), 4, name)
             self.assertGreaterEqual(ratio(theme['accent'], bar['bg']), 2.4, name)
+            self.assertGreaterEqual(ratio(theme['accent'], bar['canvas']), 2.4, name)
+            for key in ('accent2', 'accent3', 'danger'):
+                self.assertRegex(theme[key], r'^#[0-9a-f]{6}$', (name, key))
 
-    def test_theme_styles_reach_every_drawing_token(self):
+    def test_terminal_design_reaches_every_widget(self):
         if str(ROOT / 'lib/widgets') not in sys.path:
             sys.path.insert(0, str(ROOT / 'lib/widgets'))
+        import bar_skin
         import design
-        for column in ('name', 'about', 'mode', 'style', 'bar', 'accent', 'windows'):
-            for name, theme in dl.themes().items():
-                self.assertIn(column, theme, (name, column))
-        design.apply_style('paper')
-        self.assertIn('Serif', design.FONT_DOT)
-        self.assertEqual((design.RADIUS_PANEL, design.RADIUS_CARD, design.RADIUS_ITEM), (6, 4, 3))
-        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('line', False, False))
-        design.apply_style('slate')
-        self.assertIn('Geist', design.FONT_DOT)
-        self.assertEqual(design.RADIUS_CARD, 8)
-        self.assertEqual(design.ICON_STYLE, 'line')
-        design.apply_style('phosphor')
-        self.assertEqual(design.FONT_UI, design.FONT_MONO)
-        self.assertEqual((design.RADIUS_PANEL, design.CARD_BORDER), (0, 1))
-        self.assertIn('repeating-linear-gradient', design.card_css(1.0))
-        design.apply_style('brutal')
-        self.assertEqual((design.CARD_BORDER, design.ISLAND_BORDER, design.BUTTON_BORDER), (3, 3, 2))
-        self.assertEqual(design.RADIUS_CARD, 0)
-        self.assertEqual(design.ICON_STROKE, 1.3)
-        self.assertNotIn('repeating-linear-gradient', design.card_css(1.0))
-        design.apply_style('dotmatrix')
-        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('dot', True, True))
-        design.apply_style('paper', 'caribbean', {'display': 'Pirata One', 'title': 'IM Fell English'})
-        self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR),
-                         ('caribbean', 'ink-pirate', 'caribbean'))
-        self.assertIn('Pirata One', design.FONT_DOT)
-        self.assertIn('IM Fell English', design.FONT_TITLE)
-        design.apply_style('paper', 'unknown', {'display': '../bad'})
-        self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR), ('', '', ''))
-        self.assertEqual(design.FONT_DOT, design.STYLES['paper']['font_display'])
-        self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('line', False, False))
+        mono = "'JetBrains Mono','DejaVu Sans Mono',monospace"
+
         def filled(css, name):
-            for marker in ('{design.', '{px(', '{accent', '{ink', '{text', '{muted', '{dim', '{name', '{key', '{scale'):
+            for marker in ('{design.', '{px(', '{accent', '{ink', '{text', '{muted', '{dim',
+                           '{name', '{key', '{scale', '{bg', '{raised', '{line'):
                 self.assertNotIn(marker, css, name)
 
-        for name in ('paper', 'ink', 'slate', 'graphite', 'phosphor-green', 'amber-crt', 'paper-crt',
-                     'brutal', 'brutal-ink', 'midnight'):
-            theme = dl.themes()[name]
+        try:
+            design.apply_style('paper', 'caribbean', {'display': 'Pirata One'})
+            self.assertEqual(design.STYLE, 'phosphor')
+            self.assertEqual((design.MOTIF, design.MOTIF_ICON_PACK, design.MOTIF_TITLE_BAR), ('', '', ''))
+            self.assertEqual(design.FONT_DOT, mono)
+            self.assertEqual(design.motif_bar_css(), '')
+            self.assertEqual((design.RADIUS_PANEL, design.RADIUS_CARD, design.RADIUS_ITEM,
+                              design.RADIUS_FIELD, design.RADIUS_PILL, design.RADIUS_ISLAND,
+                              design.RADIUS_SLIDER, design.RADIUS_SWITCH), (2, 2, 2, 2, 2, 4, 0, 0))
+            self.assertEqual((design.ICON_STYLE, design.GLOW, design.DOTTED_TEXT), ('line', False, False))
+            self.assertEqual((design.CARD_BORDER, design.ISLAND_BORDER, design.BUTTON_BORDER), (1, 1, 1))
+            for key in ('FONT_UI', 'FONT_DOT', 'FONT_MONO', 'FONT_BRAND', 'FONT_TITLE'):
+                self.assertEqual(getattr(design, key), mono, key)
+            for name, theme in dl.themes().items():
+                design.apply_palette(theme['bar'], theme['accent'], theme['style'])
+                self.assertEqual(design.STYLE, 'phosphor', name)
+                self.assertEqual(design.SURFACE, theme['bar']['bg'], name)
+                self.assertEqual(design.RAISED, theme['bar']['raised'], name)
+                self.assertEqual(design.RAISED_HOVER, theme['bar']['hover'], name)
+                self.assertEqual(design.INK, theme['bar']['canvas'], name)
+                self.assertEqual(design.LED, theme['accent'], name)
+                self.assertEqual(design.ACCENT2, theme['accent2'], name)
+                self.assertEqual(design.WARN, theme['accent3'], name)
+                self.assertEqual(design.DANGER, theme['danger'], name)
+                card = design.card_css(1.0)
+                filled(card, name)
+                self.assertIn(f'background-color: {theme["bar"]["bg"]}', card, name)
+                self.assertIn('border-radius: 2px', card, name)
+                self.assertNotIn('repeating-linear-gradient', card, name)
+                filled(design.buttons_css(1.0) + design.controls_css(1.0), name)
+                self.assertIn('border-radius: 0', design.controls_css(1.0), name)
+                bar = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'islands')
+                filled(bar, name)
+                self.assertIn(f'background-color: {theme["bar"]["bg"]};', bar, name)
+                self.assertIn('border-radius: 4px', bar, name)
+                self.assertIn(mono, bar, name)
+                boxed = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'boxed')
+                self.assertIn(f'background-color: {theme["bar"]["bg"]}', boxed, name)
+                self.assertIn(f'border-{"bottom"}: 1px solid {theme["bar"]["line"]}', boxed, name)
+        finally:
+            theme = dl.themes()['cyber']
             design.apply_palette(theme['bar'], theme['accent'], theme['style'])
-            self.assertEqual(design.STYLE, theme['style'], name)
-            filled(design.card_css(1.0), name)
-            filled(design.buttons_css(1.0) + design.controls_css(1.0), name)
-            self.assertEqual('repeating-linear-gradient' in design.card_css(1.0), theme['style'] == 'phosphor', name)
-        design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'dotmatrix')
-        self.assertEqual(design.STYLE, 'dotmatrix')
-        design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'unknown')
-        self.assertEqual(design.STYLE, 'dotmatrix')
-        import bar_skin
-        for name in ('paper', 'brutal', 'phosphor-green'):
-            theme = dl.themes()[name]
-            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
-            css = bar_skin.css(design.SURFACE, theme['accent'], 1.0)
-            filled(css, name)
-            self.assertIn(f'border-radius: {design.px(design.RADIUS_ISLAND)}px', css, name)
 
 
 if __name__ == '__main__':

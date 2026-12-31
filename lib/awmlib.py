@@ -1546,17 +1546,17 @@ def shell_colors() -> Path:
 
 ANIMATION_STYLES = (('pop', 'Pop'), ('fade', 'Fade'), ('fold', 'Paper fold'), ('burn', 'Fire'),
                     ('genie', 'Genie'), ('drop', 'Water drop'), ('shatter', 'Shattered glass'))
-DEFAULT_WINDOWS = {'bg_color': '#202638', 'fg_color': '#e5e9f7', 'corner_radius': 16,
-                   'title_bar_style': 'ascii', 'title_bar_motif': '', 'border_width': 0,
-                   'border_color': '#33415a', 'border_color_focused': '#86e0d1', 'shadow': True}
+DEFAULT_WINDOWS = {'bg_color': '#10131a', 'fg_color': '#e6edf5', 'corner_radius': 2,
+                   'title_bar_style': 'plain', 'title_bar_motif': '', 'border_width': 1,
+                   'border_color': '#2b3547', 'border_color_focused': '#38bdf8', 'shadow': True}
+DEFAULT_THEME = 'cyber'
+DEFAULT_BAR = {'bg': '#10131a', 'raised': '#161b24', 'text': '#e6edf5', 'dim': '#8291a8',
+               'line': '#2b3547', 'hover': '#1e2533', 'canvas': '#0b0d11'}
 
 
-THEME_STYLES = ('dotmatrix', 'paper', 'slate', 'phosphor', 'brutal')
-THEME_MOTIFS = ('caribbean', 'hud', 'neon', 'print', 'deco', 'observatory', 'cathedral', 'abyss',
-                'wasteland', 'wabi-sabi', 'devaloka', 'siege', 'sekiro', 'grimoire', 'still',
-                'astral', 'cave-abode', 'caelestia')
-TITLE_BAR_MOTIFS = ('caribbean', 'hud', 'neon', 'print', 'deco', 'observatory', 'cusp', 'lume',
-                    'plate', 'pebble', 'zari', 'crenel', 'posture', 'thorn', 'soft', 'pill', 'seal')
+THEME_STYLES = ('phosphor',)
+THEME_MOTIFS = ()
+TITLE_BAR_MOTIFS = ()
 THEME_FONT_KEYS = ('display', 'brand', 'title', 'ui', 'mono')
 
 
@@ -1598,19 +1598,14 @@ def current_theme() -> dict | None:
     name = current_theme_name()
     if name == 'custom':
         return custom_theme_spec()
-    return themes().get(name) if name else None
+    if name:
+        return themes().get(name)
+    return themes().get(DEFAULT_THEME)
 
 
 def theme_style(name=None) -> str:
-    """The drawing family of a theme, the chosen one by default. Unknown styles fall back to dotmatrix."""
-    if name is None:
-        spec = current_theme()
-    elif name == 'custom':
-        return 'dotmatrix'
-    else:
-        spec = themes().get(name) if name else None
-    style = spec.get('style') if isinstance(spec, dict) else None
-    return style if style in THEME_STYLES else 'dotmatrix'
+    """Every theme uses the single terminal drawing style after the v2 refonte."""
+    return 'phosphor'
 
 
 def _theme_spec(name=None):
@@ -1641,10 +1636,8 @@ def theme_icon_pack(name=None) -> str:
 
 
 def theme_title_bar_motif(name=None) -> str:
-    """The optional title-bar motif written to [decorations]; '' uses plain or ascii."""
-    spec = _theme_spec(name)
-    motif = spec.get('title_bar_motif') if spec else None
-    return motif if isinstance(motif, str) and motif in TITLE_BAR_MOTIFS else ''
+    """Terminal v2 themes always use the plain title bar."""
+    return ''
 
 
 def theme_fonts(name=None) -> dict:
@@ -1660,24 +1653,32 @@ def theme_fonts(name=None) -> dict:
     return out
 
 
-def theme_accent2() -> str | None:
-    """The chosen theme's secondary accent, else its main accent."""
+def _theme_field(key: str, fallback: str) -> str:
     theme = current_theme()
-    value = theme.get('accent2') if isinstance(theme, dict) else None
+    value = theme.get(key) if isinstance(theme, dict) else None
     if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value):
         return value
-    return theme_accent()
+    return fallback
+
+
+def theme_accent2() -> str | None:
+    """The chosen theme's secondary accent, else its main accent."""
+    return _theme_field('accent2', theme_accent() or '#34d399')
+
+
+def theme_accent3() -> str:
+    """The chosen theme's warning accent from the v2 terminal palette."""
+    return _theme_field('accent3', '#f59e0b')
+
+
+def theme_danger() -> str:
+    """The chosen theme's danger colour from the v2 terminal palette."""
+    return _theme_field('danger', '#f43f5e')
 
 
 def theme_accent() -> str | None:
-    """The chosen theme's accent, else the wallpaper's accent (the default look)."""
-    theme = current_theme()
-    accent = theme.get('accent') if isinstance(theme, dict) else None
-    if isinstance(accent, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
-        return accent
-    if current_theme_name() == '':
-        return auto_theme()['accent']
-    return None
+    """The chosen theme's accent; the default is Cyber Noir's sky blue."""
+    return _theme_field('accent', '#38bdf8')
 
 
 def _color(value, default):
@@ -1869,7 +1870,7 @@ def apply_theme(name: str) -> bool:
     """Apply a named theme to the bar, the widgets and the windows. '' follows the wallpaper."""
     if name == 'custom':
         return save_custom_theme(custom_theme() or CUSTOM_DEFAULT)
-    theme = themes().get(name) if name else None
+    theme = themes().get(name or DEFAULT_THEME)
     if name and not isinstance(theme, dict):
         return False
     changes = {}
@@ -1890,14 +1891,19 @@ def apply_theme(name: str) -> bool:
 
 
 def shell_palette() -> dict:
-    """The chosen theme's colours; by default, the colours taken from the wallpaper."""
+    """The chosen theme's terminal colours; the default is Cyber Noir."""
     theme = current_theme()
     bar = theme.get('bar') if isinstance(theme, dict) else None
-    if isinstance(bar, dict):
-        return {'bg': _color(bar.get('bg'), '#0f1522'), 'raised': _color(bar.get('raised'), '#212c40'),
-                'text': _color(bar.get('text'), '#edf2ff'), 'dim': _color(bar.get('dim'), '#9aa8c1'),
-                'line': _color(bar.get('line'), '#33415a')}
-    return dict(auto_theme()['bar'])
+    if not isinstance(bar, dict):
+        bar = {}
+    out = {'bg': _color(bar.get('bg'), DEFAULT_BAR['bg']), 'raised': _color(bar.get('raised'), DEFAULT_BAR['raised']),
+           'text': _color(bar.get('text'), DEFAULT_BAR['text']), 'dim': _color(bar.get('dim'), DEFAULT_BAR['dim']),
+           'line': _color(bar.get('line'), DEFAULT_BAR['line'])}
+    for key in ('hover', 'canvas'):
+        value = _color(bar.get(key), '')
+        if value:
+            out[key] = value
+    return out
 
 
 def _write_validated_config(text: str, original: str, path: Path) -> bool:
@@ -2505,9 +2511,9 @@ BAR_LAYOUT_ORDER = ('boxed', 'tmux', 'islands', 'hud')
 
 
 def bar_layout() -> str:
-    """How the bar surfaces are arranged: single framed bar, tmux strip, floating islands or minimal HUD."""
+    """How the bar surfaces are arranged: boxed TUI bar (default), tmux, islands or HUD."""
     layout = prefs().get('bar_layout')
-    return layout if layout in BAR_LAYOUTS else 'islands'
+    return layout if layout in BAR_LAYOUTS else 'boxed'
 
 
 def cycle_bar_layout(step: int = 1) -> str:
