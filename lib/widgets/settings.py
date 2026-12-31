@@ -229,9 +229,10 @@ def _starter_texture(bg_key=None, dex=None):
     return tex
 
 
-def css(p, accent, scale=1.0):
+def css(p, accent, scale=1.0, font_scale=1.0):
     """Settings after the ergonomic refonte: grouped sidebar, cards, rows, pills and soft accent states."""
     px = lambda n: max(1, round(n * .87 * scale))  # noqa: E731
+    fs = lambda n: max(1, round(n * .87 * scale * font_scale))  # noqa: E731
     accent = accent or design.LED
     bg, side, raised, raised2 = design.SURFACE, design.SURFACE_2, design.RAISED, design.RAISED_HOVER
     text, dim, line = design.TEXT, design.MUTED, design.BORDER
@@ -249,41 +250,41 @@ window {{ background: transparent; }}
 .side-footer {{ border-top: {bw}px solid {line}; padding-top: {px(8)}px; }}
 .body {{ padding: {px(15)}px {px(22)}px {px(28)}px; }}
 .content-head {{ padding: {px(13)}px {px(22)}px {px(11)}px {px(20)}px; border-bottom: {bw}px solid {line}; }}
-.panel label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(12.2)}px; }}
-.panel .dim {{ color: {dim}; font-size: {px(11)}px; }}
-.panel .tiny {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(9.5)}px; font-weight: 700; }}
-.panel .value, .panel .value-label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(11)}px; font-weight: 700; }}
-.panel .shape {{ color: {dim}; font-size: {px(10.5)}px; }}
-.panel .kbd {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; background: {raised};
+.panel label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {fs(12.2)}px; }}
+.panel .dim {{ color: {dim}; font-size: {fs(11)}px; }}
+.panel .tiny {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {fs(9.5)}px; font-weight: 700; }}
+.panel .value, .panel .value-label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(11)}px; font-weight: 700; }}
+.panel .shape {{ color: {dim}; font-size: {fs(10.5)}px; }}
+.panel .kbd {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(10)}px; font-weight: 700; background: {raised};
                border: 1px solid {line}; border-bottom: 2px solid {line}; border-radius: {px(4.5)}px; padding: {px(1.5)}px {px(6)}px; }}
-.panel .glyph {{ color: {dim}; font-family: {design.FONT_ICON}; font-size: {px(15.5)}px; font-weight: 400; }}
-.panel .secret {{ color: {design.LED_SOFT}; font-family: {design.FONT_MONO}; font-size: {px(10.5)}px; }}
+.panel .glyph {{ color: {dim}; font-family: {design.FONT_ICON}; font-size: {fs(15.5)}px; font-weight: 400; }}
+.panel .secret {{ color: {design.LED_SOFT}; font-family: {design.FONT_MONO}; font-size: {fs(10.5)}px; }}
 .panel .qr {{ background: #ffffff; border-radius: {px(6)}px; padding: {px(5)}px; }}
 .panel .remove-mark {{ background: {danger}; color: #ffffff; border-radius: 99px; padding: 0 {px(4.5)}px; font-weight: 700; }}
-.panel .brand {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(9)}px; font-weight: 700; letter-spacing: {px(1.5)}px; }}
-.panel .title {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(24)}px; font-weight: 900; letter-spacing: .3px; }}
-.panel .section {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
-.panel .side-label, .panel .nav-group-label {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(8.7)}px;
+.panel .brand {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(9)}px; font-weight: 700; letter-spacing: {px(1.5)}px; }}
+.panel .title {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(24)}px; font-weight: 900; letter-spacing: .3px; }}
+.panel .section {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
+.panel .side-label, .panel .nav-group-label {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {fs(8.7)}px;
                                                font-weight: 700; letter-spacing: {px(1.2)}px; }}
 .panel .card {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(13)}px {px(15)}px; }}
-.panel .card-title {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
+.panel .card-title {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(10)}px; font-weight: 700; letter-spacing: {px(1.2)}px; }}
 .panel .pill {{ background: {bg}; border: 1px solid {line}; border-radius: {px(r_pill)}px; color: {dim};
-                font-family: {design.FONT_MONO}; font-size: {px(9.5)}px; font-weight: 700; padding: {px(1.5)}px {px(6)}px; }}
+                font-family: {design.FONT_MONO}; font-size: {fs(9.5)}px; font-weight: 700; padding: {px(1.5)}px {px(6)}px; }}
 .panel .pill.accent, .panel .badge {{ background: {soft}; border-color: {accent}; color: {accent}; }}
 .panel .pill.ok {{ background: rgba(90,212,139,.14); border-color: rgba(90,212,139,.45); color: {success}; }}
 .panel .pill.bad {{ background: rgba(240,113,120,.15); border-color: rgba(240,113,120,.5); color: {danger}; }}
 .panel button {{ background: {raised2}; color: {text}; border: {bw}px solid {line}; box-shadow: none; outline: none;
     border-radius: {px(r_ctrl)}px; min-height: {px(27)}px; min-width: 0; padding: {px(2)}px {px(11)}px;
-    font-family: {design.FONT_UI}; font-size: {px(11.3)}px; font-weight: 600; }}
-.panel button label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {px(11.3)}px; }}
+    font-family: {design.FONT_UI}; font-size: {fs(11.3)}px; font-weight: 600; }}
+.panel button label {{ color: {text}; font-family: {design.FONT_UI}; font-size: {fs(11.3)}px; }}
 .panel button:hover {{ background: {raised2}; border-color: {accent}; }}
 .panel button:active {{ background: {design.RAISED_ACTIVE}; }}
 .panel button:disabled {{ opacity: .4; }}
 .panel button:focus-visible, .panel switch:focus-visible, .panel scale:focus-visible {{ outline: 2px solid {accent}; outline-offset: 1px; }}
 .panel button.sm {{ min-height: {px(21)}px; padding: 0 {px(8)}px; }}
-.panel button.sm label {{ font-size: {px(10.8)}px; }}
+.panel button.sm label {{ font-size: {fs(10.8)}px; }}
 .panel button.lang {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_pill)}px; min-height: {px(15)}px; padding: {px(2)}px {px(6)}px; }}
-.panel button.lang label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {px(9)}px; font-weight: 700; }}
+.panel button.lang label {{ color: {accent}; font-family: {design.FONT_MONO}; font-size: {fs(9)}px; font-weight: 700; }}
 .panel button.quiet {{ background: transparent; border-color: transparent; color: {dim}; }}
 .panel button.quiet label {{ color: {dim}; font-weight: 500; }}
 .panel button.quiet:hover {{ background: {design.rgba(design.TEXT, .08)}; border-color: transparent; }}
@@ -299,20 +300,20 @@ window {{ background: transparent; }}
 .panel button.tab:hover {{ background: {design.rgba(design.TEXT, .06)}; }}
 .panel button.compact {{ background: transparent; border-color: transparent; border-radius: {px(max(0, r_ctrl - 2))}px;
                          min-height: {px(20)}px; padding: 0 {px(7)}px; }}
-.panel button.compact label {{ color: {dim}; font-size: {px(10.5)}px; font-weight: 500; }}
+.panel button.compact label {{ color: {dim}; font-size: {fs(10.5)}px; font-weight: 500; }}
 .panel button.compact.lit {{ background: {soft}; border-color: {design.rgba(accent, .55)}; }}
 .panel button.compact.lit label {{ color: {accent}; font-weight: 700; }}
 .panel button.mute {{ background: transparent; border-color: transparent; padding: 0; }}
 .panel button.mute label {{ color: {dim}; }}
 .panel button.quick {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_ctrl)}px; min-height: {px(24)}px; padding: 0 {px(6)}px; }}
-.panel button.quick label {{ color: {dim}; font-size: {px(10.4)}px; font-weight: 600; }}
-.panel button.quick .glyph {{ color: {dim}; font-size: {px(12.5)}px; }}
+.panel button.quick label {{ color: {dim}; font-size: {fs(10.4)}px; font-weight: 600; }}
+.panel button.quick .glyph {{ color: {dim}; font-size: {fs(12.5)}px; }}
 .panel button.quick:hover {{ border-color: {accent}; }}
 .panel button.quick:hover label, .panel button.quick:hover .glyph {{ color: {text}; }}
 .panel button.nav {{ background: transparent; border: {bw}px solid transparent; border-radius: {px(r_ctrl)}px;
                      min-height: {px(24)}px; padding: {px(6)}px {px(9)}px; box-shadow: none; }}
-.panel button.nav label {{ color: {text}; font-size: {px(11.7)}px; font-weight: 500; }}
-.panel button.nav .glyph {{ color: {dim}; font-size: {px(15.5)}px; }}
+.panel button.nav label {{ color: {text}; font-size: {fs(11.7)}px; font-weight: 500; }}
+.panel button.nav .glyph {{ color: {dim}; font-size: {fs(15.5)}px; }}
 .panel button.nav .nav-icon {{ color: {dim}; opacity: .85; }}
 .panel button.nav:hover {{ background: {design.rgba(design.TEXT, .07)}; border-color: transparent; }}
 .panel button.nav.lit {{ background: {soft}; border-color: {design.rgba(accent, .45)}; box-shadow: inset {px(3)}px 0 0 {accent}; }}
@@ -320,21 +321,21 @@ window {{ background: transparent; }}
 .panel button.nav.lit .glyph, .panel button.nav.lit .nav-icon {{ color: {accent}; opacity: 1; }}
 .panel button.nav.dimmed {{ opacity: .28; }}
 .panel entry, .panel passwordentry {{ background: {bg}; color: {text}; border: {bw}px solid {line}; border-radius: {px(r_ctrl)}px;
-    padding: {px(4)}px {px(9)}px; font-family: {design.FONT_UI}; font-size: {px(11.3)}px; min-height: {px(24)}px;
+    padding: {px(4)}px {px(9)}px; font-family: {design.FONT_UI}; font-size: {fs(11.3)}px; min-height: {px(24)}px;
     caret-color: {accent}; box-shadow: none; }}
 .panel entry:focus, .panel passwordentry:focus {{ border-color: {accent}; }}
 .panel entry placeholder, .panel passwordentry placeholder {{ color: {dim}; }}
 .panel entry selection {{ background: {design.rgba(accent, .35)}; }}
 .panel .search-wrap entry {{ padding-left: {px(28)}px; padding-right: {px(52)}px; }}
-.panel .search-ic {{ color: {dim}; font-size: {px(13)}px; }}
-.panel .search-kbd {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {px(8.7)}px; font-weight: 700; background: {raised};
+.panel .search-ic {{ color: {dim}; font-size: {fs(13)}px; }}
+.panel .search-kbd {{ color: {dim}; font-family: {design.FONT_MONO}; font-size: {fs(8.7)}px; font-weight: 700; background: {raised};
                       border: 1px solid {line}; border-radius: {px(3.5)}px; padding: {px(1)}px {px(4.5)}px; }}
 .panel button.thumb {{ padding: {px(2)}px; border-radius: {px(r_ctrl)}px; background: transparent; border-color: transparent;
                        min-height: 0; box-shadow: inset 0 0 0 2px transparent; }}
 .panel button.thumb:hover {{ box-shadow: inset 0 0 0 2px {design.rgba(design.TEXT, .28)}; background: transparent; border-color: transparent; }}
 .panel button.thumb.lit {{ box-shadow: inset 0 0 0 2px {accent}; background: transparent; border-color: transparent; }}
 .thumb picture {{ border-radius: {px(max(0, r_card - 3))}px; background: {bg}; }}
-.panel .thumb-name {{ color: {dim}; font-size: {px(9.6)}px; }}
+.panel .thumb-name {{ color: {dim}; font-size: {fs(9.6)}px; }}
 .panel .starter-thumb {{ background: {design.rgba(design.TEXT, .05)}; border-radius: {px(max(0, r_card - 4))}px; }}
 .panel button.tcard {{ padding: {px(8)}px {px(9)}px; border-radius: {px(r_card)}px; background: {bg}; border: {bw}px solid {line};
     min-height: {px(46)}px; box-shadow: none; }}
@@ -343,24 +344,24 @@ window {{ background: transparent; }}
 .panel button.tcard.lit {{ background: {soft}; border-color: {accent}; box-shadow: none; }}
 .panel button.tcard.lit.sel {{ box-shadow: 0 0 0 1px {accent}; }}
 .panel button.tcard label {{ font-weight: 500; }}
-.panel button.tcard .tname {{ color: {text}; font-size: {px(11.3)}px; font-weight: 700; }}
-.panel button.tcard .ttag {{ color: {dim}; font-size: {px(9.6)}px; font-weight: 400; }}
+.panel button.tcard .tname {{ color: {text}; font-size: {fs(11.3)}px; font-weight: 700; }}
+.panel button.tcard .ttag {{ color: {dim}; font-size: {fs(9.6)}px; font-weight: 400; }}
 .panel button.tcard.lit .tname {{ color: {accent}; }}
-.panel button.tcard .glyph {{ font-size: {px(13)}px; }}
+.panel button.tcard .glyph {{ font-size: {fs(13)}px; }}
 .panel .canvas-box {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(7)}px; }}
 .panel .tdetails {{ background: {bg}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; padding: {px(12)}px; }}
-.panel .theading {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(21)}px; font-weight: 900; }}
-.panel .tsub {{ color: {dim}; font-size: {px(10.5)}px; }}
-.panel .tdesc {{ color: {text}; font-size: {px(11.5)}px; }}
-.panel .tchange {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .theading {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(21)}px; font-weight: 900; }}
+.panel .tsub {{ color: {dim}; font-size: {fs(10.5)}px; }}
+.panel .tdesc {{ color: {text}; font-size: {fs(11.5)}px; }}
+.panel .tchange {{ color: {dim}; font-size: {fs(10.5)}px; }}
 .panel .tswatch {{ border-radius: {px(5)}px; border: 1px solid rgba(255,255,255,.28); min-width: {px(22)}px; min-height: {px(22)}px; }}
 .panel .tpreview {{ border-radius: {px(max(0, r_card - 4))}px; border: 0; background: {bg}; }}
 .panel .row-card {{ background: {bg}; border: 1px solid {line}; border-radius: {px(r_ctrl)}px; padding: {px(7)}px {px(9)}px; }}
 .panel .gallery {{ background: {raised}; border: {bw}px solid {line}; border-radius: {px(r_card)}px; }}
-.panel .account-name {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {px(19)}px; font-weight: 900; }}
-.panel .account-role {{ color: {dim}; font-size: {px(10.5)}px; }}
+.panel .account-name {{ color: {text}; font-family: {design.FONT_DOT}; font-size: {fs(19)}px; font-weight: 900; }}
+.panel .account-role {{ color: {dim}; font-size: {fs(10.5)}px; }}
 .panel .avatar {{ background: {soft}; border: 2px solid {accent}; border-radius: 99px; min-width: {px(54)}px; min-height: {px(54)}px; }}
-.panel .avatar-text {{ color: {accent}; font-family: {design.FONT_DOT}; font-size: {px(22)}px; font-weight: 900; }}
+.panel .avatar-text {{ color: {accent}; font-family: {design.FONT_DOT}; font-size: {fs(22)}px; font-weight: 900; }}
 .panel .avatar picture {{ border-radius: 99px; }}
 .panel colordialogbutton {{ padding: 0; min-height: {px(23)}px; min-width: {px(38)}px; }}
 .panel colordialogbutton button {{ min-height: {px(21)}px; min-width: {px(35)}px; padding: 0; border-radius: {px(5)}px; }}
@@ -379,16 +380,17 @@ window {{ background: transparent; }}
 """
 
 
-def ascii_css(accent, scale=1.0):
+def ascii_css(accent, scale=1.0, font_scale=1.0):
     """On top of css(): the characters behind the words replace every surface."""
     px = lambda n: max(1, round(n * scale))  # noqa: E731
+    fs = lambda n: max(1, round(n * scale * font_scale))  # noqa: E731
     return chars.PANEL + f"""
 .panel {{ background: transparent; }}
-.panel label {{ font-family: {chars.MONO}; font-size: {px(12)}px; }}
-.panel button label {{ font-size: {px(12)}px; }}
-.panel .section, .panel .side-label {{ font-family: {chars.MONO}; font-size: {px(12)}px; letter-spacing: 0; }}
-.panel .shape {{ font-size: {px(11)}px; }}
-.panel .glyph {{ font-family: 'Material Symbols Rounded'; font-size: {px(18)}px; }}
+.panel label {{ font-family: {chars.MONO}; font-size: {fs(12)}px; }}
+.panel button label {{ font-size: {fs(12)}px; }}
+.panel .section, .panel .side-label {{ font-family: {chars.MONO}; font-size: {fs(12)}px; letter-spacing: 0; }}
+.panel .shape {{ font-size: {fs(11)}px; }}
+.panel .glyph {{ font-family: 'Material Symbols Rounded'; font-size: {fs(18)}px; }}
 .panel .account-name, .panel .avatar-text {{ font-family: {chars.MONO}; }}
 .panel button, .panel button:hover, .panel button:active, .panel button.quiet:hover,
 .panel button.lit, .panel button.tab.lit {{ background: transparent; padding: 0 4px; }}
@@ -498,6 +500,7 @@ class Settings:
         self._shown_sig = None
         self.gallery_view = None
         self.scale = dl.ui_scale()
+        self.font_scale = dl.settings_font_scale()
         self.panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0, css_classes=['panel'])
         self.panel.set_overflow(Gtk.Overflow.HIDDEN)
         side_w = round(SIDEBAR_W * max(1.0, self.scale))
@@ -1328,6 +1331,9 @@ class Settings:
         self.slider('ui-scale', 'UI text size', 80, 200, 5,
                     self.set_ui_scale,
                     'Text size for menus, settings and cards')
+        self.slider('settings-font-scale', 'Settings text size', 70, 160, 5,
+                    self.set_settings_font_scale,
+                    'Text size of this Settings window, without changing its layout')
         self.switches([
             self.switch('cards-ascii', 'ASCII cards', lambda on: dl.set_pref('cards_ascii', on),
                         'Characters that follow the pointer here, on signs, and on every card and sheet you open'),
@@ -2269,8 +2275,11 @@ class Settings:
         self.switches([self.switch('dock', 'Dock', part('dock'), 'Show the app dock'),
                        self.switch('hud', 'Small clock', part('hud'), 'Show the pinned clock')])
         self.body.append(self.switch('dock-auto-hide', 'Hide the dock automatically',
-                                     lambda on: dl.set_pref('dock_auto_hide', on),
+                                     lambda on: dl.set_dock_hide_mode('auto' if on else 'off'),
                                      'Move the pointer to the bottom edge to show the dock again'))
+        self.body.append(self.switch('dock-smart-hide', 'Hide the dock only when a window is in the way',
+                                     lambda on: dl.set_dock_hide_mode('smart' if on else 'off'),
+                                     'The dock stays visible unless a window overlaps it'))
         self.slider('dock-scale', 'Dock size', 60, 140, 5, lambda v: dl.set_pref('dock_scale', round(v)),
                     'Size of the app dock: 60% to 140%')
         self.dock_quick = {}
@@ -2305,6 +2314,23 @@ class Settings:
         self.body.append(self.dock_apps_search)
         self.body.append(self.dock_apps_scroll)
         self.refresh_dock_pins(force=True)
+        self.dock_layouts_shown = None
+        self.dock_layout_note = label('', 'dim')
+        self.section('Dock layouts', self.dock_layout_note)
+        self.body.append(label('Save the current dock row (apps, folders and separators) under a name and load it later.',
+                               'dim', wrap=True, max_width_chars=48))
+        row = Gtk.Box(spacing=8)
+        self.dock_layout_entry = Gtk.Entry(placeholder_text='Layout name', css_classes=['search'], hexpand=True)
+        try:
+            self.dock_layout_entry.set_max_length(32)
+        except Exception:
+            pass
+        row.append(self.dock_layout_entry)
+        row.append(self.button('dock-layout-save', 'Save current', self.save_dock_layout_named))
+        self.body.append(row)
+        self.dock_layouts_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.body.append(self.dock_layouts_box)
+        self.refresh_dock_layouts(force=True)
         self.section('Scratchpads', label('lit = in view', 'dim'))
         icons = {'terminal': 'terminal', 'calc': 'calculate', 'files': 'folder', 'notes': 'edit_note'}
         self.even([self.button('pad-' + n, n.capitalize(), lambda n=n: self.start(AWM, 'scratchpad', n),
@@ -2457,6 +2483,75 @@ class Settings:
             self._lit(b, on)
             self._text(mark, '[x]' if on else '[ ]')
         self._text(self.dock_pin_note, f'{len(pins)}/{dl.DOCK_PINS_MAX}')
+
+    def save_dock_layout_named(self):
+        name = self.dock_layout_entry.get_text().strip()
+        if not name:
+            name = f'Layout {len(dl.dock_layouts()) + 1}'
+        self.dock_layout_entry.set_text('')
+        self.do(lambda n=name[:32]: dl.save_dock_layout(n))
+        self.schedule_layouts_refresh()
+
+    def load_named_layout(self, name):
+        self.do(lambda n=name: dl.load_dock_layout(n))
+        self.schedule_layouts_refresh()
+
+    def delete_named_layout(self, name):
+        self.do(lambda n=name: dl.delete_dock_layout(n))
+        self.schedule_layouts_refresh()
+
+    def schedule_layouts_refresh(self):
+        GLib.timeout_add(260, self.refresh_layouts_idle, True)
+
+    def refresh_layouts_idle(self, force=False):
+        self.refresh_dock_pins(force=force)
+        self.refresh_dock_layouts(force=force)
+        return False
+
+    def refresh_dock_layouts(self, force=False):
+        if not hasattr(self, 'dock_layouts_box'):
+            return
+        data = dl.dock_layouts()
+        sig = [(name, repr(items)) for name, items in data.items()]
+        if not force and sig == self.dock_layouts_shown:
+            return
+        self.dock_layouts_shown = sig
+        box = self.dock_layouts_box
+        child = box.get_first_child()
+        while child:
+            box.remove(child)
+            child = box.get_first_child()
+        if not data:
+            box.append(label('No saved layouts.', 'dim'))
+        for name, items in data.items():
+            apps = 0
+            folders = 0
+            seps = 0
+            for item in items:
+                kind = item.get('type')
+                if kind == 'app':
+                    apps += 1
+                elif kind == 'folder':
+                    folders += 1
+                    apps += len(item.get('apps', ()))
+                elif kind == 'sep':
+                    seps += 1
+            parts = [f'{apps} apps']
+            if folders:
+                parts.append(f'{folders} folders')
+            if seps:
+                parts.append(f'{seps} separators')
+            row = Gtk.Box(spacing=8)
+            row.append(label(name, hexpand=True, ellipsize=Pango.EllipsizeMode.END, xalign=0))
+            row.append(label(' · '.join(parts), 'dim'))
+            load_b = Gtk.Button(label='Load', css_classes=['quiet'], tooltip_text=f'Load layout {name}')
+            load_b.connect('clicked', lambda _b, n=name: self.load_named_layout(n))
+            row.append(load_b)
+            delete_b = Gtk.Button(label='✕', css_classes=['quiet'], tooltip_text=f'Delete layout {name}')
+            delete_b.connect('clicked', lambda _b, n=name: self.delete_named_layout(n))
+            row.append(delete_b)
+            box.append(row)
+        self._text(self.dock_layout_note, f'{len(data)}/{dl.DOCK_LAYOUTS_MAX}')
 
     def page_accounts(self):
         self.account = {}
@@ -3746,6 +3841,16 @@ class Settings:
         self.restyle()
         return False
 
+    def set_settings_font_scale(self, value):
+        pct = round(value)
+        dl.set_pref('settings_font_scale', pct)
+        GLib.idle_add(self._apply_settings_font_scale, round(pct / 100, 2))
+
+    def _apply_settings_font_scale(self, scale):
+        self.font_scale = scale
+        self.restyle()
+        return False
+
     def set_glass(self, on):
         kept = dl.prefs().get('see_through')
         dl.see_through(0 if not on else kept if isinstance(kept, int) and 0 < kept <= 70 else dl.SEE_THROUGH)
@@ -3982,7 +4087,7 @@ class Settings:
         if name == 'bg-ascii-size':
             self._text(self.controls[name].value_label, f'{value:.0f} px')
             return
-        if name in ('animation-scale', 'dock-scale', 'dot-brightness'):
+        if name in ('animation-scale', 'dock-scale', 'dot-brightness', 'settings-font-scale'):
             self._text(self.controls[name].value_label, f'{value:.0f}%')
             return
         self._text(self.controls[name].value_label,
@@ -3995,8 +4100,8 @@ class Settings:
             from gallery import gallery_css
             self.gallery_style.load_from_string(gallery_css(self.scale))
             self.gallery_view.update_look()
-        look = '' if not self.fancy else ascii_css(self.accent, self.scale) if self.skin else chars.PANEL
-        self.style.load_from_string(css(self.colors, self.accent, self.scale) + look)
+        look = '' if not self.fancy else ascii_css(self.accent, self.scale, self.font_scale) if self.skin else chars.PANEL
+        self.style.load_from_string(css(self.colors, self.accent, self.scale, self.font_scale) + look)
         self.sidebar.set_size_request(round(SIDEBAR_W * max(1.0, self.scale)), -1)
         self.apply_width()
         self.place()
@@ -4114,7 +4219,12 @@ class Settings:
             if ui_s != self.scale:
                 self.scale = ui_s
                 self.restyle()
+            font_s = dl.settings_font_scale()
+            if font_s != self.font_scale:
+                self.font_scale = font_s
+                self.restyle()
             self._scale('ui-scale', round(ui_s * 100))
+            self._scale('settings-font-scale', round(font_s * 100))
             self._scale('dot-brightness', round(dl.dot_brightness() * 100))
             self._scale('bar-scale', round(dl.bar_scale() * 100))
             self._scale('dock-scale', round(dl.dock_scale() * 100))
@@ -4127,8 +4237,11 @@ class Settings:
             for name in ('bar', 'dock', 'hud'):
                 dl.show_switch(self.controls[name], any(n.endswith('-' + name) for n in layers) or
                                                any(n.endswith('.' + name) for n in pinned))
-            dl.show_switch(self.controls['dock-auto-hide'], dl.dock_auto_hide())
+            mode = dl.dock_hide_mode()
+            dl.show_switch(self.controls['dock-auto-hide'], mode == 'auto')
+            dl.show_switch(self.controls['dock-smart-hide'], mode == 'smart')
             self.refresh_dock_pins()
+            self.refresh_dock_layouts()
             self.mark_favorites()
             for name in dl.SCRATCHPADS:
                 status = dl.scratch_status(name, st)

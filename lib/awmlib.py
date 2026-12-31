@@ -593,54 +593,235 @@ def dock_pin_valid(key) -> bool:
             and not any(ord(c) < 32 for c in ident))
 
 
+DOCK_LAYOUT_MAX = 48
+DOCK_FOLDER_MAX = 12
+DOCK_LAYOUTS_MAX = 20
+
+
+def _dock_layout_clean(items) -> list:
+    """Validate one dock row: pinned apps, folders of apps and separators."""
+    out, seen, used_ids = [], set(), set()
+    if not isinstance(items, (list, tuple)):
+        return out
+    for item in items:
+        if len(out) >= DOCK_LAYOUT_MAX:
+            break
+        if isinstance(item, str):
+            item = {'type': 'app', 'key': item}
+        if not isinstance(item, dict):
+            continue
+        kind = item.get('type') or item.get('kind') or 'app'
+        if kind in ('sep', 'separator'):
+            if out and out[-1].get('type') != 'sep':
+                out.append({'type': 'sep'})
+            continue
+        if kind == 'folder':
+            raw_name = item.get('name')
+            name = raw_name.strip()[:32] if isinstance(raw_name, str) and raw_name.strip() else 'Folder'
+            room = DOCK_PINS_MAX - len(seen)
+            apps = []
+            source = item.get('apps') if isinstance(item.get('apps'), (list, tuple)) else ()
+            for key in source:
+                if (isinstance(key, str) and dock_pin_valid(key) and key not in seen
+                        and key not in apps and len(apps) < min(DOCK_FOLDER_MAX, room)):
+                    apps.append(key)
+            if len(apps) == 1:
+                out.append({'type': 'app', 'key': apps[0]})
+                seen.add(apps[0])
+            elif len(apps) > 1:
+                fid = item.get('id')
+                fid = fid.strip()[:24] if isinstance(fid, str) and fid.strip() else ''
+                if not fid or fid in used_ids or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', fid):
+                    n = 1
+                    while f'f{n}' in used_ids:
+                        n += 1
+                    fid = f'f{n}'
+                used_ids.add(fid)
+                out.append({'type': 'folder', 'id': fid, 'name': name, 'apps': apps})
+                seen.update(apps)
+            continue
+        key = item.get('key')
+        if isinstance(key, str) and dock_pin_valid(key) and key not in seen and len(seen) < DOCK_PINS_MAX:
+            out.append({'type': 'app', 'key': key})
+            seen.add(key)
+    while out and out[0].get('type') == 'sep':
+        out.pop(0)
+    while out and out[-1].get('type') == 'sep':
+        out.pop()
+    return out
+
+
+def dock_layout() -> list[dict]:
+    """The dock row in order: pinned apps, folders and separators."""
+    raw = prefs().get('dock_layout')
+    if not isinstance(raw, list):
+        got = prefs().get('dock_pins')
+        if not isinstance(got, list):
+            got = list(DEFAULT_DOCK_PINS)
+        raw = [{'type': 'app', 'key': key} for key in got]
+    return _dock_layout_clean(raw)
+
+
+def set_dock_layout(items) -> list[dict]:
+    clean = _dock_layout_clean(items)
+    set_pref('dock_layout', clean)
+    return clean
+
+
 def dock_pins() -> list[str]:
-    """Applications pinned to the Ferron-style dock, in their chosen order."""
-    got = prefs().get('dock_pins')
-    if not isinstance(got, list):
-        got = list(DEFAULT_DOCK_PINS)
+    """Application pin keys of the dock, in order (folder apps included)."""
     out = []
-    for key in got:
-        if isinstance(key, str) and dock_pin_valid(key) and key not in out:
-            out.append(key)
-        if len(out) >= DOCK_PINS_MAX:
+    for item in dock_layout():
+        if item['type'] == 'app':
+            out.append(item['key'])
+        elif item['type'] == 'folder':
+            out.extend(item['apps'])
+    return out[:DOCK_PINS_MAX]
+
+
+def set_dock_pins(pins) -> list[str]:
+    items = []
+    seen = set()
+    for key in pins if isinstance(pins, (list, tuple)) else ():
+        if isinstance(key, str) and dock_pin_valid(key) and key not in seen:
+            seen.add(key)
+            items.append({'type': 'app', 'key': key})
+        if len(items) >= DOCK_PINS_MAX:
+            break
+    set_dock_layout(items)
+    return dock_pins()
+
+
+def _layout_remove_key(items, key):
+    out = []
+    for item in items:
+        if item['type'] == 'app':
+            if item['key'] != key:
+                out.append(item)
+        elif item['type'] == 'folder':
+            apps = [k for k in item['apps'] if k != key]
+            if len(apps) == len(item['apps']):
+                out.append(item)
+            elif len(apps) == 1:
+                out.append({'type': 'app', 'key': apps[0]})
+            elif apps:
+                out.append(dict(item, apps=apps))
+    return out
+
+
+def toggle_dock_pin(key: str) -> list[str]:
+    layout = dock_layout()
+    if key in dock_pins():
+        layout = _layout_remove_key(layout, key)
+    elif dock_pin_valid(key) and len(dock_pins()) < DOCK_PINS_MAX:
+        layout.append({'type': 'app', 'key': key})
+    set_dock_layout(layout)
+    return dock_pins()
+
+
+def move_dock_pin(key: str, delta: int) -> list[str]:
+    layout = dock_layout()
+    at = next((i for i, item in enumerate(layout) if item['type'] == 'app' and item['key'] == key), None)
+    if at is not None:
+        step = -1 if int(delta) < 0 else 1
+        other = None
+        i = at + step
+        while 0 <= i < len(layout):
+            if layout[i]['type'] == 'app':
+                other = i
+                break
+            i += step
+        if other is not None:
+            layout[at], layout[other] = layout[other], layout[at]
+            set_dock_layout(layout)
+    return dock_pins()
+
+
+def dock_layouts() -> dict:
+    """Named dock arrangements saved by the user."""
+    got = prefs().get('dock_layouts')
+    out = {}
+    if not isinstance(got, dict):
+        return out
+    for name, items in got.items():
+        if isinstance(name, str) and name.strip() and isinstance(items, list):
+            clean = _dock_layout_clean(items)
+            if clean:
+                out[name.strip()[:32]] = clean
+        if len(out) >= DOCK_LAYOUTS_MAX:
             break
     return out
 
 
-def set_dock_pins(pins) -> list[str]:
-    clean = []
-    for key in pins if isinstance(pins, (list, tuple)) else ():
-        if isinstance(key, str) and dock_pin_valid(key) and key not in clean:
-            clean.append(key)
-        if len(clean) >= DOCK_PINS_MAX:
-            break
-    set_pref('dock_pins', clean)
-    return clean
+def save_dock_layout(name: str) -> dict:
+    name = name.strip()[:32] if isinstance(name, str) else ''
+    data = dock_layouts()
+    if name:
+        data[name] = dock_layout()
+        while len(data) > DOCK_LAYOUTS_MAX:
+            data.pop(next(iter(data)))
+        set_pref('dock_layouts', data)
+    return data
 
 
-def toggle_dock_pin(key: str) -> list[str]:
-    current = dock_pins()
-    if key in current:
-        current.remove(key)
-    elif dock_pin_valid(key) and len(current) < DOCK_PINS_MAX:
-        current.append(key)
-    set_pref('dock_pins', current)
-    return current
+def load_dock_layout(name: str) -> bool:
+    data = dock_layouts()
+    if not isinstance(name, str) or name not in data:
+        return False
+    set_dock_layout(data[name])
+    return True
 
 
-def move_dock_pin(key: str, delta: int) -> list[str]:
-    current = dock_pins()
-    if key in current:
-        at = current.index(key)
-        other = max(0, min(len(current) - 1, at + int(delta)))
-        if other != at:
-            current[at], current[other] = current[other], current[at]
-            set_pref('dock_pins', current)
-    return current
+def delete_dock_layout(name: str) -> dict:
+    data = dock_layouts()
+    if isinstance(name, str) and name in data:
+        data.pop(name)
+        set_pref('dock_layouts', data)
+    return data
+
+
+def notification_counts_path() -> Path:
+    return awm_state() / 'notifications.json'
+
+
+def notification_history_path() -> Path:
+    """The dashboard's notification centre, kept apart from the per-app dock counts."""
+    return awm_state() / 'notification_history.json'
+
+
+def notification_counts() -> dict:
+    """Waiting notifications per application name, as notices.py last wrote them."""
+    got = read_json(notification_counts_path(), {})
+    out = {}
+    if isinstance(got, dict):
+        for name, count in got.items():
+            if (isinstance(name, str) and name.strip() and isinstance(count, int)
+                    and not isinstance(count, bool) and count > 0):
+                out[name.strip().lower()[:64]] = min(count, 999)
+    return out
+
+
+DOCK_HIDE_MODES = ('off', 'auto', 'smart')
+
+
+def dock_hide_mode() -> str:
+    """How the dock hides: 'off', 'auto' (until the pointer reaches the edge) or
+    'smart' (only while a window overlaps it)."""
+    got = prefs().get('dock_hide_mode')
+    if isinstance(got, str) and got in DOCK_HIDE_MODES:
+        return got
+    return 'auto' if prefs().get('dock_auto_hide', False) is True else 'off'
+
+
+def set_dock_hide_mode(mode: str) -> str:
+    mode = mode if isinstance(mode, str) and mode in DOCK_HIDE_MODES else 'off'
+    set_pref('dock_hide_mode', mode)
+    set_pref('dock_auto_hide', mode != 'off')
+    return mode
 
 
 def dock_auto_hide() -> bool:
-    return prefs().get('dock_auto_hide', False) is True
+    return dock_hide_mode() != 'off'
 
 
 def bar_favorites() -> list[str]:
@@ -1371,9 +1552,12 @@ DEFAULT_WINDOWS = {'bg_color': '#202638', 'fg_color': '#e5e9f7', 'corner_radius'
 
 
 THEME_STYLES = ('dotmatrix', 'paper', 'slate', 'phosphor', 'brutal')
-THEME_MOTIFS = ('caribbean',)
-TITLE_BAR_MOTIFS = ('caribbean',)
-THEME_FONT_KEYS = ('display', 'brand', 'title')
+THEME_MOTIFS = ('caribbean', 'hud', 'neon', 'print', 'deco', 'observatory', 'cathedral', 'abyss',
+                'wasteland', 'wabi-sabi', 'devaloka', 'siege', 'sekiro', 'grimoire', 'still',
+                'astral', 'cave-abode', 'caelestia')
+TITLE_BAR_MOTIFS = ('caribbean', 'hud', 'neon', 'print', 'deco', 'observatory', 'cusp', 'lume',
+                    'plate', 'pebble', 'zari', 'crenel', 'posture', 'thorn', 'soft', 'pill', 'seal')
+THEME_FONT_KEYS = ('display', 'brand', 'title', 'ui', 'mono')
 
 
 def themes_file() -> Path:
@@ -1464,7 +1648,7 @@ def theme_title_bar_motif(name=None) -> str:
 
 
 def theme_fonts(name=None) -> dict:
-    """Optional display, brand and title font families for a theme."""
+    """Optional display, brand, title, UI and mono font families for a theme."""
     spec = _theme_spec(name)
     raw = spec.get('fonts') if spec else None
     out = {}
@@ -1474,6 +1658,15 @@ def theme_fonts(name=None) -> dict:
             if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}', value.strip()):
                 out[key] = value.strip()
     return out
+
+
+def theme_accent2() -> str | None:
+    """The chosen theme's secondary accent, else its main accent."""
+    theme = current_theme()
+    value = theme.get('accent2') if isinstance(theme, dict) else None
+    if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+        return value
+    return theme_accent()
 
 
 def theme_accent() -> str | None:
@@ -2062,7 +2255,7 @@ def prefs() -> dict:
         info = path.stat()
     except OSError:
         return {}
-    key = (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
+    key = (str(path), info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
     if _prefs_cache and _prefs_cache[0] == key:
         return dict(_prefs_cache[1])
     got = read_json(path, {})
@@ -2313,6 +2506,15 @@ def ui_scale() -> float:
         pct = got * 100 if got <= 3.0 else got
         return round(max(80, min(200, pct)) / 100, 2)
     return 1.15
+
+
+def settings_font_scale() -> float:
+    """Text scale factor for the Settings window only (0.70 to 1.60, default 1.00)."""
+    got = prefs().get('settings_font_scale', 100)
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        pct = got * 100 if got <= 3.0 else got
+        return round(max(70, min(160, pct)) / 100, 2)
+    return 1.0
 
 
 def bar_scale() -> float:

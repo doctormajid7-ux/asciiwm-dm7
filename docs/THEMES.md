@@ -42,8 +42,10 @@ family does today; missing or invalid values fall back to the family tokens.
   texture, shape, typography and an icon pack over the style family.
 - `icon_pack`: name of an SVG icon directory in `lib/assets/themes/<pack>/icons/`
   (`ink-pirate`). A missing file or loader falls back to the family icon.
-- `fonts`: optional `display`, `brand` and `title` family names layered over the
-  family fonts. Only plain family names are accepted; others are ignored.
+- `accent2`: optional second accent (`#rrggbb`) used by ornaments, shadows and
+  highlights; falls back to `accent`.
+- `fonts`: optional `display`, `brand`, `title`, `ui` and `mono` family names layered
+  over the family fonts. Only plain family names are accepted; others are ignored.
 - `title_bar_motif`: optional window title-bar renderer written to
   `[decorations] title_bar_motif` (`caribbean`); `none` keeps `title_bar_style`.
 
@@ -77,6 +79,21 @@ IM Fell English.
   `lib/assets/themes/*`. Visual check list: calm, focused and unfocused windows;
   long titles and narrow bars; bar and dock islands; cards and menus; hover and
   active states; 1x and 2x UI scale.
+
+### Shell motifs
+
+`hud`, `neon-noir`, `broadsheet`, `art-deco`, `observatory`, `cathedral`, `abyss`,
+`wasteland`, `wabi-sabi`, `devaloka`, `siege`, `sekiro`, `grimoire`, `still`,
+`astral` and `cave-abode` follow `dhrruvsharma/shell` closely: each one sets its
+own `accent2`, its own `fonts` (display, brand, title, UI, mono), a dedicated title-bar
+motif in `compositor/src/decorations.rs` (font, weight and uppercase per motif) and
+a matching surface and ornament set in `design._motif_look()`. See
+`docs/THEMES_SHELL.md` section 6 for the mapping table.
+
+`caelestia` and `caelestia-light` follow `caelestia-dots/shell`: the Material You
+rose and plum palettes, Google Sans Flex (bundled with its OFL licence), pill keys,
+24–28 px panel radii and soft elevation instead of borders. Both use the shared
+`caelestia` motif and the `pill` title bar. See `docs/THEMES_CAELESTIA.md`.
 
 ### Style tokens
 
@@ -151,6 +168,36 @@ flat accents, bold 1.3x line icons, high contrast, no blur, no gradients.
 | --- | --- | --- | --- | --- |
 | Brutal | light | `#f2efe6` | `#d92d00` | 0 px, 3 px black, plain, no shadow |
 | Brutal Ink | dark | `#0d0d0d` | `#ffd400` | 0 px, 3 px bone, plain, no shadow |
+
+### shell-inspired motifs (16 themes)
+
+These themes take their directions from the looks of `dhrruvsharma/shell`
+(documented in `docs/THEMES_SHELL.md`). Each one adds a `motif` (bar, dock, card
+and menu rules in `lib/widgets/design.py`) and a `title_bar_motif` (procedural
+title bar in `compositor/src/decorations.rs`). Colours are fixed palettes and
+follow the same contrast floors as every other theme.
+
+| Theme | Family | Mode | Motif / title bar | Accent |
+| --- | --- | --- | --- | --- |
+| HUD | slate | dark | `hud` / `hud` | `#ffb000` amber |
+| Neon Noir | slate | dark | `neon` / `neon` | `#ff2fb3` magenta |
+| Broadsheet | paper | light | `print` / `print` | `#b3261e` spot red |
+| Art Deco | slate | dark | `deco` / `deco` | `#c9a227` gilt |
+| Observatory | paper | dark | `observatory` / `observatory` | `#b98a3e` brass |
+| Cathedral | paper | dark | `cathedral` / `cusp` | `#b0304a` jewel red |
+| Abyss | slate | dark | `abyss` / `lume` | `#86e0d1` lume teal |
+| Wasteland | brutal | dark | `wasteland` / `plate` | `#ffb000` hazard amber |
+| Wabi-sabi | paper | light | `wabi-sabi` / `pebble` | `#8a6f4d` earth |
+| Devaloka | paper | dark | `devaloka` / `zari` | `#f2a33a` marigold |
+| Siege | brutal | dark | `siege` / `crenel` | `#d0363f` heraldic red |
+| Sekiro | paper | dark | `sekiro` / `posture` | `#e0463a` deathblow red |
+| Grimoire | paper | dark | `grimoire` / `thorn` | `#8fd14f` witchfire |
+| Still | paper | dark | `still` / `soft` | `#9aa0a6` soft grey |
+| Astral | slate | dark | `astral` / `pill` | `#7aa2ff` nebula blue |
+| Cave Abode | paper | light | `cave-abode` / `seal` | `#3f6b4f` jade |
+
+`title_bar_motif` accepts `none`, `caribbean`, and the motif names above. A theme
+without its motif falls back to the plain family titles; no asset is required.
 
 ## Quality checks
 

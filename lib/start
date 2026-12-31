@@ -14,6 +14,7 @@ exec 9>"$root/.running"
 flock -n 9 || { echo 'AsciiWm is already running or updating' >&2; exit 1; }
 /usr/bin/python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import upgrade; upgrade.promote(Path(sys.argv[1]))' "$root" ||
   echo 'The update could not be used, starting the version before it' >&2
+/usr/bin/python3 "$root/boot_check.py" "$root"
 ( ( sleep 2
     [[ $(readlink "/proc/$$/exe") == "$root/asciiwm" ]] || exit 0
     chrt --reset-on-fork --other --pid 0 $$ && renice -n -8 -p $$ ) >/dev/null 2>&1 9>&- & )

@@ -636,6 +636,22 @@ pub enum TitleBarStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleBarMotif {
     Caribbean,
+    Hud,
+    Neon,
+    Print,
+    Deco,
+    Observatory,
+    Cusp,
+    Lume,
+    Plate,
+    Pebble,
+    Zari,
+    Crenel,
+    Posture,
+    Thorn,
+    Soft,
+    Pill,
+    Seal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -69,9 +69,56 @@ class DockPins(unittest.TestCase):
 
     def test_auto_hide_is_off_by_default(self):
         self.assertFalse(dl.dock_auto_hide())
+        self.assertEqual(dl.dock_hide_mode(), 'off')
         dl.set_pref('dock_auto_hide', True)
         self.assertTrue(dl.dock_auto_hide())
+        self.assertEqual(dl.dock_hide_mode(), 'auto')
         dl.set_pref('dock_auto_hide', 'yes')
+        self.assertFalse(dl.dock_auto_hide())
+
+    def test_layout_folders_separators_and_named_layouts(self):
+        dl.set_dock_pins(['alt+return', 'alt+e', 'app:foo.desktop', 'app:bar.desktop'])
+        layout = dl.dock_layout()
+        self.assertEqual([i['type'] for i in layout], ['app'] * 4)
+        # separator survives and flat pins still list the apps in order.
+        layout = [layout[0], {'type': 'sep'}, layout[1], layout[2], layout[3]]
+        got = dl.set_dock_layout(layout + [{'type': 'sep'}])
+        self.assertEqual([i['type'] for i in got], ['app', 'sep', 'app', 'app', 'app'])
+        self.assertEqual(dl.dock_pins(), ['alt+return', 'alt+e', 'app:foo.desktop', 'app:bar.desktop'])
+        # a folder groups apps; flattening keeps them in order, unpinning dissolves a 2-app folder.
+        folder = dl.set_dock_layout([{'type': 'folder', 'name': 'Work', 'apps': ['app:foo.desktop', 'app:bar.desktop']}])
+        self.assertEqual(folder[0]['name'], 'Work')
+        self.assertEqual(len(folder[0]['apps']), 2)
+        self.assertTrue(folder[0]['id'])
+        self.assertEqual(dl.dock_pins(), ['app:foo.desktop', 'app:bar.desktop'])
+        self.assertEqual(dl.toggle_dock_pin('app:foo.desktop'), ['app:bar.desktop'])
+        # named layouts: save, load, delete
+        dl.set_dock_pins(['alt+return', 'alt+e'])
+        dl.save_dock_layout('Mine')
+        self.assertIn('Mine', dl.dock_layouts())
+        dl.set_dock_pins(['alt+b'])
+        self.assertTrue(dl.load_dock_layout('Mine'))
+        self.assertEqual(dl.dock_pins(), ['alt+return', 'alt+e'])
+        self.assertFalse(dl.load_dock_layout('Missing'))
+        dl.delete_dock_layout('Mine')
+        self.assertNotIn('Mine', dl.dock_layouts())
+
+    def test_notification_counts_file(self):
+        path = dl.notification_counts_path()
+        dl.write_json(path, {'Firefox': 2, 'discord': 1, 'bad': -1, 'x': 'two'})
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        self.assertEqual(dl.notification_counts(), {'firefox': 2, 'discord': 1})
+
+    def test_hide_modes_include_smart(self):
+        self.assertEqual(dl.set_dock_hide_mode('bad'), 'off')
+        self.assertEqual(dl.set_dock_hide_mode('auto'), 'auto')
+        self.assertEqual(dl.dock_hide_mode(), 'auto')
+        self.assertTrue(dl.dock_auto_hide())
+        self.assertEqual(dl.set_dock_hide_mode('smart'), 'smart')
+        self.assertEqual(dl.dock_hide_mode(), 'smart')
+        self.assertTrue(dl.dock_auto_hide())
+        self.assertEqual(dl.set_dock_hide_mode('off'), 'off')
+        self.assertEqual(dl.dock_hide_mode(), 'off')
         self.assertFalse(dl.dock_auto_hide())
 
 
@@ -158,6 +205,65 @@ class DockEntries(unittest.TestCase):
         self.assertEqual(dm.hover_switch(two), ('focus', 8))
         two.windows[0]['minimized'] = True
         self.assertEqual(dm.hover_switch(two), ('restore', 8))
+
+    def test_smart_hide_overlap(self):
+        view = (1920.0, 1080.0, 0.0, 0.0, 1.0)
+        dock = (760.0, 1008.0, 400.0, 64.0)
+        low = win(1, 'foot', 'Terminal')
+        low['position'] = [0, 100]
+        low['size'] = [800, 500]
+        self.assertFalse(dm.dock_obstructed([low], view, dock))
+        low['position'] = [0, 300]
+        self.assertTrue(dm.dock_obstructed([low], view, dock))
+        low['minimized'] = True
+        self.assertFalse(dm.dock_obstructed([low], view, dock))
+        full = dict(low, minimized=False, is_fullscreen=True)
+        self.assertTrue(dm.dock_obstructed([full], view, dock))
+        low['minimized'] = False
+        zoomed = (1920.0, 1080.0, 0.0, 0.0, 2.0)
+        low['position'] = [0, 200]
+        self.assertTrue(dm.dock_obstructed([low], zoomed, dock))
+        self.assertEqual(dm.screen_rect([0, 0], [100, 50], (1920.0, 1080.0, 0.0, 0.0, 2.0)),
+                         (860.0, 490.0, 200.0, 100.0))
+
+    def test_layout_model_folders_moves_and_badges(self):
+        layout = [{'type': 'app', 'key': 'alt+return'}, {'type': 'app', 'key': 'alt+e'},
+                  {'type': 'app', 'key': 'app:foo.desktop'}]
+        moved = dm.layout_move(layout, 0, 3)
+        self.assertEqual(dm.layout_keys(moved), ['alt+e', 'app:foo.desktop', 'alt+return'])
+        folded = dm.layout_folder(layout, 2, 0, 'Pair')
+        self.assertEqual(folded[0]['type'], 'folder')
+        self.assertEqual(folded[0]['apps'], ['alt+return', 'app:foo.desktop'])
+        self.assertEqual(dm.layout_keys(folded), ['alt+return', 'app:foo.desktop', 'alt+e'])
+        added = dm.layout_pin(layout, 'app:bar.desktop', at=1)
+        self.assertEqual(dm.layout_keys(added), ['alt+return', 'app:bar.desktop', 'alt+e', 'app:foo.desktop'])
+        added = dm.layout_pin(folded, 'app:bar.desktop', into=0)
+        self.assertEqual(len(added[0]['apps']), 3)
+        self.assertIn('app:bar.desktop', added[0]['apps'])
+        sep = dm.layout_separator(layout, 0)
+        self.assertEqual([i['type'] for i in sep], ['app', 'sep', 'app', 'app'])
+        entries = dm.build_entries([{'type': 'folder', 'id': 'f1', 'name': 'Work',
+                                     'apps': ['app:foo.desktop', 'app:bar.desktop']},
+                                    {'type': 'sep'}], [], self.catalog)
+        self.assertEqual([e.kind for e in entries], ['folder', 'separator'])
+        folder = entries[0]
+        self.assertEqual(len(folder.children), 2)
+        self.assertEqual(dm.click_action(folder), ('none', None))
+        self.assertEqual(dm.badge_for(folder, {'foo': 1, 'bar': 2}), 3)
+        app = dm.build_entries(['app:foo.desktop'], [], [{'id': 'app:foo.desktop', 'name': 'Foo', 'keys': ('foo',)}])[0]
+        self.assertEqual(dm.badge_for(app, {'Foo': 2, 'other': 5}), 2)
+
+    def test_cycle_target(self):
+        ws = [win(1, 'foot', 'A'), win(2, 'foot', 'B'), win(3, 'foot', 'C')]
+        self.assertEqual(dm.cycle_target(ws, 1), 1)
+        self.assertEqual(dm.cycle_target(ws, -1), 3)
+        ws[0]['is_focused'] = True
+        self.assertEqual(dm.cycle_target(ws, 1), 2)
+        self.assertEqual(dm.cycle_target(ws, -1), 3)
+        ws[0]['is_focused'] = False
+        ws[2]['is_focused'] = True
+        self.assertEqual(dm.cycle_target(ws, 1), 1)
+        self.assertEqual(dm.cycle_target([], 1), None)
 
     def test_shortcut_alias_uses_chosen_terminal_first(self):
         aliases = dm.shortcut_aliases('alt+return', 'alacritty')

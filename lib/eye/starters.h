@@ -1648,9 +1648,12 @@ static void st_draw_actor(int ai) {
                             fminf(1.f, fw->r + .18f), fminf(1.f, fw->g + .18f), fminf(1.f, fw->b + .18f), .7f);
         }
     }
-    float hw = .5f * (fabsf(a->divW * sxT) + fabsf(a->divH * syT)) + 10.f;
+    float hw0 = .5f * fabsf(a->divW * sxT), hh0 = fabsf(a->divH * syT);
+    float hw = hw0 * fabsf(c) + hh0 * fabsf(s) + 10.f;
+    float hh = hw0 * fabsf(s) + hh0 * fabsf(c) + 10.f;
     int i0 = MAX(0, (int)floorf((a->cx - hw) / CW)), i1 = MIN(GW - 1, (int)floorf((a->cx + hw) / CW));
-    int j0 = MAX(0, (int)floorf((baseY - hw) / CH)), j1 = MIN(GH - 1, (int)floorf((baseY + hw) / CH));
+    int j0 = MAX(0, (int)floorf((baseY - hh) / CH));
+    int j1 = MIN(GH - 1, (int)floorf((baseY + hw0 * fabsf(s) + 10.f) / CH));
     for (int j = j0; j <= j1; j++) {
         float py = (j + .5f) * CH - baseY;
         for (int i = i0; i <= i1; i++) {
@@ -1661,9 +1664,8 @@ static void st_draw_actor(int ai) {
             float u0 = nx;
             for (int it = 0; it < 2; it++)
                 u0 = nx * (1.f - .42f * syw * u0);
-            float persp = 1.f / (1.f - .42f * syw * u0);
             float u = u0 * cyw + .5f;
-            float v = ny * persp + 1.f;
+            float v = ny + 1.f;
             if (d->wing && !st_is_swimming(d) && !fw) {
                 /* Battement : les côtés (ailes) montent et descendent, le centre bouge peu. */
                 float wv = sinf(st_time * 8.5f + d->dex * .7f);

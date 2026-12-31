@@ -144,6 +144,29 @@ def main():
     lib = chars.painter() if kit.ASCII else None
     stack, loop = Stack(), GLib.MainLoop()
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    history = dl.notification_history_path()
+
+    def hist_read():
+        got = dl.read_json(history, [])
+        return got if isinstance(got, list) else []
+
+    def hist_write(items):
+        try:
+            dl.write_json(history, items[:40])
+        except Exception:
+            pass
+
+    def hist_add(notice):
+        items = [x for x in hist_read() if not (isinstance(x, dict) and x.get('id') == notice.id)]
+        items.insert(0, {'id': notice.id, 'app': notice.app, 'title': notice.title, 'body': notice.body,
+                         'at': notice.at, 'when': int(time.time()), 'level': notice.level, 'value': notice.value})
+        hist_write(items)
+
+    def hist_remove(number):
+        hist_write([x for x in hist_read() if not (isinstance(x, dict) and x.get('id') == number)])
+
+    def hist_clear():
+        hist_write([])
 
     def dnd():
         return dl.prefs().get('dnd') is True
@@ -275,7 +298,20 @@ def main():
             (row if number == 1 else box).add_controller(click)
         return box
 
+    def publish():
+        """Waiting notices per app, for the dock badges."""
+        counts = {}
+        for notice in stack.items:
+            name = (notice.app or '').strip().lower()
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+        try:
+            dl.write_json(dl.notification_counts_path(), counts)
+        except Exception:
+            pass
+
     def show():
+        publish()
         kit.empty(body)
         notices = stack.shown()
         for i, notice in enumerate(notices):
@@ -321,6 +357,8 @@ def main():
 
     def end(number, why, draw=True):
         if stack.take(number):
+            if why != EXPIRED:
+                hist_remove(number)
             tell('NotificationClosed', number, why)
             if draw:
                 show()
@@ -328,6 +366,7 @@ def main():
     def clear():
         for notice in list(stack.items):
             end(notice.id, DISMISSED, draw=False)
+        hist_clear()
         show()
 
     def prefs_changed(*_):
@@ -367,6 +406,7 @@ def main():
         elif method == 'Notify':
             app, replaces, icon, title, text, actions, hints, wait = args.unpack()
             notice = stack.add(replaces, app, icon, title, text, actions, hints, wait, sender)
+            hist_add(notice)
             if dnd():
                 end(notice.id, DISMISSED, draw=False)
             else:
@@ -374,7 +414,9 @@ def main():
                 chime()
             reply = GLib.Variant('(u)', (notice.id,))
         elif method == 'CloseNotification':
-            end(args.unpack()[0], CLOSED)
+            number = args.unpack()[0]
+            hist_remove(number)
+            end(number, CLOSED)
         call.return_value(reply)
 
     def got_bus(connection, _name):

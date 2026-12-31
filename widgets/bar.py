@@ -99,6 +99,9 @@ DROP_ORDER = ('title', 'speed', 'ocr', 'colors', 'calc', 'brightness', 'compact 
               'gpu', 'mic', 'background', 'updates', 'mini media', 'clipboard', 'wide date', 'media', 'date', 'radar', 'record', 'awake', 'bluetooth',
               'picker')
 LAST_RESORT = ('battery', 'volume', 'wifi', 'snip')
+# For the Caelestia motif: the complete bar keeps these even when the saved bar profile hides them.
+CAELESTIA_FORCE = {'launcher', 'favorites', 'apps', 'title', 'tray', 'weather', 'media', 'stats', 'speed',
+                   'wifi', 'bluetooth', 'volume', 'brightness', 'battery', 'date', 'power'}
 
 FAVORITE_EXES = {
     'alt+e': ('dolphin', 'nautilus', 'thunar', 'nemo', 'pcmanfm-qt', 'pcmanfm', 'caja', 'cosmic-files'),
@@ -125,8 +128,13 @@ def desktop_args(line):
     return args
 
 
-def making_room(idle=()):
+def making_room(idle=(), caelestia=False):
     """What gives way, step by step: the name of a part, or how many icons are left."""
+    if caelestia:
+        # Drop the extra tools first; the complete Caelestia bar keeps its status widgets.
+        return (*idle, 'picker', 'gallery', 'record', 'clipboard', 'ocr', 'colors', 'notes', 'calc', 'zen',
+                'background', 'updates', 'awake', 'gpu', 'mic', 'snip', 'title', 'speed', 'bluetooth', 'stats',
+                'compact media', 'mini media', ICONS*2//3, 'wide date', ICONS//3, 1, 0)
     early = DROP_ORDER.index('updates')
     return (*idle, *DROP_ORDER[:early], ICONS*2//3, *DROP_ORDER[early:], ICONS//3, *LAST_RESORT, 1, 0)
 
@@ -694,7 +702,11 @@ class Bar:
         self.wake, self.link_wake = threading.Event(), threading.Event()
         self.audio_changed, self.audio_watch_alive = threading.Event(), False
         self.stream = None
+        self.caelestia = design.MOTIF == 'caelestia'
+        self.motif = dl.theme_motif()
         self.hidden, self.half_days = dl.bar_hidden(), dl.clock_12()
+        if self.caelestia:
+            self.hidden = {n for n in self.hidden if n not in CAELESTIA_FORCE}
         self.scale = SCALE
         self.prefs_mtime = self._prefs_mtime()
         self.rings, self.cards, self.card_buttons, self.menus = [], {}, {}, {}
@@ -911,6 +923,22 @@ class Bar:
     def card(self, name):
         return lambda: self.open_card(name)
 
+    def open_dashboard(self):
+        """Caelestia dashboard: one centered panel with weather, calendar, media and notifications."""
+        run(AWMW, 'toggle', 'dashboard')
+
+    def open_day(self):
+        if self.caelestia:
+            self.open_dashboard()
+        else:
+            self.open_card('calendar', self.day_button)
+
+    def open_weather(self):
+        if self.caelestia:
+            self.open_dashboard()
+        else:
+            self.open_card('weather', self.weather)
+
     def menu(self, name, *cmd):
         """A list that stays open when its button is clicked again."""
         old = self.menus.get(name)
@@ -944,7 +972,8 @@ class Bar:
         sky = line(0 if TALL else 4)
         sky.append(self.sky_glyph)
         sky.append(self.sky_text)
-        self.weather = button(sky, '', toggle('weather'))
+        self.weather = button(sky, 'Dashboard · weather, calendar, media, notifications'
+                              if self.caelestia else 'Weather', self.open_weather)
         self.down, self.up = label('num'), label('num')
         speed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         for lab in (self.down, self.up):
@@ -1030,12 +1059,13 @@ class Bar:
         clock = line(2 if TALL else 7)
         clock.append(self.time)
         clock.append(self.date)
-        day = button(clock, 'Calendar', self.card('calendar'))
+        day = self.day_button = button(clock, 'Dashboard · weather, calendar, media, notifications'
+                                       if self.caelestia else 'Calendar', self.open_day)
         gear_child = (label('main', 'SET') if self.ascii else
                       LedIcon('settings', max(14, round(17 * self.scale)), color=design.TEXT))
         gear = self.gear_button = button(gear_child, 'Settings', self.card('settings'))
         self.cards.update(sysmon=self.stats, quick=self.light, thermal=self.battery, power=self.power,
-                          calendar=day, settings=gear)
+                          calendar=day, dashboard=day, settings=gear)
         self.card_buttons.update(media=self.media, sysmon=self.stats, quick=self.light, thermal=self.battery,
                                  calendar=day, settings=gear)
         return self.island(self.media, self.stats, self.gpu, self.volume, self.mic, self.light, self.battery, self.swatch,
@@ -1203,6 +1233,7 @@ class Bar:
 
     def restyle(self):
         design.apply_palette(self.colors, self.accent, self.theme_style)
+        self.caelestia = design.MOTIF == 'caelestia'
         self.dot_bright = dl.dot_brightness()
         self.style.load_from_string(css(self.colors, self.accent, self.scale) +
                                     (ascii_css(self.colors, self.accent, self.scale) if self.ascii else '') +
@@ -1468,7 +1499,7 @@ class Bar:
         fits = lambda: self.row.measure(self.row.get_orientation(), -1)[1] <= room  # noqa: E731
         gone, most = [], min(len(self.apps), MOST_ICONS)
         self.arrange(wanted, gone)
-        for step in making_room(self.idle):
+        for step in making_room(self.idle, self.caelestia):
             if fits():
                 break
             if step not in gone and (step == 'wide date' or step in wanted or
@@ -1722,9 +1753,10 @@ class Bar:
         colors, accent = dl.shell_palette(), dl.theme_accent() or design.LED
         if dl.current_theme_name() == '' and self.scene_accent:
             accent = self.scene_accent
-        style = dl.theme_style()
-        if colors != self.colors or accent != self.accent or dl.dot_brightness() != self.dot_bright or style != self.theme_style:
-            self.colors, self.accent, self.theme_style = colors, accent, style
+        style, motif = dl.theme_style(), dl.theme_motif()
+        if (colors != self.colors or accent != self.accent or dl.dot_brightness() != self.dot_bright
+                or style != self.theme_style or motif != self.motif):
+            self.colors, self.accent, self.theme_style, self.motif = colors, accent, style, motif
             self.restyle()
         if dl.bar_side() != SIDE or dl.bar_mode() != MODE:
             self.move()
@@ -1732,6 +1764,8 @@ class Bar:
         if scale != self.scale:
             self.apply_scale(scale)
         hidden, chosen = dl.bar_hidden(), bool(self.skin) and dl.bar_ascii()
+        if self.caelestia:
+            hidden = {n for n in hidden if n not in CAELESTIA_FORCE}
         if chosen != self.ascii:
             # The plain and ASCII controls are built with different labels.
             self.move()

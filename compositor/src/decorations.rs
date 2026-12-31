@@ -3,7 +3,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::utils::{Logical, Point, Rectangle, Size, Transform};
 
-use asciiwm::config::{DecorationConfig, TitleAlign, TitleBarMotif, TitleBarStyle};
+use asciiwm::config::{DecorationConfig, FontWeight, TitleAlign, TitleBarMotif, TitleBarStyle};
 
 use crate::title_glow::TitleGlow;
 
@@ -476,6 +476,22 @@ fn draw_title_bar(
             show_pin,
             corner_radius,
             config,
+        );
+        return (bar, None);
+    }
+    if let Some(motif) = config.title_bar_motif {
+        let bar = draw_style_title_bar(
+            &mut pixels,
+            w,
+            h,
+            s,
+            focused,
+            title,
+            pinned,
+            show_pin,
+            corner_radius,
+            config,
+            motif,
         );
         return (bar, None);
     }
@@ -1048,6 +1064,514 @@ fn draw_caribbean_title_bar(
     )
 }
 
+fn motif_rule(
+    pixels: &mut [u8],
+    w: i32,
+    y: i32,
+    x0: i32,
+    x1: i32,
+    color: [u8; 4],
+    width: f64,
+) {
+    if x1 >= x0 {
+        draw_line(pixels, w, x0, y, x1, y, color, width);
+    }
+}
+
+fn motif_clear(pixels: &mut [u8], w: i32, h: i32, x: i32, y: i32) {
+    if x >= 0 && y >= 0 && x < w && y < h {
+        let idx = ((y * w + x) * 4) as usize;
+        if idx + 3 < pixels.len() {
+            pixels[idx..idx + 4].copy_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+}
+
+
+/// Title font, weight and uppercase setting for one shell motif.
+fn motif_type<'a>(motif: TitleBarMotif, config: &'a DecorationConfig) -> (&'a str, FontWeight, bool) {
+    match motif {
+        TitleBarMotif::Hud => ("JetBrains Mono", FontWeight::SemiBold, false),
+        TitleBarMotif::Neon => ("Rubik", FontWeight::Medium, false),
+        TitleBarMotif::Print => ("Old Standard TT", FontWeight::Bold, true),
+        TitleBarMotif::Deco => ("Josefin Sans", FontWeight::SemiBold, true),
+        TitleBarMotif::Observatory => ("IM FELL English SC", FontWeight::Normal, false),
+        TitleBarMotif::Cusp => ("Grenze Gotisch", FontWeight::Medium, false),
+        TitleBarMotif::Lume => ("B612", FontWeight::Bold, true),
+        TitleBarMotif::Plate => ("Big Shoulders Stencil", FontWeight::Bold, true),
+        TitleBarMotif::Pebble => ("Noto Serif CJK JP", FontWeight::Normal, false),
+        TitleBarMotif::Zari => ("Eczar", FontWeight::SemiBold, false),
+        TitleBarMotif::Crenel => ("Germania One", FontWeight::Normal, false),
+        TitleBarMotif::Posture => ("Zen Old Mincho", FontWeight::Bold, false),
+        TitleBarMotif::Thorn => ("Metamorphous", FontWeight::Normal, false),
+        TitleBarMotif::Soft => ("Adwaita Sans", FontWeight::Light, false),
+        TitleBarMotif::Pill => ("Adwaita Sans", FontWeight::Medium, false),
+        TitleBarMotif::Seal => ("Noto Serif", FontWeight::Medium, false),
+        TitleBarMotif::Caribbean => (config.font.as_str(), config.font_weight, false),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_style_title_bar(
+    pixels: &mut [u8],
+    w: i32,
+    h: i32,
+    s: i32,
+    focused: bool,
+    title: &str,
+    pinned: bool,
+    show_pin: bool,
+    corner_radius: i32,
+    config: &DecorationConfig,
+    motif: TitleBarMotif,
+) -> MemoryRenderBuffer {
+    let sw = s.max(1) as f64;
+    let bg = config.bg_color;
+    let fg = config.fg_color;
+    let bc = if focused {
+        config.border_color_focused
+    } else {
+        config.border_color
+    };
+    let accent = [bc[0], bc[1], bc[2], 255];
+    let rule = [bc[0], bc[1], bc[2], 200];
+    let radius = corner_radius.max(0) * s;
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) * 4) as usize;
+            pixels[idx..][..4].copy_from_slice(&bar_fill(x, y, w, radius, h, bg));
+        }
+    }
+
+    match motif {
+        TitleBarMotif::Hud => {
+            let cut = (5 * s).max(1);
+            for y in 0..h {
+                for x in 0..w {
+                    let corner = (x + y < cut) || ((w - 1 - x) + (h - 1 - y) < cut);
+                    if corner {
+                        motif_clear(pixels, w, h, x, y);
+                    }
+                }
+            }
+            motif_rule(pixels, w, s, 0, w - 1, accent, 2.0 * sw);
+            motif_rule(pixels, w, h - 2 * s, 0, w - 1, rule, sw);
+            let step = (16 * s).max(4);
+            let mut x = 6 * s;
+            while x < w - 6 * s {
+                draw_line(pixels, w, x, h - 1, x, h - 1 - 3 * s, rule, sw);
+                x += step;
+            }
+        }
+        TitleBarMotif::Neon => {
+            let cut = (8 * s).max(1);
+            for y in 0..h {
+                for x in 0..w {
+                    if (w - 1 - x) + y < cut || (w - 1 - x) + (h - 1 - y) < cut {
+                        motif_clear(pixels, w, h, x, y);
+                    }
+                }
+            }
+            let cyan = [34, 230, 255, 255];
+            motif_rule(pixels, w, 2 * s, 2 * s, w - 3 * s, accent, 1.4 * sw);
+            motif_rule(pixels, w, h - 1 - 2 * s, 2 * s, w - 3 * s, accent, 1.4 * sw);
+            motif_rule(pixels, w, s, 2 * s, w - 3 * s, cyan, sw);
+            draw_line(pixels, w, 2 * s, 2 * s, 2 * s, h - 1 - 2 * s, cyan, sw);
+            draw_line(
+                pixels,
+                w,
+                w - 1 - 2 * s,
+                2 * s,
+                w - 1 - 2 * s,
+                h - 1 - 2 * s,
+                cyan,
+                sw,
+            );
+        }
+        TitleBarMotif::Print => {
+            motif_rule(pixels, w, 2 * s, 0, w - 1, fg, 2.0 * sw);
+            motif_rule(pixels, w, 4 * s, 4 * s, w - 5 * s, accent, sw);
+            motif_rule(pixels, w, h - 1, 0, w - 1, fg, 1.5 * sw);
+            let mark = 5 * s;
+            draw_line(pixels, w, mark, 6 * s, mark, h - 4 * s, accent, 1.2 * sw);
+            draw_line(
+                pixels,
+                w,
+                w - 1 - mark,
+                6 * s,
+                w - 1 - mark,
+                h - 4 * s,
+                accent,
+                1.2 * sw,
+            );
+        }
+        TitleBarMotif::Deco => {
+            motif_rule(pixels, w, 2 * s, 4 * s, w - 5 * s, accent, 1.4 * sw);
+            motif_rule(pixels, w, h - 1 - 2 * s, 4 * s, w - 5 * s, accent, 1.4 * sw);
+            for (cx, cy, dx, dy) in [
+                (3 * s, 3 * s, 1, 1),
+                (w - 1 - 3 * s, 3 * s, -1, 1),
+                (3 * s, h - 1 - 3 * s, 1, -1),
+                (w - 1 - 3 * s, h - 1 - 3 * s, -1, -1),
+            ] {
+                for (len, off) in [(8 * s, 0), (5 * s, 2 * s), (2 * s, 4 * s)] {
+                    draw_line(
+                        pixels,
+                        w,
+                        cx + dx * off,
+                        cy + dy * off,
+                        cx + dx * (off + len),
+                        cy + dy * off,
+                        accent,
+                        1.2 * sw,
+                    );
+                    draw_line(
+                        pixels,
+                        w,
+                        cx + dx * off,
+                        cy + dy * off,
+                        cx + dx * off,
+                        cy + dy * (off + len),
+                        accent,
+                        1.2 * sw,
+                    );
+                }
+            }
+            let dot = (1.6 * sw).max(1.0);
+            draw_filled_circle(pixels, w, (12 * s) as f64, h as f64 / 2.0, dot, accent);
+            draw_filled_circle(
+                pixels,
+                w,
+                (w - 1 - 12 * s) as f64,
+                h as f64 / 2.0,
+                dot,
+                accent,
+            );
+        }
+        TitleBarMotif::Observatory => {
+            motif_rule(pixels, w, s, 0, w - 1, accent, 1.2 * sw);
+            motif_rule(pixels, w, h - 1, 0, w - 1, accent, 1.2 * sw);
+            let step = (6 * s).max(3);
+            let mut x = 8 * s;
+            let mut n = 0;
+            while x < w - 8 * s {
+                let tall = if n % 5 == 0 { 5 * s } else { 3 * s };
+                draw_line(pixels, w, x, h - 1, x, h - 1 - tall, rule, sw);
+                x += step;
+                n += 1;
+            }
+            draw_ring(
+                pixels,
+                w,
+                (10 * s) as f64,
+                h as f64 / 2.0,
+                (h as f64 * 0.18).max(2.0),
+                (1.3 * sw).max(1.0),
+                accent,
+            );
+        }
+        TitleBarMotif::Cusp => {
+            let cut = (3 * s).max(1);
+            for y in 0..cut.min(h) {
+                for x in 0..w {
+                    if x < cut - y || w - 1 - x < cut - y {
+                        motif_clear(pixels, w, h, x, y);
+                    }
+                }
+            }
+            let blue = [75, 123, 214, 255];
+            motif_rule(pixels, w, s, 0, w - 1, accent, 1.5 * sw);
+            motif_rule(pixels, w, 3 * s, 3 * s, w - 4 * s, blue, sw);
+            motif_rule(pixels, w, h - 1, 0, w - 1, accent, 1.5 * sw);
+            draw_line(pixels, w, 4 * s, 2 * s, 4 * s, h - 3 * s, accent, sw);
+            draw_line(
+                pixels,
+                w,
+                w - 1 - 4 * s,
+                2 * s,
+                w - 1 - 4 * s,
+                h - 3 * s,
+                accent,
+                sw,
+            );
+        }
+        TitleBarMotif::Lume => {
+            motif_rule(pixels, w, s, 0, w - 1, accent, 2.0 * sw);
+            motif_rule(pixels, w, h - 1, 0, w - 1, rule, sw);
+            draw_ring(
+                pixels,
+                w,
+                (10 * s) as f64,
+                h as f64 / 2.0,
+                (h as f64 * 0.18).max(2.0),
+                (1.4 * sw).max(1.0),
+                accent,
+            );
+        }
+        TitleBarMotif::Plate => {
+            let rust = [181, 83, 42, 255];
+            motif_rule(pixels, w, s, 0, w - 1, rust, 1.5 * sw);
+            let bolt = (1.6 * sw).max(1.0);
+            for cy in [5 * s, h - 1 - 5 * s] {
+                for cx in [5 * s, w - 1 - 5 * s] {
+                    draw_filled_circle(pixels, w, cx as f64, cy as f64, bolt, accent);
+                }
+            }
+            let band = (3 * s).max(1);
+            let block = (4 * s).max(1);
+            let mut x = 0;
+            let mut on = false;
+            while x < w {
+                let color = if on { accent } else { rust };
+                for yy in (h - band)..h {
+                    for xx in x..(x + block).min(w) {
+                        caribbean_set(pixels, w, h, xx, yy, color);
+                    }
+                }
+                x += block;
+                on = !on;
+            }
+        }
+        TitleBarMotif::Pebble => {
+            let edge = (10 * s).min(w / 4);
+            motif_rule(pixels, w, s, edge, w - 1 - edge, accent, sw);
+            draw_ring(
+                pixels,
+                w,
+                (12 * s) as f64,
+                h as f64 / 2.0,
+                (h as f64 * 0.18).max(2.0),
+                (1.5 * sw).max(1.0),
+                accent,
+            );
+        }
+        TitleBarMotif::Zari => {
+            motif_rule(pixels, w, 2 * s, 0, w - 1, accent, 2.0 * sw);
+            motif_rule(pixels, w, h - 1 - 2 * s, 0, w - 1, accent, 2.0 * sw);
+            let red = [182, 58, 46, 255];
+            motif_rule(pixels, w, 5 * s, 3 * s, w - 4 * s, red, sw);
+            motif_rule(pixels, w, h - 1 - 5 * s, 3 * s, w - 4 * s, red, sw);
+            let dot = (1.2 * sw).max(1.0);
+            let mut x = 8 * s;
+            while x < w - 4 * s {
+                draw_filled_circle(pixels, w, x as f64, (h - 1 - 7 * s) as f64, dot, accent);
+                x += 10 * s;
+            }
+        }
+        TitleBarMotif::Crenel => {
+            let block = (4 * s).max(2);
+            let notch = (4 * s).max(1);
+            let mut x = 0;
+            let mut on = true;
+            while x < w {
+                if on {
+                    for yy in 0..notch.min(h) {
+                        for xx in x..(x + block).min(w) {
+                            motif_clear(pixels, w, h, xx, yy);
+                        }
+                    }
+                }
+                x += block;
+                on = !on;
+            }
+            motif_rule(pixels, w, h - 2 * s, 0, w - 1, accent, 2.0 * sw);
+            let cx = 12 * s;
+            let cy = h / 2;
+            let r = (h / 6).max(2);
+            draw_line(pixels, w, cx, cy - r, cx + r, cy, accent, 1.6 * sw);
+            draw_line(pixels, w, cx + r, cy, cx, cy + r, accent, 1.6 * sw);
+            draw_line(pixels, w, cx, cy + r, cx - r, cy, accent, 1.6 * sw);
+            draw_line(pixels, w, cx - r, cy, cx, cy - r, accent, 1.6 * sw);
+        }
+        TitleBarMotif::Posture => {
+            motif_rule(pixels, w, s, 0, w - 1, rule, sw);
+            let bar_y = h - 3 * s;
+            motif_rule(pixels, w, bar_y, 4 * s, w - 4 * s, rule, 2.0 * sw);
+            let filled = (4 * s + (w - 8 * s) / 3).max(4 * s);
+            motif_rule(pixels, w, bar_y, 4 * s, filled, accent, 2.0 * sw);
+            let red = [224, 70, 58, 255];
+            let cx = (12 * s) as f64;
+            let cy = h as f64 / 2.0;
+            let r = (h as f64 * 0.17).max(2.0);
+            draw_filled_circle(pixels, w, cx, cy, r, red);
+            draw_filled_circle(pixels, w, cx, cy, r * 0.4, [240, 232, 220, 255]);
+        }
+        TitleBarMotif::Thorn => {
+            motif_rule(pixels, w, h - 1, 0, w - 1, accent, 1.5 * sw);
+            let dot = sw.max(1.0);
+            let mut x = 8 * s;
+            while x < w - 8 * s {
+                draw_filled_circle(pixels, w, x as f64, (2 * s) as f64, dot, accent);
+                x += 12 * s;
+            }
+            let cx = 12 * s;
+            let cy = h / 2;
+            let arm = (4 * s).max(2);
+            draw_line(pixels, w, cx - arm, cy, cx + arm, cy, accent, 1.4 * sw);
+            draw_line(pixels, w, cx, cy - arm, cx, cy + arm, accent, 1.4 * sw);
+        }
+        TitleBarMotif::Soft => {
+            let faint = [
+                ((u16::from(bg[0]) + u16::from(fg[0])) / 2) as u8,
+                ((u16::from(bg[1]) + u16::from(fg[1])) / 2) as u8,
+                ((u16::from(bg[2]) + u16::from(fg[2])) / 2) as u8,
+                255,
+            ];
+            motif_rule(pixels, w, h - 1, 10 * s, w - 1 - 10 * s, faint, sw);
+        }
+        TitleBarMotif::Pill => {
+            motif_rule(pixels, w, s, 6 * s, w - 7 * s, accent, sw);
+            motif_rule(pixels, w, h - 1, 6 * s, w - 7 * s, accent, sw);
+            let cy = h as f64 / 2.0;
+            draw_ring(
+                pixels,
+                w,
+                (11 * s) as f64,
+                cy,
+                (h as f64 * 0.18).max(2.0),
+                (1.3 * sw).max(1.0),
+                accent,
+            );
+            let dot = (1.2 * sw).max(1.0);
+            draw_filled_circle(pixels, w, (22 * s) as f64, cy, dot, accent);
+            draw_filled_circle(pixels, w, (27 * s) as f64, h as f64 * 0.35, dot * 0.7, accent);
+            draw_filled_circle(pixels, w, (27 * s) as f64, h as f64 * 0.65, dot * 0.7, accent);
+        }
+        TitleBarMotif::Seal => {
+            motif_rule(pixels, w, 2 * s, 2 * s, w - 3 * s, accent, 1.2 * sw);
+            motif_rule(pixels, w, h - 1 - 2 * s, 2 * s, w - 3 * s, accent, 1.2 * sw);
+            draw_line(pixels, w, 2 * s, 2 * s, 2 * s, h - 1 - 2 * s, accent, 1.2 * sw);
+            draw_line(
+                pixels,
+                w,
+                w - 1 - 2 * s,
+                2 * s,
+                w - 1 - 2 * s,
+                h - 1 - 2 * s,
+                accent,
+                1.2 * sw,
+            );
+            let m = (6 * s).max(2);
+            let size = (5 * s).max(2);
+            let x0 = m;
+            let y0 = (h - size) / 2;
+            caribbean_fill_rect(pixels, w, h, x0, y0, x0 + size, y0 + size, accent);
+            caribbean_fill_rect(
+                pixels,
+                w,
+                h,
+                x0 + size / 4,
+                y0 + size / 4,
+                x0 + size - size / 4,
+                y0 + size - size / 4,
+                bg,
+            );
+        }
+        TitleBarMotif::Caribbean => {}
+    }
+
+    let btn_size = h;
+    let btn_x = w - btn_size - CLOSE_BTN_RIGHT_PAD * s;
+    let margin = (btn_size as f64 * 0.37).round() as i32;
+    let x0 = btn_x + margin;
+    let y0 = margin;
+    let x1 = btn_x + btn_size - margin;
+    let y1 = h - margin;
+    let line_w = btn_size as f64 * CLOSE_BTN_STROKE;
+    draw_line(pixels, w, x0, y0, x1, y1, fg, line_w);
+    draw_line(pixels, w, x0, y1, x1, y0, fg, line_w);
+
+    if show_pin {
+        let pm = (btn_size as f64 * 0.28).round().max(1.0) as i32;
+        let lw = line_w * 0.65;
+        let max_x = btn_x - btn_size;
+        let qx0 = max_x + pm;
+        let qy0 = pm;
+        let qx1 = max_x + btn_size - pm;
+        let qy1 = h - pm;
+        draw_line(pixels, w, qx0, qy0, qx1, qy0, fg, lw);
+        draw_line(pixels, w, qx0, qy1, qx1, qy1, fg, lw);
+        draw_line(pixels, w, qx0, qy0, qx0, qy1, fg, lw);
+        draw_line(pixels, w, qx1, qy0, qx1, qy1, fg, lw);
+        let min_x = max_x - btn_size;
+        let mx0 = min_x + pm;
+        let mx1 = min_x + btn_size - pm;
+        draw_line(pixels, w, mx0, h / 2, mx1, h / 2, fg, lw);
+        let pin_cx = (CLOSE_BTN_RIGHT_PAD * s) as f64 + btn_size as f64 / 2.0;
+        let ring_cy = h as f64 * 0.38;
+        let ring_r = (h as f64 * 0.16).round().max(1.5);
+        let stem_top = (ring_cy + ring_r) as i32;
+        let stem_bottom = (h as f64 - f64::from(pm)).max(f64::from(stem_top));
+        draw_line(
+            pixels,
+            w,
+            pin_cx as i32,
+            stem_top,
+            pin_cx as i32,
+            stem_bottom.ceil() as i32,
+            fg,
+            lw,
+        );
+        if pinned {
+            draw_filled_circle(pixels, w, pin_cx, ring_cy, ring_r, fg);
+        } else {
+            draw_ring(pixels, w, pin_cx, ring_cy, ring_r, lw, fg);
+        }
+    }
+
+    let left_pad = if show_pin {
+        CLOSE_BTN_RIGHT_PAD * s + h + TITLE_TEXT_GAP * s
+    } else {
+        CLOSE_BTN_RIGHT_PAD * s + margin
+    };
+    let right_limit = if show_pin {
+        btn_x - 2 * btn_size - TITLE_TEXT_GAP * s
+    } else {
+        btn_x - TITLE_TEXT_GAP * s
+    };
+    let available = right_limit - left_pad;
+    if available > 0 && !title.is_empty() {
+        let (font_name, weight, caps) = motif_type(motif, config);
+        let text: std::borrow::Cow<'_, str> = if caps {
+            std::borrow::Cow::Owned(title.to_uppercase())
+        } else {
+            std::borrow::Cow::Borrowed(title)
+        };
+        let font_px = (config.font_size as f32 * PT_TO_PX * s as f32).max(1.0);
+        let (fitted, text_w) = asciiwm::text::fit_text(
+            text.as_ref(),
+            font_name,
+            font_px,
+            weight,
+            available,
+        );
+        let origin_x = match config.title_align {
+            TitleAlign::Left => left_pad,
+            TitleAlign::Center => ((w - text_w) / 2).min(right_limit - text_w).max(left_pad),
+        };
+        asciiwm::text::rasterize_into(
+            pixels,
+            w,
+            h,
+            &fitted,
+            font_name,
+            font_px,
+            weight,
+            fg,
+            origin_x,
+        );
+    }
+
+    MemoryRenderBuffer::from_slice(
+        pixels,
+        Fourcc::Abgr8888,
+        (w, h),
+        s,
+        Transform::Normal,
+        None,
+    )
+}
+
 pub(crate) fn bar_fill(x: i32, y: i32, w: i32, radius: i32, h: i32, bg: [u8; 4]) -> [u8; 4] {
     let radius = f64::from(radius).min(f64::from(w) / 2.0).min(f64::from(h));
     let alpha = corner_alpha_at(x, y, w, radius);
@@ -1540,6 +2064,69 @@ mod tests {
         config.title_bar_motif = Some(TitleBarMotif::Caribbean);
         let mut bar = draw_title_bar(24, true, 1, "Too long for this bar", true, true, 4, &config, None).0;
         assert_eq!(byte_len(&mut bar), (24 * 28 * 4) as usize);
+    }
+
+    #[test]
+    fn style_title_bars_render_for_every_motif() {
+        let motifs = [
+            TitleBarMotif::Hud,
+            TitleBarMotif::Neon,
+            TitleBarMotif::Print,
+            TitleBarMotif::Deco,
+            TitleBarMotif::Observatory,
+            TitleBarMotif::Cusp,
+            TitleBarMotif::Lume,
+            TitleBarMotif::Plate,
+            TitleBarMotif::Pebble,
+            TitleBarMotif::Zari,
+            TitleBarMotif::Crenel,
+            TitleBarMotif::Posture,
+            TitleBarMotif::Thorn,
+            TitleBarMotif::Soft,
+            TitleBarMotif::Pill,
+            TitleBarMotif::Seal,
+        ];
+        for motif in motifs {
+            let mut config = DecorationConfig::default();
+            config.title_bar_height = 28;
+            config.corner_radius = 4;
+            config.border_color = [0x33, 0x41, 0x5a, 255];
+            config.border_color_focused = [0xff, 0xb0, 0x00, 255];
+            config.title_bar_motif = Some(motif);
+            let (mut bar, _) = draw_title_bar(
+                320,
+                true,
+                1,
+                "Theme window",
+                true,
+                true,
+                4,
+                &config,
+                None,
+            );
+            assert_eq!(byte_len(&mut bar), (320 * 28 * 4) as usize, "{motif:?}");
+            let mut filled = false;
+            bar.render()
+                .draw(|pixels| {
+                    filled = pixels.chunks_exact(4).any(|p| p[3] == 255);
+                    Ok::<_, std::convert::Infallible>(Vec::new())
+                })
+                .unwrap();
+            assert!(filled, "{motif:?} draws pixels");
+            let mut narrow = draw_title_bar(
+                24,
+                false,
+                1,
+                "Too long for this bar",
+                false,
+                true,
+                0,
+                &config,
+                None,
+            )
+            .0;
+            assert_eq!(byte_len(&mut narrow), (24 * 28 * 4) as usize, "{motif:?}");
+        }
     }
 
     #[test]

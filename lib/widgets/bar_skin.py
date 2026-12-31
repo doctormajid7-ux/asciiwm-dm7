@@ -132,6 +132,69 @@ window {{ background: transparent; }}
 tooltip, tooltip.background {{ background: {design.SURFACE_2}; border: {px(design.BUTTON_BORDER, scale)}px solid {design.BORDER};
                               border-radius: {tip_radius}px; padding: 4px 8px; }}
 tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; }}
+
+/* Dock keys: pressed keycap, greyed idle app, stacked sheets for many windows, hover growth. */
+.island.dock-apps button.app {{ background: {design.rgba(design.RAISED, .55)}; border: {px(1, scale)}px solid {design.rgba(muted, .20)};
+    box-shadow: 0 {px(2, scale)}px 0 {design.rgba(design.INK, .55)}; padding: {px(4, scale)}px {px(6, scale)}px;
+    min-width: {px(38, scale)}px; min-height: {px(46, scale)}px;
+    transition: background 120ms ease-out, border-color 120ms ease-out, padding 140ms ease-out, min-width 140ms ease-out, min-height 140ms ease-out; }}
+.island.dock-apps button.app:hover {{ background: {design.rgba(text, .09)}; border-color: {design.rgba(text, .16)}; }}
+.island.dock-apps button.app:active {{ background: {design.rgba(accent, .24)};
+    box-shadow: inset 0 {px(2, scale)}px {px(4, scale)}px {design.rgba(design.INK, .65)}; }}
+.island.dock-apps button.app.focused {{ background: {design.rgba(accent, .20)}; border-color: {design.rgba(accent, .55)};
+    box-shadow: inset 0 {px(2, scale)}px {px(5, scale)}px {design.rgba(design.INK, .70)}, 0 {px(1, scale)}px 0 {design.rgba(accent, .35)}; }}
+.island.dock-apps button.app.focused .dock-glyph, .island.dock-apps button.app.focused .dock-word {{ color: {design.LED_SOFT}; }}
+.island.dock-apps button.app.idle image, .island.dock-apps button.app.idle .dock-glyph,
+.island.dock-apps button.app.idle .dock-word {{ opacity: .42; }}
+.island.dock-apps button.app.idle .dash {{ background: transparent; }}
+.island.dock-apps button.app.asleep image, .island.dock-apps button.app.asleep .dock-glyph,
+.island.dock-apps button.app.asleep .dock-word {{ opacity: .58; }}
+.island.dock-apps button.app.asleep .dash {{ background: transparent; border: 1px solid {design.rgba(accent, .7)}; }}
+.island.dock-apps button.app.near {{ padding: {px(6, scale)}px {px(8, scale)}px; min-width: {px(42, scale)}px; min-height: {px(50, scale)}px; }}
+.island.dock-apps button.app.mag {{ padding: {px(8, scale)}px {px(10, scale)}px; min-width: {px(48, scale)}px; min-height: {px(56, scale)}px; }}
+.island.dock-apps button.app.near .dock-glyph {{ font-size: {px(26, scale)}px; }}
+.island.dock-apps button.app.mag .dock-glyph {{ font-size: {px(31, scale)}px; }}
+.island.dock-apps button.app.near .dock-word {{ font-size: {px(9, scale)}px; }}
+.island.dock-apps button.app.mag .dock-word {{ font-size: {px(10, scale)}px; }}
+.dock-sheets {{ margin-top: {px(-1, scale)}px; }}
+.dock-sheet {{ background: {design.rgba(text, .30)}; border: 1px solid {design.rgba(design.SURFACE, .65)};
+               border-radius: {px(2, scale)}px; min-height: {px(2, scale)}px; min-width: {px(24, scale)}px; }}
+.dock-sheet.short {{ min-width: {px(18, scale)}px; }}
+.dock-preview {{ background: {design.rgba(design.SURFACE, .985)}; color: {design.TEXT};
+    border: {px(1, scale)}px solid {design.BORDER}; border-radius: {px(18, scale)}px;
+    padding: {px(8, scale)}px; box-shadow: 0 12px 34px rgba(0, 0, 0, .46); }}
+.dock-preview .thumb-tile {{ background: transparent; border: 1px solid transparent; box-shadow: none; padding: 0;
+    border-radius: {px(12, scale)}px; min-height: 0; }}
+.dock-preview .thumb-tile:hover {{ background: {design.RAISED}; border-color: transparent; }}
+.dock-preview .thumb-card {{ background: {design.SURFACE_2}; border: 1px solid {design.BORDER};
+    border-radius: {px(12, scale)}px; padding: {px(5, scale)}px; }}
+.dock-preview .thumb-tile:hover .thumb-card {{ border-color: {accent}; }}
+.dock-preview .thumb-picture {{ background: {design.INK}; border-radius: {px(8, scale)}px; }}
+.dock-preview .thumb-title {{ color: {design.TEXT}; font-size: {px(12, scale)}px; font-family: {design.FONT_UI}; }}
+.dock-preview .thumb-close {{ background: {design.rgba(design.SURFACE_2, .92)}; color: {design.TEXT};
+    border: 1px solid {design.BORDER}; border-radius: 99px; min-width: {px(22, scale)}px; min-height: {px(22, scale)}px;
+    padding: 0; margin: {px(4, scale)}px; font-size: {px(12, scale)}px; font-weight: 700; box-shadow: none; }}
+.dock-preview .thumb-close:hover {{ background: {accent}; border-color: {accent}; }}
+/* Dock step 2: folders, separators, drag targets and notification badges. */
+.island.dock-apps button.dock-sep {{ background: transparent; border: 0; box-shadow: none; padding: 0;
+    min-width: {px(11, scale)}px; min-height: {px(46, scale)}px; }}
+.island.dock-apps button.dock-sep:hover {{ background: transparent; border: 0; }}
+.island.dock-apps button.dock-sep .dock-sep-line {{ background: {design.rgba(muted, .45)}; min-width: {px(1, scale)}px;
+    min-height: {px(28, scale)}px; border-radius: 1px; }}
+.island.dock-apps button.dock-folder {{ background: {design.rgba(design.RAISED, .55)}; }}
+.island.dock-apps.dragging button.app.dragging {{ opacity: .35; }}
+.island.dock-apps.drop-out {{ background: {design.rgba(WARN, .10)}; }}
+.island.dock-apps button.app.drop-before {{ box-shadow: inset {px(3, scale)}px 0 0 {accent}, 0 {px(2, scale)}px 0 {design.rgba(design.INK, .55)}; }}
+.island.dock-apps button.app.drop-after {{ box-shadow: inset -{px(3, scale)}px 0 0 {accent}, 0 {px(2, scale)}px 0 {design.rgba(design.INK, .55)}; }}
+.island.dock-apps button.app.drop-into {{ background: {design.rgba(accent, .30)}; border-color: {accent}; }}
+.island.dock-apps button.app .dock-badge {{ background: {accent}; color: {design.SURFACE}; border-radius: 99px;
+    font-family: {design.FONT_DOT}; font-size: {px(9, scale)}px; font-weight: 700; min-width: {px(14, scale)}px;
+    min-height: {px(14, scale)}px; padding: 0 {px(4, scale)}px; margin: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .55); }}
+.dock-menu button.dock-menu-item.dock-folder-row {{ padding: {px(3, scale)}px {px(6, scale)}px; }}
+.dock-menu button.dock-menu-item .dock-folder-name {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(12, scale)}px; }}
+.dock-menu button.dock-menu-item .dock-folder-glyph {{ color: {design.TEXT}; font-family: {design.FONT_ICON}; font-size: {px(18, scale)}px; }}
+.dock-menu button.dock-menu-item .dock-folder-word {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(9, scale)}px; font-weight: 700; }}
+.dock-menu button.dock-menu-item .dock-folder-count {{ color: {design.MUTED}; font-family: {design.FONT_DOT}; font-size: {px(10, scale)}px; }}
 {design.motif_bar_css(scale)}
 """
 

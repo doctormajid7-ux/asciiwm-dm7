@@ -190,9 +190,9 @@ def _place(name: str, wid: int, st: dict, anchor=None, size=None) -> None:
 
 
 OVERLAYS = {'hud': 'Small clock · pinned HUD', 'dock': 'Dock · app shortcuts'}
-LAYERS = ('map', 'jump', 'mission', 'settings', 'gallery')
-LAYER_SCRIPTS = {'gallery': 'gallery.py'}
-ALL_NAMES = (*dl.WIDGET_NAMES, *OVERLAYS, 'gallery')
+LAYERS = ('map', 'jump', 'mission', 'settings', 'gallery', 'dashboard')
+LAYER_SCRIPTS = {'gallery': 'gallery.py', 'dashboard': 'dashboard.py'}
+ALL_NAMES = (*dl.WIDGET_NAMES, *OVERLAYS, 'gallery', 'dashboard')
 
 
 def widget_script(name: str) -> str | None:
@@ -546,6 +546,7 @@ WIDGET_TITLES = {
     'settings': 'Settings · canvas, widgets and scratchpads',
     'radar': 'Window radar · search and jump',
     'thermal': 'Thermals · GPU, VRAM, CPU, battery',
+    'dashboard': 'Dashboard · weather, calendar, notifications and media',
     'calendar': 'Calendar · days until a date', 'calc': 'Calculator · arithmetic and percentages',
     'stopwatch': 'Stopwatch · lap splits', 'world': 'World clocks · compare times',
     'clock': 'Clock and date · canvas card', 'sessions': 'Market sessions', 'sysmon': 'System monitor',

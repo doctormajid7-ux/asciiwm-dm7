@@ -773,6 +773,64 @@ class Themes(unittest.TestCase):
         self.assertEqual(dl.theme_style(''), 'dotmatrix')
         self.assertEqual(dl.theme_style('custom'), 'dotmatrix')
 
+    def test_shell_inspired_themes_are_complete(self):
+        wanted = {
+            'hud': ('dark', 'slate', 'hud', 'hud'),
+            'neon-noir': ('dark', 'slate', 'neon', 'neon'),
+            'broadsheet': ('light', 'paper', 'print', 'print'),
+            'art-deco': ('dark', 'slate', 'deco', 'deco'),
+            'observatory': ('dark', 'paper', 'observatory', 'observatory'),
+            'cathedral': ('dark', 'paper', 'cathedral', 'cusp'),
+            'abyss': ('dark', 'slate', 'abyss', 'lume'),
+            'wasteland': ('dark', 'brutal', 'wasteland', 'plate'),
+            'wabi-sabi': ('light', 'paper', 'wabi-sabi', 'pebble'),
+            'devaloka': ('dark', 'paper', 'devaloka', 'zari'),
+            'siege': ('dark', 'brutal', 'siege', 'crenel'),
+            'sekiro': ('dark', 'paper', 'sekiro', 'posture'),
+            'grimoire': ('dark', 'paper', 'grimoire', 'thorn'),
+            'still': ('dark', 'paper', 'still', 'soft'),
+            'astral': ('dark', 'slate', 'astral', 'pill'),
+            'cave-abode': ('light', 'paper', 'cave-abode', 'seal'),
+            'caelestia': ('dark', 'slate', 'caelestia', 'pill'),
+            'caelestia-light': ('light', 'slate', 'caelestia', 'pill'),
+        }
+        themes = dl.themes()
+        for key, (mode, style, motif, bar) in wanted.items():
+            self.assertIn(key, themes)
+            theme = themes[key]
+            self.assertEqual(dl.theme_mode(theme), mode, key)
+            self.assertEqual(dl.theme_style(key), style, key)
+            self.assertEqual(dl.theme_motif(key), motif, key)
+            self.assertEqual(dl.theme_title_bar_motif(key), bar, key)
+            self.assertTrue(theme.get('name'), key)
+            self.assertTrue(theme.get('about'), key)
+
+    def test_each_shell_motif_has_bar_and_card_rules(self):
+        if str(ROOT / 'lib/widgets') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'lib/widgets'))
+        import design
+        keys = ('hud', 'neon-noir', 'broadsheet', 'art-deco', 'observatory', 'cathedral',
+                'abyss', 'wasteland', 'wabi-sabi', 'devaloka', 'siege', 'sekiro',
+                'grimoire', 'still', 'astral', 'cave-abode', 'caelestia', 'caelestia-light')
+        try:
+            for key in keys:
+                theme = dl.themes()[key]
+                design.apply_palette(theme['bar'], theme['accent'], theme['style'], theme['motif'],
+                                     theme.get('fonts'))
+                self.assertEqual(design.MOTIF, theme['motif'], key)
+                bar = design.motif_bar_css(1.15)
+                card = design.motif_card_css(1.15)
+                self.assertIn('.island', bar, key)
+                self.assertIn('.card', card, key)
+                self.assertIn(theme['fonts']['ui'], bar, key)
+                self.assertIn(theme['fonts']['ui'], card, key)
+                self.assertIn(theme['fonts']['title'], card, key)
+                self.assertRegex(theme.get('accent2', ''), r'^#[0-9a-f]{6}$', key)
+        finally:
+            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'])
+        self.assertEqual(design.MOTIF, '')
+        self.assertEqual(design.motif_bar_css(), '')
+
     def test_every_theme_keeps_the_contrast_floors(self):
         def luma(h):
             h = h.lstrip('#')

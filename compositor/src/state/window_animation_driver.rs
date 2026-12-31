@@ -128,14 +128,21 @@ impl AsciiWm {
             && self.config.effects.animation_speed < 1.0
             && let Some(surface) = window.wl_surface()
         {
-            let _ = self.snapshot_window_picture(
-                window,
-                &surface,
-                None,
-                Point::default(),
-                false,
-                true,
-            );
+            // A window that opens into fit or fullscreen is still at its
+            // placement rect: its snapshot is taken once the new size is
+            // committed, so the animation plays at the final rect.
+            let deferred = self.pending_fit.contains(&*surface)
+                || self.pending_fullscreen.contains_key(&*surface);
+            if !deferred {
+                let _ = self.snapshot_window_picture(
+                    window,
+                    &surface,
+                    None,
+                    Point::default(),
+                    false,
+                    true,
+                );
+            }
         }
     }
 
@@ -567,24 +574,26 @@ impl AsciiWm {
         // window behind a reversed snapshot. A window that spawned off-view
         // could not be captured at map time; take the picture as soon as the
         // camera brings it into view, before its plain open fade runs away.
+        // The same wait covers a window opening into fit or fullscreen: its
+        // picture is taken once its resize is committed, at the final rect.
         if self.config.effects.open_animation.uses_snapshot()
             && self.config.effects.animation_speed < 1.0
         {
-            let waiting: Vec<ElementId> = self
+            let waiting: Vec<(ElementId, bool)> = self
                 .window_animations
                 .scoping_entries()
                 .into_iter()
                 .filter_map(|(id, geo)| {
-                    (geo.is_none()
-                        && self
-                            .window_animations
-                            .open_progress(id)
-                            .is_some_and(|p| p < 0.5)
-                        && !self.opening_snapshot_hides(id))
-                        .then_some(id)
+                    let plain = geo.is_none();
+                    let ready = plain || !self.window_animations.start_held(id);
+                    let in_time = self.window_animations.open_progress(id).is_some_and(|p| {
+                        if plain { p < 0.5 } else { p < 1.0 }
+                    });
+                    (ready && in_time && !self.opening_snapshot_hides(id))
+                        .then_some((id, plain))
                 })
                 .collect();
-            for id in waiting {
+            for (id, plain) in waiting {
                 let Some(window) = self
                     .stage
                     .window_by_id(id)
@@ -610,7 +619,8 @@ impl AsciiWm {
                     Point::default(),
                     false,
                     true,
-                ) {
+                ) && plain
+                {
                     self.window_animations.remove(id);
                 }
             }

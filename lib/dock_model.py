@@ -78,41 +78,78 @@ class Entry:
     shortcut: str | None = None
     aliases: frozenset = frozenset()
     windows: list = field(default_factory=list)
+    kind: str = 'app'
+    folder_id: str = ''
+    folder_name: str = ''
+    children: list = field(default_factory=list)
 
     def __post_init__(self):
         if self.key.startswith('app:'):
             self.desktop_id = self.key[4:]
 
 
-def build_entries(pins, windows, catalog=(), terminal=None):
-    """Pinned entries in chosen order, then running apps that are not pinned, grouped."""
+def _pin_entry(pin, catalog=(), terminal=None):
+    """One pinned app entry from a quick-launch key or a desktop app id."""
+    if not isinstance(pin, str):
+        return None
+    if pin.startswith('app:'):
+        desktop_id = pin[4:]
+        info = next((a for a in catalog if a.get('id') == desktop_id), None)
+        keys = set(info.get('keys', ())) if info else app_keys(desktop_id)
+        return Entry(key=pin, pin_key=pin, desktop_id=desktop_id,
+                     name=(info or {}).get('name') or fallback_name(desktop_id),
+                     aliases=frozenset(keys))
+    if pin in SHORTCUT_NAMES:
+        names = shortcut_aliases(pin, terminal)
+        keys = set()
+        info = None
+        for name in names:
+            keys |= app_keys(name)
+            if info is None:
+                info = find_info(catalog, app_keys(name))
+        if info:
+            keys |= set(info.get('keys', ()))
+        return Entry(key=pin, pin_key=pin, desktop_id=(info or {}).get('id'),
+                     name=SHORTCUT_NAMES[pin], shortcut=pin, aliases=frozenset(keys))
+    return None
+
+
+def build_entries(layout, windows, catalog=(), terminal=None):
+    """Dock entries from a layout (app keys, folders, separators), then running apps."""
     entries = []
-    seen = set()
-    for pin in pins or ():
-        if not isinstance(pin, str) or pin in seen:
+    for pos, item in enumerate(layout or ()):
+        if isinstance(item, str):
+            entry = _pin_entry(item, catalog, terminal)
+            if entry is not None:
+                entries.append(entry)
             continue
-        seen.add(pin)
-        if pin.startswith('app:'):
-            desktop_id = pin[4:]
-            info = next((a for a in catalog if a.get('id') == desktop_id), None)
-            keys = set(info.get('keys', ())) if info else app_keys(desktop_id)
-            entries.append(Entry(key=pin, pin_key=pin, desktop_id=desktop_id,
-                                 name=(info or {}).get('name') or fallback_name(desktop_id),
-                                 aliases=frozenset(keys)))
-        elif pin in SHORTCUT_NAMES:
-            names = shortcut_aliases(pin, terminal)
-            keys = set()
-            info = None
-            for name in names:
-                keys |= app_keys(name)
-                if info is None:
-                    info = find_info(catalog, app_keys(name))
-            if info:
-                keys |= set(info.get('keys', ()))
-            entries.append(Entry(key=pin, pin_key=pin,
-                                 desktop_id=(info or {}).get('id'),
-                                 name=SHORTCUT_NAMES[pin], shortcut=pin, aliases=frozenset(keys)))
-    pinned = list(entries)
+        if not isinstance(item, dict):
+            continue
+        kind = item.get('type') or item.get('kind') or 'app'
+        if kind in ('sep', 'separator'):
+            entries.append(Entry(key=f'sep:{pos}', name='Separator', kind='separator'))
+            continue
+        if kind == 'folder':
+            name = str(item.get('name') or 'Folder')[:32]
+            children = []
+            for key in item.get('apps') or ():
+                child = _pin_entry(key, catalog, terminal)
+                if child is not None:
+                    children.append(child)
+            if not children:
+                continue
+            folder = Entry(key='folder:' + str(item.get('id') or pos), name=name, kind='folder',
+                           folder_id=str(item.get('id') or ''), folder_name=name, children=children,
+                           aliases=frozenset().union(*(c.aliases for c in children)))
+            entries.append(folder)
+            continue
+        entry = _pin_entry(item.get('key'), catalog, terminal)
+        if entry is not None:
+            entries.append(entry)
+    pinned = [e for e in entries if e.kind == 'app']
+    for e in entries:
+        if e.kind == 'folder':
+            pinned.extend(e.children)
     remaining = []
     for win in windows or ():
         keys = app_keys(win.get('app_id'))
@@ -121,6 +158,9 @@ def build_entries(pins, windows, catalog=(), terminal=None):
             match.windows.append(win)
         else:
             remaining.append(win)
+    for e in entries:
+        if e.kind == 'folder':
+            e.windows = [w for child in e.children for w in child.windows]
 
     running = {}
     for win in remaining:
@@ -136,11 +176,13 @@ def build_entries(pins, windows, catalog=(), terminal=None):
                           aliases=frozenset(keys | set((info or {}).get('keys', ()))))
             running[group_id] = entry
         entry.windows.append(win)
-    return pinned + list(running.values())
+    return entries + list(running.values())
 
 
 def click_action(entry: Entry):
     """What a left click on an entry does: launch, minimize, restore or focus."""
+    if getattr(entry, 'kind', 'app') != 'app':
+        return 'none', None
     windows = entry.windows
     if not windows:
         return 'launch', None
@@ -161,6 +203,8 @@ def hover_switch(entry):
     visible window needs no change; a minimized one is restored; an off-screen one is
     fitted back into the view before it is focused.
     """
+    if getattr(entry, 'kind', 'app') != 'app':
+        return None
     windows = entry.windows
     if not windows:
         return None
@@ -173,9 +217,171 @@ def hover_switch(entry):
     return 'restore', windows[0].get('id')
 
 
+def screen_rect(pos, size, view):
+    """(x, y, w, h) on screen for a canvas window. Its position is its centre."""
+    sw, sh, cx, cy, z = view
+    w, h = float(size[0]) * z, float(size[1]) * z
+    x = (float(pos[0]) - cx) * z + sw / 2 - w / 2
+    y = (float(pos[1]) - cy) * z + sh / 2 - h / 2
+    return x, y, w, h
+
+
+def overlaps(rect, other, pad=0.0):
+    ax, ay, aw, ah = rect
+    bx, by, bw, bh = other
+    return ax < bx + bw + pad and ax + aw > bx - pad and ay < by + bh + pad and ay + ah > by - pad
+
+
+def dock_obstructed(windows, view, dock_rect, pad=4.0):
+    """True when a visible window covers the dock area: smart hide slides the dock away."""
+    for win in windows or ():
+        if not isinstance(win, dict) or win.get('minimized'):
+            continue
+        if win.get('is_fullscreen'):
+            return True
+        pos, size = win.get('position'), win.get('size')
+        if not (isinstance(pos, (list, tuple)) and isinstance(size, (list, tuple))
+                and len(pos) == 2 and len(size) == 2):
+            continue
+        try:
+            if overlaps(screen_rect(pos, size, view), dock_rect, pad):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def cycle_target(windows, direction):
+    """Window id to focus when the wheel turns over an app key: +1 next, -1 previous."""
+    wins = [w for w in (windows or ()) if isinstance(w, dict) and w.get('id') is not None]
+    if not wins:
+        return None
+    step = 1 if direction > 0 else -1
+    at = next((i for i, w in enumerate(wins) if w.get('is_focused')), None)
+    if at is None:
+        at = 0 if step > 0 else len(wins) - 1
+    else:
+        at = (at + step) % len(wins)
+    return wins[at].get('id')
+
+
+def _entry_sig(e):
+    return (e.key, e.pin_key, e.desktop_id, e.name, e.shortcut,
+            getattr(e, 'kind', 'app'), getattr(e, 'folder_name', ''),
+            tuple(_entry_sig(c) for c in getattr(e, 'children', ())),
+            tuple((str(w.get('id')), bool(w.get('is_focused')), bool(w.get('minimized')),
+                   str(w.get('title') or '')[:80]) for w in e.windows))
+
+
 def signature(entries) -> tuple:
     """Changes only when the dock has to draw something new."""
-    return tuple((e.key, e.pin_key, e.desktop_id, e.name, e.shortcut,
-                  tuple((str(w.get('id')), bool(w.get('is_focused')), bool(w.get('minimized')),
-                         str(w.get('title') or '')[:80]) for w in e.windows))
-                 for e in entries)
+    return tuple(_entry_sig(e) for e in entries)
+
+
+def layout_keys(layout):
+    """Every app key of a layout, top-level or inside a folder."""
+    out = []
+    for item in layout or ():
+        if not isinstance(item, dict):
+            continue
+        if item.get('type') == 'app' and isinstance(item.get('key'), str):
+            out.append(item['key'])
+        elif item.get('type') == 'folder':
+            out.extend(k for k in item.get('apps') or () if isinstance(k, str))
+    return out
+
+
+def layout_move(layout, src, at):
+    """Move the top-level item at src before index at (given before the removal)."""
+    items = [dict(i) for i in layout or ()]
+    if not (0 <= src < len(items)):
+        return items
+    item = items.pop(src)
+    if at > src:
+        at -= 1
+    at = max(0, min(len(items), int(at)))
+    items.insert(at, item)
+    return items
+
+
+def layout_folder(layout, source_index, target_index, name='Folder'):
+    """Drop the top-level app at source on the app or folder at target."""
+    items = [dict(i) for i in layout or ()]
+    if not (0 <= source_index < len(items) and 0 <= target_index < len(items)) or source_index == target_index:
+        return items
+    src, tgt = items[source_index], items[target_index]
+    if src.get('type') != 'app':
+        return items
+    key = src['key']
+    if tgt.get('type') == 'folder':
+        apps = list(tgt.get('apps', []))
+        if key in apps:
+            return items
+        apps.append(key)
+        items[target_index] = dict(tgt, apps=apps)
+        items.pop(source_index)
+        return items
+    if tgt.get('type') == 'app':
+        if tgt.get('key') == key:
+            return items
+        folder = {'type': 'folder', 'name': name, 'apps': [tgt['key'], key]}
+        items[target_index] = folder
+        items.pop(source_index)
+        return items
+    return items
+
+
+def layout_pin(layout, key, at=None, into=None):
+    """Add a running app to the layout: inside a folder, or before top-level index at."""
+    items = [dict(i) for i in layout or ()]
+    if key in layout_keys(items):
+        return items
+    if into is not None and 0 <= into < len(items) and items[into].get('type') == 'folder':
+        apps = list(items[into].get('apps', [])) + [key]
+        items[into] = dict(items[into], apps=apps)
+        return items
+    pos = len(items) if at is None else max(0, min(len(items), int(at)))
+    items.insert(pos, {'type': 'app', 'key': key})
+    return items
+
+
+def layout_separator(layout, after=None):
+    """Add a separator after top-level index after (before that index when None and after<0)."""
+    items = [dict(i) for i in layout or ()]
+    if after is None:
+        pos = len(items)
+    elif after < 0:
+        pos = 0
+    else:
+        pos = max(0, min(len(items), int(after) + 1))
+    if items and pos > 0 and items[pos - 1].get('type') == 'sep':
+        return items
+    if pos < len(items) and items[pos].get('type') == 'sep':
+        return items
+    if pos == 0 or pos == len(items):
+        return items
+    items.insert(pos, {'type': 'sep'})
+    return items
+
+
+def badge_for(entry, counts):
+    """Waiting notifications for this entry; a folder adds up its apps."""
+    kind = getattr(entry, 'kind', 'app')
+    if kind == 'separator':
+        return 0
+    if kind == 'folder':
+        return sum(badge_for(child, counts) for child in entry.children)
+    if not isinstance(counts, dict) or not counts:
+        return 0
+    targets = set(entry.aliases or ()) | app_keys(entry.name)
+    if entry.desktop_id:
+        targets |= app_keys(entry.desktop_id)
+    if isinstance(entry.key, str) and entry.key.startswith('app:'):
+        targets |= app_keys(entry.key[4:])
+    total = 0
+    for name, count in counts.items():
+        if not isinstance(name, str) or not isinstance(count, (int, float)) or isinstance(count, bool) or count <= 0:
+            continue
+        if app_keys(name) & targets:
+            total += int(count)
+    return min(total, 999)

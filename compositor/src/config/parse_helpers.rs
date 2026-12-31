@@ -319,6 +319,22 @@ pub(super) fn parse_decoration_config(
     };
     let title_bar_motif = match raw.title_bar_motif.as_deref() {
         Some("caribbean") => Some(TitleBarMotif::Caribbean),
+        Some("hud") => Some(TitleBarMotif::Hud),
+        Some("neon") => Some(TitleBarMotif::Neon),
+        Some("print") => Some(TitleBarMotif::Print),
+        Some("deco") => Some(TitleBarMotif::Deco),
+        Some("observatory") => Some(TitleBarMotif::Observatory),
+        Some("cusp") => Some(TitleBarMotif::Cusp),
+        Some("lume") => Some(TitleBarMotif::Lume),
+        Some("plate") => Some(TitleBarMotif::Plate),
+        Some("pebble") => Some(TitleBarMotif::Pebble),
+        Some("zari") => Some(TitleBarMotif::Zari),
+        Some("crenel") => Some(TitleBarMotif::Crenel),
+        Some("posture") => Some(TitleBarMotif::Posture),
+        Some("thorn") => Some(TitleBarMotif::Thorn),
+        Some("soft") => Some(TitleBarMotif::Soft),
+        Some("pill") => Some(TitleBarMotif::Pill),
+        Some("seal") => Some(TitleBarMotif::Seal),
         Some("none") | Some("") | None => None,
         Some(other) => {
             collect_warn(

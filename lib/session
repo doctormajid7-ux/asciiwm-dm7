@@ -23,6 +23,7 @@ exec 7>"$root/.session"
 flock -n 7 || die 'already running'
 /usr/bin/python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import upgrade; upgrade.promote(Path(sys.argv[1]))' "$root" ||
   echo 'AsciiWm: the update could not be used, starting the version before it' >&2
+/usr/bin/python3 "$root/boot_check.py" "$root" || die 'config.toml is invalid and no working default config was found'
 
 export XDG_CURRENT_DESKTOP=asciiwm XDG_SESSION_DESKTOP=asciiwm XDG_SESSION_TYPE=wayland
 if [[ -z ${QT_QPA_PLATFORMTHEME:-} ]]; then

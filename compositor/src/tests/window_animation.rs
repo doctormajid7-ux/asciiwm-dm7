@@ -5989,3 +5989,87 @@ fn a_window_pinned_to_screen_by_rule_opens_normally_with_no_hold() {
 
     tick_until_settled(&mut f);
 }
+
+#[test]
+#[ignore = "needs Mesa surfaceless EGL; run with --include-ignored"]
+fn opening_a_maximized_window_shatters_at_the_fit_rect() {
+    let _gl = super::gl::lock();
+    let Some(renderer) = super::gl::surfaceless_renderer("open max shatter") else {
+        return;
+    };
+    let mut f = Fixture::with_config(config(
+        "[effects]\nopen_animation = \"shatter\"\nclose_animation = \"shatter\"\nanimation_speed = 0.4\n",
+    ));
+    f.skip_baseline_check();
+    let output = f.add_output(1, (1920, 1080));
+    super::gl::install(&mut f, renderer);
+    let id = f.add_client();
+    let pixels = super::render_pixels::solid_bgra(400, 300, [0x30, 0x60, 0xC0, 0xFF], false);
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.set_app_id("a");
+    window.set_maximized();
+    window.commit();
+    f.roundtrip(id);
+    let w = f.client(id).window(&surface);
+    w.set_size(400, 300);
+    w.attach_shm_buffer((400, 300), &pixels);
+    w.ack_last_and_commit();
+    f.double_roundtrip(id);
+    let win = window_by_app_id(&mut f, "a").unwrap();
+    let eid = element_id(&mut f, &win);
+    let fit_loc = f.state().stage.position_of_i32(&win).unwrap().to_f64();
+    let fit_size = win.geometry().size.to_f64();
+    assert!(f.state().stage.is_fit(&win));
+    assert_eq!(
+        f.state().closing_snapshots.len(),
+        0,
+        "no snapshot at the placement rect while the fit is unacked"
+    );
+    assert!(!f.state().opening_snapshot_hides(eid));
+
+    let (fit_w, fit_h) = f
+        .client(id)
+        .window(&surface)
+        .configures_received
+        .last()
+        .unwrap()
+        .1
+        .size;
+    let fit_pixels = super::render_pixels::solid_bgra(fit_w, fit_h, [0x20, 0x80, 0x40, 0xFF], false);
+    let w = f.client(id).window(&surface);
+    w.set_size(fit_w as u16, fit_h as u16);
+    w.attach_shm_buffer((fit_w, fit_h), &fit_pixels);
+    w.ack_last_and_commit();
+    f.double_roundtrip(id);
+    f.state().tick_window_animations(super::TICK);
+    assert_eq!(
+        f.state().closing_snapshots.len(),
+        1,
+        "the open snapshot is taken once the fit size is committed"
+    );
+    assert!(f.state().opening_snapshot_hides(eid));
+    let snap = f.state().closing_snapshots[0].canvas_rect();
+    assert!(
+        snap.loc.x <= fit_loc.x + 1.0
+            && snap.loc.y <= fit_loc.y + 1.0
+            && snap.loc.x + snap.size.w >= fit_loc.x + fit_size.w - 1.0
+            && snap.loc.y + snap.size.h >= fit_loc.y + fit_size.h - 1.0,
+        "the shatter snapshot covers the fit rect: snap={snap:?} fit=({fit_loc:?}, {fit_size:?})"
+    );
+    let mut ticks = 1;
+    while !f.state().closing_snapshots.is_empty() {
+        assert!(ticks < super::MAX_TICKS, "the open snapshot finishes");
+        compose_one_frame(&mut f, &output);
+        f.state().tick_window_animations(super::TICK);
+        ticks += 1;
+    }
+    assert!(ticks > 2, "the open shatter lasts several frames");
+    tick_until_settled(&mut f);
+    assert!(!f.state().opening_snapshot_hides(eid));
+    let visual = f.state().animated_visual(eid, fit_loc, fit_size);
+    assert_eq!(visual.alpha, 1.0);
+    assert_eq!(visual.loc, fit_loc);
+    f.state().render.remove_output(&output.name());
+    super::gl::uninstall(&mut f);
+}

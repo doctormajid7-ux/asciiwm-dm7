@@ -1039,6 +1039,8 @@ WORDS = {
     'Size of window title bar text': 'حجم نص شريط عنوان النوافذ',
     'UI text size': 'حجم نص الواجهة',
     'Text size for menus, settings and cards': 'حجم النص في القوائم والإعدادات والبطاقات',
+    'Settings text size': 'حجم نص الإعدادات',
+    'Text size of this Settings window, without changing its layout': 'حجم نص نافذة الإعدادات دون تغيير تخطيطها',
     'Bar text size': 'حجم الشريط',
     'Size of text and icons in the status bar': 'حجم النص والأيقونات في شريط الحالة',
     'Maximized windows': 'النوافذ المكبّرة',

@@ -2,153 +2,1047 @@
   "midnight": {
     "name": "Midnight",
     "about": "The original navy and teal look",
-    "tagline": "Naval observatory at sea", "icon": "nights_stay",
-    "mode": "dark", "style": "dotmatrix",
-    "bar": {"bg": "#0f1522", "raised": "#212c40", "text": "#edf2ff", "dim": "#9aa8c1", "line": "#33415a"},
+    "tagline": "Naval observatory at sea",
+    "icon": "nights_stay",
+    "mode": "dark",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#0f1522",
+      "raised": "#212c40",
+      "text": "#edf2ff",
+      "dim": "#9aa8c1",
+      "line": "#33415a"
+    },
     "accent": "#86e0d1",
-    "windows": {"bg_color": "#202638", "fg_color": "#e5e9f7", "corner_radius": 16, "title_bar_style": "ascii",
-                "border_width": 0, "border_color": "#33415a", "border_color_focused": "#86e0d1", "shadow": true}
+    "windows": {
+      "bg_color": "#202638",
+      "fg_color": "#e5e9f7",
+      "corner_radius": 16,
+      "title_bar_style": "ascii",
+      "border_width": 0,
+      "border_color": "#33415a",
+      "border_color_focused": "#86e0d1",
+      "shadow": true
+    }
   },
   "lickintosh": {
     "name": "Lickintosh",
     "about": "Clear light glass, soft blue accent and round windows",
-    "tagline": "1984 beige computer", "icon": "computer",
-    "mode": "light", "style": "dotmatrix",
-    "bar": {"bg": "#f1f4fa", "raised": "#ffffff", "text": "#1c1f26", "dim": "#5d6a7e", "line": "#c9d3e2"},
+    "tagline": "1984 beige computer",
+    "icon": "computer",
+    "mode": "light",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#f1f4fa",
+      "raised": "#ffffff",
+      "text": "#1c1f26",
+      "dim": "#5d6a7e",
+      "line": "#c9d3e2"
+    },
     "accent": "#0a84ff",
-    "windows": {"bg_color": "#f4f6fb", "fg_color": "#1c1f26", "corner_radius": 20, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#c9d3e2", "border_color_focused": "#0a84ff", "shadow": true}
+    "windows": {
+      "bg_color": "#f4f6fb",
+      "fg_color": "#1c1f26",
+      "corner_radius": 20,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#c9d3e2",
+      "border_color_focused": "#0a84ff",
+      "shadow": true
+    }
   },
   "lickintosh-dark": {
     "name": "Lickintosh Dark",
     "about": "Dark glass with the same blue accent",
-    "tagline": "Smoked graphite glass", "icon": "desktop_windows",
-    "mode": "dark", "style": "dotmatrix",
-    "bar": {"bg": "#15171d", "raised": "#252932", "text": "#f4f6fb", "dim": "#9aa5b8", "line": "#353b49"},
+    "tagline": "Smoked graphite glass",
+    "icon": "desktop_windows",
+    "mode": "dark",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#15171d",
+      "raised": "#252932",
+      "text": "#f4f6fb",
+      "dim": "#9aa5b8",
+      "line": "#353b49"
+    },
     "accent": "#0a84ff",
-    "windows": {"bg_color": "#1c1f26", "fg_color": "#f4f6fb", "corner_radius": 20, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#353b49", "border_color_focused": "#0a84ff", "shadow": true}
+    "windows": {
+      "bg_color": "#1c1f26",
+      "fg_color": "#f4f6fb",
+      "corner_radius": 20,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#353b49",
+      "border_color_focused": "#0a84ff",
+      "shadow": true
+    }
   },
   "sakura": {
     "name": "Sakura",
     "about": "Soft pink light with bright petals",
-    "tagline": "Spring washi paper", "icon": "local_florist",
-    "mode": "light", "style": "dotmatrix",
-    "bar": {"bg": "#fbebf1", "raised": "#fff7fa", "text": "#3b2230", "dim": "#8a6478", "line": "#e8c6d4"},
+    "tagline": "Spring washi paper",
+    "icon": "local_florist",
+    "mode": "light",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#fbebf1",
+      "raised": "#fff7fa",
+      "text": "#3b2230",
+      "dim": "#8a6478",
+      "line": "#e8c6d4"
+    },
     "accent": "#ff5f96",
-    "windows": {"bg_color": "#fceef4", "fg_color": "#3b2230", "corner_radius": 18, "title_bar_style": "ascii",
-                "border_width": 1, "border_color": "#e8c6d4", "border_color_focused": "#ff5f96", "shadow": true}
+    "windows": {
+      "bg_color": "#fceef4",
+      "fg_color": "#3b2230",
+      "corner_radius": 18,
+      "title_bar_style": "ascii",
+      "border_width": 1,
+      "border_color": "#e8c6d4",
+      "border_color_focused": "#ff5f96",
+      "shadow": true
+    }
   },
   "forest": {
     "name": "Forest",
     "about": "Deep green night with a bright leaf accent",
-    "tagline": "Mossy bark and fireflies", "icon": "forest",
-    "mode": "dark", "style": "dotmatrix",
-    "bar": {"bg": "#0d1a14", "raised": "#1a2f24", "text": "#e9f7ee", "dim": "#8fb39e", "line": "#2c4a3a"},
+    "tagline": "Mossy bark and fireflies",
+    "icon": "forest",
+    "mode": "dark",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#0d1a14",
+      "raised": "#1a2f24",
+      "text": "#e9f7ee",
+      "dim": "#8fb39e",
+      "line": "#2c4a3a"
+    },
     "accent": "#62d99a",
-    "windows": {"bg_color": "#13261c", "fg_color": "#e9f7ee", "corner_radius": 16, "title_bar_style": "ascii",
-                "border_width": 1, "border_color": "#2c4a3a", "border_color_focused": "#62d99a", "shadow": true}
+    "windows": {
+      "bg_color": "#13261c",
+      "fg_color": "#e9f7ee",
+      "corner_radius": 16,
+      "title_bar_style": "ascii",
+      "border_width": 1,
+      "border_color": "#2c4a3a",
+      "border_color_focused": "#62d99a",
+      "shadow": true
+    }
   },
   "amber": {
     "name": "Amber",
     "about": "Warm brown with a sunset accent",
-    "tagline": "1970s sunset radio", "icon": "radio",
-    "mode": "dark", "style": "dotmatrix",
-    "bar": {"bg": "#1c140d", "raised": "#33261a", "text": "#fff1dc", "dim": "#c2a888", "line": "#5a4530"},
+    "tagline": "1970s sunset radio",
+    "icon": "radio",
+    "mode": "dark",
+    "style": "dotmatrix",
+    "bar": {
+      "bg": "#1c140d",
+      "raised": "#33261a",
+      "text": "#fff1dc",
+      "dim": "#c2a888",
+      "line": "#5a4530"
+    },
     "accent": "#ffb454",
-    "windows": {"bg_color": "#2a1e14", "fg_color": "#fff1dc", "corner_radius": 14, "title_bar_style": "ascii",
-                "border_width": 1, "border_color": "#5a4530", "border_color_focused": "#ffb454", "shadow": true}
+    "windows": {
+      "bg_color": "#2a1e14",
+      "fg_color": "#fff1dc",
+      "corner_radius": 14,
+      "title_bar_style": "ascii",
+      "border_width": 1,
+      "border_color": "#5a4530",
+      "border_color_focused": "#ffb454",
+      "shadow": true
+    }
   },
   "paper": {
     "name": "Paper",
     "about": "Warm matte paper, serif titles, thin rules and square controls",
-    "tagline": "Letterpress atelier", "icon": "description",
-    "mode": "light", "style": "paper",
-    "bar": {"bg": "#f4efe4", "raised": "#fcf9f1", "text": "#2a241c", "dim": "#6b6052", "line": "#d6cbb8"},
+    "tagline": "Letterpress atelier",
+    "icon": "description",
+    "mode": "light",
+    "style": "paper",
+    "bar": {
+      "bg": "#f4efe4",
+      "raised": "#fcf9f1",
+      "text": "#2a241c",
+      "dim": "#6b6052",
+      "line": "#d6cbb8"
+    },
     "accent": "#a8431f",
-    "windows": {"bg_color": "#f8f4ea", "fg_color": "#2a241c", "corner_radius": 4, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#d6cbb8", "border_color_focused": "#a8431f", "shadow": true}
+    "windows": {
+      "bg_color": "#f8f4ea",
+      "fg_color": "#2a241c",
+      "corner_radius": 4,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#d6cbb8",
+      "border_color_focused": "#a8431f",
+      "shadow": true
+    }
   },
   "ink": {
     "name": "Ink",
     "about": "Charcoal paper twin of Paper with warm serif titles and thin rules",
-    "tagline": "Caribbean chart table", "icon": "history_edu",
-    "mode": "dark", "style": "paper",
-    "motif": "caribbean", "icon_pack": "ink-pirate", "title_bar_motif": "caribbean",
-    "fonts": {"display": "Pirata One", "brand": "Pirata One", "title": "IM Fell English"},
-    "bar": {"bg": "#1f1b16", "raised": "#2b251f", "text": "#eee6d6", "dim": "#b3a58e", "line": "#4d4235"},
+    "tagline": "Caribbean chart table",
+    "icon": "history_edu",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "caribbean",
+    "icon_pack": "ink-pirate",
+    "title_bar_motif": "caribbean",
+    "fonts": {
+      "display": "Pirata One",
+      "brand": "Pirata One",
+      "title": "IM Fell English"
+    },
+    "bar": {
+      "bg": "#1f1b16",
+      "raised": "#2b251f",
+      "text": "#eee6d6",
+      "dim": "#b3a58e",
+      "line": "#4d4235"
+    },
     "accent": "#d99a4e",
-    "windows": {"bg_color": "#241f1a", "fg_color": "#eee6d6", "corner_radius": 4, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#4d4235", "border_color_focused": "#d99a4e", "shadow": true}
+    "windows": {
+      "bg_color": "#241f1a",
+      "fg_color": "#eee6d6",
+      "corner_radius": 4,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#4d4235",
+      "border_color_focused": "#d99a4e",
+      "shadow": true
+    }
   },
   "slate": {
     "name": "Slate",
     "about": "Neutral light slate with soft rounded corners and outline icons",
-    "tagline": "Architectural blueprint", "icon": "straighten",
-    "mode": "light", "style": "slate",
-    "bar": {"bg": "#eceef2", "raised": "#ffffff", "text": "#171a1f", "dim": "#5b6472", "line": "#cfd5de"},
+    "tagline": "Architectural blueprint",
+    "icon": "straighten",
+    "mode": "light",
+    "style": "slate",
+    "bar": {
+      "bg": "#eceef2",
+      "raised": "#ffffff",
+      "text": "#171a1f",
+      "dim": "#5b6472",
+      "line": "#cfd5de"
+    },
     "accent": "#2f6fde",
-    "windows": {"bg_color": "#f3f4f7", "fg_color": "#171a1f", "corner_radius": 8, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#cfd5de", "border_color_focused": "#2f6fde", "shadow": true}
+    "windows": {
+      "bg_color": "#f3f4f7",
+      "fg_color": "#171a1f",
+      "corner_radius": 8,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#cfd5de",
+      "border_color_focused": "#2f6fde",
+      "shadow": true
+    }
   },
   "graphite": {
     "name": "Graphite",
     "about": "Neutral dark graphite twin of Slate with a calm blue accent",
-    "tagline": "Dark technical carbon", "icon": "grid_on",
-    "mode": "dark", "style": "slate",
-    "bar": {"bg": "#17191d", "raised": "#22252b", "text": "#eceff3", "dim": "#9aa3b0", "line": "#343a44"},
+    "tagline": "Dark technical carbon",
+    "icon": "grid_on",
+    "mode": "dark",
+    "style": "slate",
+    "bar": {
+      "bg": "#17191d",
+      "raised": "#22252b",
+      "text": "#eceff3",
+      "dim": "#9aa3b0",
+      "line": "#343a44"
+    },
     "accent": "#6ea8ff",
-    "windows": {"bg_color": "#1d2025", "fg_color": "#eceff3", "corner_radius": 8, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#343a44", "border_color_focused": "#6ea8ff", "shadow": true}
+    "windows": {
+      "bg_color": "#1d2025",
+      "fg_color": "#eceff3",
+      "corner_radius": 8,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#343a44",
+      "border_color_focused": "#6ea8ff",
+      "shadow": true
+    }
   },
   "phosphor-green": {
     "name": "Phosphor Green",
     "about": "Green terminal phosphor with monospace type, scanlines and square frames",
-    "tagline": "Green radar terminal", "icon": "terminal",
-    "mode": "dark", "style": "phosphor",
-    "bar": {"bg": "#06120a", "raised": "#0c2114", "text": "#b8ffd0", "dim": "#5fae7c", "line": "#1c4a2c"},
+    "tagline": "Green radar terminal",
+    "icon": "terminal",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#06120a",
+      "raised": "#0c2114",
+      "text": "#b8ffd0",
+      "dim": "#5fae7c",
+      "line": "#1c4a2c"
+    },
     "accent": "#4dff88",
-    "windows": {"bg_color": "#08170d", "fg_color": "#b8ffd0", "corner_radius": 0, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#1c4a2c", "border_color_focused": "#4dff88", "shadow": false}
+    "windows": {
+      "bg_color": "#08170d",
+      "fg_color": "#b8ffd0",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#1c4a2c",
+      "border_color_focused": "#4dff88",
+      "shadow": false
+    }
   },
   "amber-crt": {
     "name": "Amber CRT",
     "about": "Amber terminal tube with monospace type, scanlines and square frames",
-    "tagline": "Vintage amber monitor", "icon": "tv",
-    "mode": "dark", "style": "phosphor",
-    "bar": {"bg": "#150d03", "raised": "#261806", "text": "#ffd9a0", "dim": "#c08d4a", "line": "#543414"},
+    "tagline": "Vintage amber monitor",
+    "icon": "tv",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#150d03",
+      "raised": "#261806",
+      "text": "#ffd9a0",
+      "dim": "#c08d4a",
+      "line": "#543414"
+    },
     "accent": "#ffb000",
-    "windows": {"bg_color": "#1b1104", "fg_color": "#ffd9a0", "corner_radius": 0, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#543414", "border_color_focused": "#ffb000", "shadow": false}
+    "windows": {
+      "bg_color": "#1b1104",
+      "fg_color": "#ffd9a0",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#543414",
+      "border_color_focused": "#ffb000",
+      "shadow": false
+    }
   },
   "paper-crt": {
     "name": "Paper CRT",
     "about": "Light printout terminal: cream paper, green ink, scanlines and square frames",
-    "tagline": "Light e-ink terminal", "icon": "article",
-    "mode": "light", "style": "phosphor",
-    "bar": {"bg": "#eef2e6", "raised": "#fafcf5", "text": "#17301f", "dim": "#58705e", "line": "#b9c9b6"},
+    "tagline": "Light e-ink terminal",
+    "icon": "article",
+    "mode": "light",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#eef2e6",
+      "raised": "#fafcf5",
+      "text": "#17301f",
+      "dim": "#58705e",
+      "line": "#b9c9b6"
+    },
     "accent": "#1f8a4c",
-    "windows": {"bg_color": "#f3f7ec", "fg_color": "#17301f", "corner_radius": 0, "title_bar_style": "plain",
-                "border_width": 1, "border_color": "#b9c9b6", "border_color_focused": "#1f8a4c", "shadow": false}
+    "windows": {
+      "bg_color": "#f3f7ec",
+      "fg_color": "#17301f",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#b9c9b6",
+      "border_color_focused": "#1f8a4c",
+      "shadow": false
+    }
   },
   "brutal": {
     "name": "Brutal",
     "about": "Thick black borders, hard offset shadows, square corners and bold orange",
-    "tagline": "Swiss punk poster", "icon": "campaign",
-    "mode": "light", "style": "brutal",
-    "bar": {"bg": "#f2efe6", "raised": "#ffffff", "text": "#0d0d0d", "dim": "#3f3f3f", "line": "#0d0d0d"},
+    "tagline": "Swiss punk poster",
+    "icon": "campaign",
+    "mode": "light",
+    "style": "brutal",
+    "bar": {
+      "bg": "#f2efe6",
+      "raised": "#ffffff",
+      "text": "#0d0d0d",
+      "dim": "#3f3f3f",
+      "line": "#0d0d0d"
+    },
     "accent": "#d92d00",
-    "windows": {"bg_color": "#f7f4ec", "fg_color": "#0d0d0d", "corner_radius": 0, "title_bar_style": "plain",
-                "border_width": 3, "border_color": "#0d0d0d", "border_color_focused": "#d92d00", "shadow": false}
+    "windows": {
+      "bg_color": "#f7f4ec",
+      "fg_color": "#0d0d0d",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 3,
+      "border_color": "#0d0d0d",
+      "border_color_focused": "#d92d00",
+      "shadow": false
+    }
   },
   "brutal-ink": {
     "name": "Brutal Ink",
     "about": "Black brutal twin with bone borders, hard offset shadows and yellow accent",
-    "tagline": "Black-and-yellow zine", "icon": "bolt",
-    "mode": "dark", "style": "brutal",
-    "bar": {"bg": "#0d0d0d", "raised": "#1c1c1c", "text": "#f5f2e8", "dim": "#b9b5aa", "line": "#d8d3c6"},
+    "tagline": "Black-and-yellow zine",
+    "icon": "bolt",
+    "mode": "dark",
+    "style": "brutal",
+    "bar": {
+      "bg": "#0d0d0d",
+      "raised": "#1c1c1c",
+      "text": "#f5f2e8",
+      "dim": "#b9b5aa",
+      "line": "#d8d3c6"
+    },
     "accent": "#ffd400",
-    "windows": {"bg_color": "#141414", "fg_color": "#f5f2e8", "corner_radius": 0, "title_bar_style": "plain",
-                "border_width": 3, "border_color": "#d8d3c6", "border_color_focused": "#ffd400", "shadow": false}
+    "windows": {
+      "bg_color": "#141414",
+      "fg_color": "#f5f2e8",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 3,
+      "border_color": "#d8d3c6",
+      "border_color_focused": "#ffd400",
+      "shadow": false
+    }
+  },
+  "hud": {
+    "name": "HUD",
+    "about": "Arcade HUD: sharp dark panels, chamfered islands and an amber level readout",
+    "tagline": "Arcade HUD desktop",
+    "icon": "sports_esports",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "hud",
+    "title_bar_motif": "hud",
+    "bar": {
+      "bg": "#0c1014",
+      "raised": "#16202a",
+      "text": "#f2f7fb",
+      "dim": "#9db0c0",
+      "line": "#2a3b49"
+    },
+    "accent": "#ffb000",
+    "windows": {
+      "bg_color": "#101820",
+      "fg_color": "#f2f7fb",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#2a3b49",
+      "border_color_focused": "#ffb000",
+      "shadow": false
+    },
+    "fonts": {
+      "display": "Orbitron",
+      "brand": "Orbitron",
+      "title": "JetBrains Mono",
+      "ui": "JetBrains Mono",
+      "mono": "JetBrains Mono"
+    },
+    "accent2": "#2ce8ff"
+  },
+  "neon-noir": {
+    "name": "Neon Noir",
+    "about": "Rain-slick night city: cut corners, magenta neon and a cyan line",
+    "tagline": "Cyberpunk city desktop",
+    "icon": "electric_bolt",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "neon",
+    "title_bar_motif": "neon",
+    "bar": {
+      "bg": "#0b0714",
+      "raised": "#171026",
+      "text": "#f6e9ff",
+      "dim": "#a996c2",
+      "line": "#3b2758"
+    },
+    "accent": "#ff2fb3",
+    "windows": {
+      "bg_color": "#120a1f",
+      "fg_color": "#f6e9ff",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#3b2758",
+      "border_color_focused": "#ff2fb3",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Chakra Petch",
+      "brand": "Chakra Petch",
+      "title": "Chakra Petch",
+      "ui": "Rubik",
+      "mono": "JetBrains Mono"
+    },
+    "accent2": "#22e6ff"
+  },
+  "broadsheet": {
+    "name": "Broadsheet",
+    "about": "The morning paper: newsprint panels, ruled titles and spot red ink",
+    "tagline": "Newsprint desktop",
+    "icon": "newspaper",
+    "mode": "light",
+    "style": "paper",
+    "motif": "print",
+    "title_bar_motif": "print",
+    "fonts": {
+      "display": "Playfair Display",
+      "brand": "Old Standard TT",
+      "title": "Old Standard TT",
+      "ui": "Old Standard TT",
+      "mono": "Old Standard TT"
+    },
+    "bar": {
+      "bg": "#ece6d6",
+      "raised": "#f7f3e8",
+      "text": "#17140f",
+      "dim": "#5a5346",
+      "line": "#b7ae98"
+    },
+    "accent": "#b3261e",
+    "windows": {
+      "bg_color": "#f1ecdd",
+      "fg_color": "#17140f",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#17140f",
+      "border_color_focused": "#b3261e",
+      "shadow": false
+    },
+    "accent2": "#17140f"
+  },
+  "art-deco": {
+    "name": "Art Deco",
+    "about": "Black lacquer and gilt hairlines with stepped corners and spaced capitals",
+    "tagline": "Jazz Age skyline desktop",
+    "icon": "diamond",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "deco",
+    "title_bar_motif": "deco",
+    "bar": {
+      "bg": "#0b0b0e",
+      "raised": "#16161c",
+      "text": "#f5e9c8",
+      "dim": "#b3a583",
+      "line": "#4a3f24"
+    },
+    "accent": "#c9a227",
+    "windows": {
+      "bg_color": "#101014",
+      "fg_color": "#f5e9c8",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#4a3f24",
+      "border_color_focused": "#c9a227",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Poiret One",
+      "brand": "Josefin Sans",
+      "title": "Josefin Sans",
+      "ui": "Josefin Sans",
+      "mono": "Josefin Sans"
+    },
+    "accent2": "#e8c65a"
+  },
+  "observatory": {
+    "name": "Observatory",
+    "about": "Night-blue glass, brass rules and graduated scale ticks",
+    "tagline": "Brass stargazer desktop",
+    "icon": "public",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "observatory",
+    "title_bar_motif": "observatory",
+    "fonts": {
+      "display": "IM FELL English SC",
+      "brand": "IM FELL English SC",
+      "title": "IM FELL English SC",
+      "ui": "EB Garamond",
+      "mono": "EB Garamond"
+    },
+    "bar": {
+      "bg": "#0c1320",
+      "raised": "#172235",
+      "text": "#e9eef7",
+      "dim": "#9eabc2",
+      "line": "#2c3e5a"
+    },
+    "accent": "#b98a3e",
+    "windows": {
+      "bg_color": "#111b2c",
+      "fg_color": "#e9eef7",
+      "corner_radius": 8,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#2c3e5a",
+      "border_color_focused": "#b98a3e",
+      "shadow": true
+    },
+    "accent2": "#d8ab5c"
+  },
+  "cathedral": {
+    "name": "Cathedral",
+    "about": "Stained glass at vespers: cusped corners, leaded two-tone rules and jewel red",
+    "tagline": "Gothic stained-glass desktop",
+    "icon": "church",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "cathedral",
+    "title_bar_motif": "cusp",
+    "fonts": {
+      "display": "UnifrakturMaguntia",
+      "brand": "Grenze Gotisch",
+      "title": "Grenze Gotisch",
+      "ui": "Alegreya",
+      "mono": "Alegreya"
+    },
+    "bar": {
+      "bg": "#0d0a12",
+      "raised": "#1a1424",
+      "text": "#f2e9e0",
+      "dim": "#b0a3b8",
+      "line": "#33263f"
+    },
+    "accent": "#b0304a",
+    "windows": {
+      "bg_color": "#130e1b",
+      "fg_color": "#f2e9e0",
+      "corner_radius": 3,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#33263f",
+      "border_color_focused": "#b0304a",
+      "shadow": true
+    },
+    "accent2": "#4b7bd6"
+  },
+  "abyss": {
+    "name": "Abyss",
+    "about": "Deep-sea glass with a lume teal glow and rounded capsules",
+    "tagline": "Deep-sea trench desktop",
+    "icon": "waves",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "abyss",
+    "title_bar_motif": "lume",
+    "bar": {
+      "bg": "#061418",
+      "raised": "#0e2429",
+      "text": "#e6f7f5",
+      "dim": "#8fb3b3",
+      "line": "#1e4148"
+    },
+    "accent": "#86e0d1",
+    "windows": {
+      "bg_color": "#0a1c21",
+      "fg_color": "#e6f7f5",
+      "corner_radius": 14,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#1e4148",
+      "border_color_focused": "#86e0d1",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Michroma",
+      "brand": "B612",
+      "title": "B612",
+      "ui": "B612",
+      "mono": "B612"
+    },
+    "accent2": "#45c8e0"
+  },
+  "wasteland": {
+    "name": "Wasteland",
+    "about": "Riveted scrap plates, hazard-stripe amber and stencilled capitals",
+    "tagline": "Post-apocalyptic desktop",
+    "icon": "local_fire_department",
+    "mode": "dark",
+    "style": "brutal",
+    "motif": "wasteland",
+    "title_bar_motif": "plate",
+    "bar": {
+      "bg": "#14110c",
+      "raised": "#221c13",
+      "text": "#f5ecd8",
+      "dim": "#b9aa8c",
+      "line": "#5e4a32"
+    },
+    "accent": "#ffb000",
+    "windows": {
+      "bg_color": "#1a160f",
+      "fg_color": "#f5ecd8",
+      "corner_radius": 1,
+      "title_bar_style": "plain",
+      "border_width": 2,
+      "border_color": "#5e4a32",
+      "border_color_focused": "#ffb000",
+      "shadow": false
+    },
+    "fonts": {
+      "display": "Stardos Stencil",
+      "brand": "Big Shoulders Stencil",
+      "title": "Big Shoulders Stencil",
+      "ui": "Barlow Semi Condensed",
+      "mono": "Barlow Semi Condensed"
+    },
+    "accent2": "#b5532a"
+  },
+  "wabi-sabi": {
+    "name": "Wabi-sabi",
+    "about": "Washi paper, pebble corners and a seam of kintsugi gold",
+    "tagline": "Traditional Japanese desktop",
+    "icon": "spa",
+    "mode": "light",
+    "style": "paper",
+    "motif": "wabi-sabi",
+    "title_bar_motif": "pebble",
+    "fonts": {
+      "display": "Noto Serif CJK JP",
+      "brand": "Noto Serif CJK JP",
+      "title": "Noto Serif CJK JP",
+      "ui": "Noto Serif CJK JP",
+      "mono": "Noto Serif CJK JP"
+    },
+    "bar": {
+      "bg": "#ece5d8",
+      "raised": "#f6f1e7",
+      "text": "#262019",
+      "dim": "#6b6050",
+      "line": "#c9bca6"
+    },
+    "accent": "#8a6f4d",
+    "windows": {
+      "bg_color": "#f1ebdf",
+      "fg_color": "#262019",
+      "corner_radius": 10,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#c9bca6",
+      "border_color_focused": "#8a6f4d",
+      "shadow": true
+    },
+    "accent2": "#c99a3e"
+  },
+  "devaloka": {
+    "name": "Devaloka",
+    "about": "Marigold gold and lacquer red with a temple-border band",
+    "tagline": "Indian mythology desktop",
+    "icon": "sunny",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "devaloka",
+    "title_bar_motif": "zari",
+    "fonts": {
+      "display": "Eczar",
+      "brand": "Eczar",
+      "title": "Eczar",
+      "ui": "Tiro Devanagari Sanskrit",
+      "mono": "Tiro Devanagari Sanskrit"
+    },
+    "bar": {
+      "bg": "#170b0a",
+      "raised": "#2a1511",
+      "text": "#fbead2",
+      "dim": "#c9a98e",
+      "line": "#55302a"
+    },
+    "accent": "#f2a33a",
+    "windows": {
+      "bg_color": "#20100d",
+      "fg_color": "#fbead2",
+      "corner_radius": 6,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#55302a",
+      "border_color_focused": "#f2a33a",
+      "shadow": true
+    },
+    "accent2": "#b63a2e"
+  },
+  "siege": {
+    "name": "Siege",
+    "about": "A castle at war: crenellated plates, burnished steel and heraldic red",
+    "tagline": "Medieval war desktop",
+    "icon": "castle",
+    "mode": "dark",
+    "style": "brutal",
+    "motif": "siege",
+    "title_bar_motif": "crenel",
+    "fonts": {
+      "display": "Germania One",
+      "brand": "Germania One",
+      "title": "Germania One",
+      "ui": "Texturina",
+      "mono": "Texturina"
+    },
+    "bar": {
+      "bg": "#121214",
+      "raised": "#1f1f24",
+      "text": "#f2eadf",
+      "dim": "#b0aaa0",
+      "line": "#4a4a52"
+    },
+    "accent": "#d0363f",
+    "windows": {
+      "bg_color": "#17171a",
+      "fg_color": "#f2eadf",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 2,
+      "border_color": "#6b6b75",
+      "border_color_focused": "#d0363f",
+      "shadow": false
+    },
+    "accent2": "#a9a38f"
+  },
+  "sekiro": {
+    "name": "Sekiro",
+    "about": "Ashina at dusk: ash-black paper, deathblow red and a posture gauge",
+    "tagline": "Shinobi desktop",
+    "icon": "shield",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "sekiro",
+    "title_bar_motif": "posture",
+    "fonts": {
+      "display": "Zen Old Mincho",
+      "brand": "Zen Old Mincho",
+      "title": "Zen Old Mincho",
+      "ui": "Spectral",
+      "mono": "Spectral"
+    },
+    "bar": {
+      "bg": "#0e0c0a",
+      "raised": "#1d1814",
+      "text": "#f0e8dc",
+      "dim": "#b3a696",
+      "line": "#3e342b"
+    },
+    "accent": "#e0463a",
+    "windows": {
+      "bg_color": "#15120e",
+      "fg_color": "#f0e8dc",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#3e342b",
+      "border_color_focused": "#e0463a",
+      "shadow": true
+    },
+    "accent2": "#d8b071"
+  },
+  "grimoire": {
+    "name": "Grimoire",
+    "about": "A necromancer's book by candlelight: ink black, bone text and witchfire green",
+    "tagline": "Dark-magic desktop",
+    "icon": "auto_stories",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "grimoire",
+    "title_bar_motif": "thorn",
+    "fonts": {
+      "display": "Metamorphous",
+      "brand": "Metamorphous",
+      "title": "Metamorphous",
+      "ui": "Spectral",
+      "mono": "Spectral"
+    },
+    "bar": {
+      "bg": "#0b0d09",
+      "raised": "#171a12",
+      "text": "#ece7d6",
+      "dim": "#aba895",
+      "line": "#33382a"
+    },
+    "accent": "#8fd14f",
+    "windows": {
+      "bg_color": "#11140d",
+      "fg_color": "#ece7d6",
+      "corner_radius": 2,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#33382a",
+      "border_color_focused": "#8fd14f",
+      "shadow": true
+    },
+    "accent2": "#c9b27a"
+  },
+  "still": {
+    "name": "Still",
+    "about": "Calm and uncluttered: soft corners, gentle shadows and light type",
+    "tagline": "Quiet, minimal desktop",
+    "icon": "circle",
+    "mode": "dark",
+    "style": "paper",
+    "motif": "still",
+    "title_bar_motif": "soft",
+    "bar": {
+      "bg": "#121417",
+      "raised": "#1c1f24",
+      "text": "#e8ebef",
+      "dim": "#9aa0a8",
+      "line": "#2e333a"
+    },
+    "accent": "#9aa0a6",
+    "windows": {
+      "bg_color": "#16191d",
+      "fg_color": "#e8ebef",
+      "corner_radius": 14,
+      "title_bar_style": "plain",
+      "border_width": 0,
+      "border_color": "#2e333a",
+      "border_color_focused": "#9aa0a6",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Adwaita Sans",
+      "brand": "Adwaita Sans",
+      "title": "Adwaita Sans",
+      "ui": "Adwaita Sans",
+      "mono": "Adwaita Sans"
+    },
+    "accent2": "#c9ced6"
+  },
+  "astral": {
+    "name": "Astral",
+    "about": "A still starfield: pill islands, hairline rules and a nebula blue accent",
+    "tagline": "Deep-space desktop",
+    "icon": "rocket_launch",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "astral",
+    "title_bar_motif": "pill",
+    "bar": {
+      "bg": "#0a0e1c",
+      "raised": "#151c34",
+      "text": "#eaf0ff",
+      "dim": "#9aa6c9",
+      "line": "#2a365e"
+    },
+    "accent": "#7aa2ff",
+    "windows": {
+      "bg_color": "#0f1528",
+      "fg_color": "#eaf0ff",
+      "corner_radius": 18,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#2a365e",
+      "border_color_focused": "#7aa2ff",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Adwaita Sans",
+      "brand": "Adwaita Sans",
+      "title": "Adwaita Sans",
+      "ui": "Adwaita Sans",
+      "mono": "JetBrains Mono"
+    },
+    "accent2": "#b9ccff"
+  },
+  "cave-abode": {
+    "name": "Cave Abode",
+    "about": "Mist and ink: pale washi surfaces, seal-cut corners and jade green rules",
+    "tagline": "Ink-wash cultivation desktop",
+    "icon": "landscape",
+    "mode": "light",
+    "style": "paper",
+    "motif": "cave-abode",
+    "title_bar_motif": "seal",
+    "fonts": {
+      "display": "Noto Serif",
+      "brand": "Noto Serif",
+      "title": "Noto Serif",
+      "ui": "Noto Serif",
+      "mono": "Noto Serif"
+    },
+    "bar": {
+      "bg": "#e9e6da",
+      "raised": "#f4f2e8",
+      "text": "#1e2622",
+      "dim": "#5f6b62",
+      "line": "#bcb9a8"
+    },
+    "accent": "#3f6b4f",
+    "windows": {
+      "bg_color": "#efede2",
+      "fg_color": "#1e2622",
+      "corner_radius": 4,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#bcb9a8",
+      "border_color_focused": "#3f6b4f",
+      "shadow": true
+    },
+    "accent2": "#2d3a33"
+  },
+  "caelestia": {
+    "name": "Caelestia",
+    "about": "Material You dust: rose-tinted surfaces, pill islands and soft elevation",
+    "tagline": "Fluid Material You desktop",
+    "icon": "auto_awesome",
+    "mode": "dark",
+    "style": "slate",
+    "motif": "caelestia",
+    "title_bar_motif": "pill",
+    "bar": {
+      "bg": "#191114",
+      "raised": "#261d20",
+      "text": "#efdfe2",
+      "dim": "#d5c2c6",
+      "line": "#514347"
+    },
+    "accent": "#ffb0ca",
+    "accent2": "#f0bc95",
+    "windows": {
+      "bg_color": "#191114",
+      "fg_color": "#efdfe2",
+      "corner_radius": 20,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#514347",
+      "border_color_focused": "#ffb0ca",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Google Sans Flex",
+      "brand": "Google Sans Flex",
+      "title": "Google Sans Flex",
+      "ui": "Google Sans Flex",
+      "mono": "JetBrains Mono"
+    }
+  },
+  "caelestia-light": {
+    "name": "Caelestia Light",
+    "about": "Light Material You: porcelain rose surfaces, pill islands and plum accent",
+    "tagline": "Airy Material You desktop",
+    "icon": "auto_awesome",
+    "mode": "light",
+    "style": "slate",
+    "motif": "caelestia",
+    "title_bar_motif": "pill",
+    "bar": {
+      "bg": "#fff8f8",
+      "raised": "#f4e6e9",
+      "text": "#22191c",
+      "dim": "#5d4a4f",
+      "line": "#d8c2c6"
+    },
+    "accent": "#8b4a62",
+    "accent2": "#8a5a36",
+    "windows": {
+      "bg_color": "#fff8f8",
+      "fg_color": "#22191c",
+      "corner_radius": 20,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#d8c2c6",
+      "border_color_focused": "#8b4a62",
+      "shadow": true
+    },
+    "fonts": {
+      "display": "Google Sans Flex",
+      "brand": "Google Sans Flex",
+      "title": "Google Sans Flex",
+      "ui": "Google Sans Flex",
+      "mono": "JetBrains Mono"
+    }
   }
 }

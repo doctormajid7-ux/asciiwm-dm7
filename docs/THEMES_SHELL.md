@@ -138,3 +138,40 @@ Astral and Still can wait if one is enough.
    Art Deco, Observatory.
 3. Phase B: Cathedral, Abyss, Wasteland, Wabi-sabi.
 4. Phase C only after review of the above.
+
+
+## 6. Fidelity map
+
+The 16 shell motifs now take their bar shape, fonts, weights, spacing, borders and
+secondary accent from the upstream `DesktopTheme.qml` entries. Fonts not published
+under OFL (Fragile Bombers, KogniGear, ESPACION) use close OFL faces: Chakra Petch,
+Rubik and Adwaita Sans. Everything listed here ships in `assets/fonts/` with its
+licence file.
+
+| Motif | Shape | Title font (weight) | UI font | Display font | Secondary accent |
+| --- | --- | --- | --- | --- | --- |
+| HUD | chamfer TL/BR | JetBrains Mono (SemiBold) | JetBrains Mono | Orbitron | cyan |
+| Neon Noir | cut TR | Rubik (Medium) | Rubik | Chakra Petch | cyan |
+| Broadsheet | print | Old Standard TT (Bold, caps) | Old Standard TT | Playfair Display | ink |
+| Art Deco | deco (caps) | Josefin Sans (SemiBold) | Josefin Sans | Poiret One | gold |
+| Observatory | scale | IM FELL English SC | EB Garamond | Michroma | brass |
+| Cathedral | cusp (trefoil) | Grenze Gotisch (Medium) | Alegreya | UnifrakturMaguntia | blue |
+| Abyss | lume (caps) | B612 (Bold) | B612 | Michroma | cyan |
+| Wasteland | plate (caps) | Big Shoulders Stencil (Bold) | Barlow Semi Condensed | Stardos Stencil | rust |
+| Wabi-sabi | pebble | Noto Serif CJK JP | Noto Serif CJK JP | Noto Serif CJK JP | kintsugi gold |
+| Devaloka | zari (temple border) | Eczar (SemiBold) | Tiro Devanagari Sanskrit | Eczar | vermilion |
+| Siege | crenel (battlements) | Germania One | Texturina | Germania One | stone |
+| Sekiro | posture (tapered ends) | Zen Old Mincho (Bold) | Spectral | Zen Old Mincho | gold |
+| Grimoire | thorn (briars) | Metamorphous | Spectral | Metamorphous | parchment |
+| Still | soft | Adwaita Sans (Light) | Adwaita Sans | Adwaita Sans | grey |
+| Astral | pill | Adwaita Sans (Medium) | Adwaita Sans | Adwaita Sans | starlight |
+| Cave Abode | seal (stamp) | Noto Serif (Medium) | Noto Serif | Noto Serif | clay |
+
+`design._motif_look()` reproduces the upstream card and island treatments: scan
+lines and amber frame for HUD, scanlines and magenta glow for Neon Noir, halftone
+print with hard offset shadow for Broadsheet, gold double rules for Art Deco, brass
+rules for Observatory, Gothic trefoil border for Cathedral, teal lume ring for
+Abyss, stencil plate for Wasteland, washi and kintsugi seam for Wabi-sabi, temple
+borders for Devaloka, battlement edges for Siege, tapered red rule for Sekiro, thorns
+for Grimoire, soft borders for Still, star field and pill for Astral, seal stamp for
+Cave Abode.

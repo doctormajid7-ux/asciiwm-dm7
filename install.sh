@@ -39,6 +39,11 @@ put_tpl(){
   chmod "$3" "$tmp"; mv -f "$tmp" "$2"; say "write ${2#$HOME/}"
 }
 put_tpl "$here/config/asciiwm.toml" "$root/config.toml" 644
+default_tmp=$(mktemp "$root/.default.XXXXXX")
+python3 "$here/lib/render_config.py" "$here/config/asciiwm.toml" "$root" --reset > "$default_tmp" || { rm -f "$default_tmp"; exit 1; }
+"$root/asciiwm" --config "$default_tmp" --check-config || { rm -f "$default_tmp"; exit 1; }
+chmod 644 "$default_tmp"
+mv -f "$default_tmp" "$root/config.default.toml"
 put "$here/config/atlas.glsl"       "$root/atlas.glsl"  644
 put_tpl "$here/config/fuzzel.ini"   "$root/fuzzel.ini"  644
 
@@ -78,7 +83,7 @@ bash "$here/lib/backgrounds-web/build.sh" "$root/backgrounds-web"
 chmod 755 "$root/backgrounds-web/host.py" 2>/dev/null || true
 if [[ -f $here/env.sh ]]; then put "$here/env.sh" "$root/env.sh" 644; else rm -f "$root/env.sh"; fi
 for f in launch toggle rollback; do put "$here/lib/$f" "$root/$f" 700; done
-for f in upgrade.py session_bus.py snip.py keysheet.py panel.py awmlib.py dock_model.py widget_tools.py widget_catalog.py widget_gallery.py widget_preview.py picker.py tour.py record.py pointers.py; do
+for f in upgrade.py boot_check.py session_bus.py snip.py keysheet.py panel.py awmlib.py dock_model.py widget_tools.py widget_catalog.py widget_gallery.py widget_preview.py picker.py tour.py record.py pointers.py; do
   put "$here/lib/$f" "$root/$f" 755
 done
 mkdir -p "$root/widgets"

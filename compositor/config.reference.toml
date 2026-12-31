@@ -340,8 +340,11 @@
                                  # characters, `+==[ title ]====[x]`. The line is `=` on the
                                  # focused window and `-` on the others. Use a font such as
                                  # "monospace" with it
-# title_bar_motif = "none"      # optional art direction for asciiwm's title bar: "none" or
-                                 # "caribbean" (oak planks, parchment ribbon and brass controls)
+# title_bar_motif = "none"      # optional art direction for asciiwm's title bar: "none",
+                                 # "caribbean" (oak planks, parchment ribbon and brass controls),
+                                 # or a theme motif: "hud", "neon", "print", "deco", "observatory",
+                                 # "cusp", "lume", "plate", "pebble", "zari", "crenel", "posture",
+                                 # "thorn", "soft", "pill", "seal"
 # title_bar_glow = "none"        # a color such as "#ff9f4a" makes the characters of an "ascii"
                                  # bar swell and glow where the pointer is nearest. "none" keeps
                                  # them still
