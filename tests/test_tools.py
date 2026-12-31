@@ -817,6 +817,51 @@ class Themes(unittest.TestCase):
         self.assertTrue(any(label.startswith('Widget   ') for _cmd, label in full))
         self.assertTrue(any(label.startswith('Canvas   ') for _cmd, label in full))
 
+    def test_bar_layouts_css_and_palette_rows(self):
+        self.assertEqual(dl.BAR_LAYOUT_ORDER, ('boxed', 'tmux', 'islands', 'hud'))
+        self.assertEqual(list(dl.BAR_LAYOUTS), list(dl.BAR_LAYOUT_ORDER))
+        self.assertEqual(dl.bar_layout(), 'islands')
+        dl.set_pref('bar_layout', 'boxed')
+        self.assertEqual(dl.bar_layout(), 'boxed')
+        self.assertEqual(dl.cycle_bar_layout(), 'tmux')
+        self.assertEqual(dl.cycle_bar_layout(-1), 'hud')
+        dl.set_pref('bar_layout', 'nope')
+        self.assertEqual(dl.bar_layout(), 'islands')
+        rows = widget_tools.palette_layout_rows('/awm')
+        cmds = [cmd for cmd, _label in rows]
+        self.assertEqual(cmds[:4], ['/awm bar boxed', '/awm bar tmux', '/awm bar islands', '/awm bar hud'])
+        self.assertIn('/awm bar next', cmds)
+        self.assertIn(' · current', dict(rows)['/awm bar islands'])
+        self.assertIn('/awm bar hud', dict(widget_tools.palette_rows('/awmw', '/awm')))
+        self.assertIn('bar_layout', dl.save_bar_profile('Layouts')['Layouts'])
+        if str(ROOT / 'lib/widgets') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'lib/widgets'))
+        import bar_skin
+        import design
+        try:
+            for name, layout, marker in (
+                    ('terminal', 'boxed', '.bar-boxed .island'),
+                    ('terminal', 'tmux', '.bar-tmux .island.island-left'),
+                    ('terminal', 'hud', '.bar-hud .island'),
+                    ('caelestia', 'boxed', '.bar-boxed {')):
+                theme = dl.themes()[name]
+                design.apply_palette(theme['bar'], theme['accent'], theme['style'])
+                css = bar_skin.css(design.SURFACE, theme['accent'], 1.0, layout)
+                self.assertIn(marker, css, (name, layout))
+                for placeholder in ('{design.', '{px(', '{accent', '{ink', '{muted', '{text', '{scale'):
+                    self.assertNotIn(placeholder, css, (name, layout))
+            theme = dl.themes()['terminal']
+            design.apply_palette(theme['bar'], theme['accent'], theme['style'])
+            boxed = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'boxed')
+            self.assertIn('border-radius: 0px', boxed)
+            islands = bar_skin.css(design.SURFACE, theme['accent'], 1.0, 'islands')
+            self.assertNotIn('.bar-boxed', islands)
+            self.assertEqual(bar_skin.layout_gap('boxed', 1.15), 0)
+            self.assertEqual(bar_skin.layout_gap('tmux', 1.15), 0)
+            self.assertLess(bar_skin.layout_gap('hud', 1.0), bar_skin.layout_gap('islands', 1.0))
+        finally:
+            design.apply_palette(dl.themes()['midnight']['bar'], dl.themes()['midnight']['accent'], 'dotmatrix')
+
     def test_shell_inspired_themes_are_complete(self):
         wanted = {
             'hud': ('dark', 'slate', 'hud', 'hud'),

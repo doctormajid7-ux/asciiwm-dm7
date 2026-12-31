@@ -70,7 +70,7 @@ import bar_date  # noqa: E402
 from pulse_view import Pulse  # noqa: E402
 import tray  # noqa: E402
 import bar_skin as skin  # noqa: E402
-from bar_skin import WARN, ascii_css, css  # noqa: E402
+from bar_skin import WARN, ascii_css, css, layout_gap  # noqa: E402
 import design  # noqa: E402
 import dotmatrix  # noqa: E402
 from dotmatrix import LedIcon  # noqa: E402
@@ -696,6 +696,7 @@ class Bar:
         self.colors, self.palette_mtime = dl.shell_palette(), self.mtime()
         self.dot_bright = dl.dot_brightness()
         self.theme_style = dl.theme_style()
+        self.layout = dl.bar_layout()
         self.scene_accent = None
         self._icon_targets = None
         design.apply_palette(self.colors, self.accent, self.theme_style)
@@ -743,7 +744,10 @@ class Bar:
         self.monitor = self.monitor_watch = None
         win.connect('realize', self.shown_on)
         self.idle = ()
-        row = self.row = line(max(8, round(10 * SCALE)))
+        row = self.row = line(layout_gap(self.layout, SCALE))
+        row.add_css_class('bar-' + self.layout)
+        if TALL:
+            row.add_css_class('bar-vertical')
         lib = skin.load(ROOT / 'bar-strip.so')
         self.ascii = bool(lib) and dl.bar_ascii()
         self.skin = bar_date.Skin(lib, SOCK, self.layout_items) if lib else None
@@ -766,7 +770,8 @@ class Bar:
         self.links = self.connections()
         self.tools = self.toolbox()
         self.islands = (self.left(), self.tools, self.centre, self.links, self.right())
-        for island in self.islands:
+        for name, island in zip(('left', 'tools', 'centre', 'links', 'right'), self.islands):
+            island.add_css_class('island-' + name)
             row.append(island)
         self.parts = {'radar': self.radar, 'title': self.focus_button, 'apps': self.strip, 'favorites': self.favorites_box, 'media': self.media,
                       'stats': self.stats, 'gpu': self.gpu, 'speed': self.speed, 'volume': self.volume, 'battery': self.battery,
@@ -1235,7 +1240,10 @@ class Bar:
         design.apply_palette(self.colors, self.accent, self.theme_style)
         self.caelestia = design.MOTIF == 'caelestia'
         self.dot_bright = dl.dot_brightness()
-        self.style.load_from_string(css(self.colors, self.accent, self.scale) +
+        for name in dl.BAR_LAYOUTS:
+            self.row.remove_css_class('bar-' + name)
+        self.row.add_css_class('bar-' + self.layout)
+        self.style.load_from_string(css(self.colors, self.accent, self.scale, self.layout, TALL) +
                                     (ascii_css(self.colors, self.accent, self.scale) if self.ascii else '') +
                                     popover_css(self.colors, self.accent, self.scale) +
                                     (tall_css(self.scale) if TALL else ''))
@@ -1247,9 +1255,17 @@ class Bar:
             for area in (self.radar, *(r.area for r in self.rings)):
                 area.queue_draw()
 
+    def set_layout(self, layout):
+        """Switch between the four bar arrangements without restarting the bar."""
+        self.layout = layout
+        self.row.set_spacing(layout_gap(layout, self.scale))
+        self.fitted = None
+        self.restyle()
+        self.fit()
+
     def apply_scale(self, scale):
         self.scale = scale
-        self.row.set_spacing(max(8, round(10 * scale)))
+        self.row.set_spacing(layout_gap(self.layout, scale))
         for ring in self.rings:
             px = max(20, round(ring.base_size * scale))
             ring.resize(px)
@@ -1760,6 +1776,9 @@ class Bar:
             self.restyle()
         if dl.bar_side() != SIDE or dl.bar_mode() != MODE:
             self.move()
+        layout = dl.bar_layout()
+        if layout != self.layout:
+            self.set_layout(layout)
         scale = dl.bar_scale()
         if scale != self.scale:
             self.apply_scale(scale)

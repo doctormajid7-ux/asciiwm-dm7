@@ -784,9 +784,20 @@ def palette_theme_rows(awm: str) -> list[tuple[str, str]]:
     return rows
 
 
+def palette_layout_rows(awm: str) -> list[tuple[str, str]]:
+    """Bar layout commands for the command palette, with the active one marked."""
+    cur = dl.bar_layout()
+    rows = []
+    for key, name in dl.BAR_LAYOUTS.items():
+        state = ' · current' if key == cur else ''
+        rows.append((f'{awm} bar {key}', f'Bar      {name}{state}'))
+    rows.append((f'{awm} bar next', 'Bar      Next layout · cycle the bar layouts'))
+    return rows
+
+
 def palette_rows(awmw: str, awm: str) -> list[tuple[str, str]]:
-    """Every row of the command palette: themes first, then widgets, canvas actions and layouts."""
-    rows = palette_theme_rows(awm)
+    """Every row of the command palette: themes first, then bar layouts, widgets, canvas actions and layouts."""
+    rows = palette_theme_rows(awm) + palette_layout_rows(awm)
     rows += [
         *((f'{awmw} open {name}', 'Widget   ' + WIDGET_TITLES[name])
           for name in WIDGET_TITLES if name in dl.INTERACTIVE and name not in ('notes', 'todo', 'focus')),

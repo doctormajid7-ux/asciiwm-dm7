@@ -53,7 +53,60 @@ def load(path):
     return lib
 
 
-def css(p, accent, scale=1.0):
+def layout_gap(layout, scale=1.0):
+    """Space between the five bar groups: flush inside one frame, loose when they float."""
+    if layout in ('boxed', 'tmux'):
+        return 0
+    if layout == 'hud':
+        return max(4, round(6 * scale))
+    return max(8, round(10 * scale))
+
+
+def layout_css(accent, scale=1.0, layout='islands', vertical=False):
+    """Surface arrangement of the four bar layouts, layered after the theme family rules."""
+    if layout not in ('boxed', 'tmux', 'hud'):
+        return ''
+    px = design.px
+    ink, text, muted = design.SURFACE, design.TEXT, design.MUTED
+    alpha = 1.0 if design.STYLE in ('paper', 'phosphor', 'brutal') else .93
+    edge = 'right' if vertical else 'bottom'
+    cross = 'top' if vertical else 'left'
+    flat = 'background-color: transparent; background-image: none; border: 0; border-radius: 0; box-shadow: none;'
+    if layout == 'boxed':
+        rad = 0 if design.RADIUS_ISLAND in (0, '0') else px(design.RADIUS_ISLAND, scale)
+        return f"""
+.bar-boxed {{ background-color: {design.rgba(ink, alpha)}; {design.SCANLINE}
+  border: {px(1, scale)}px solid {design.rgba(muted, .42)}; border-radius: {rad}px;
+  padding: {px(1, scale)}px; box-shadow: {design.SHADOW_ISLAND}; }}
+.bar-boxed .island {{ {flat} padding: {px(3, scale)}px {px(8, scale)}px; }}
+.bar-boxed .island.island-tools, .bar-boxed .island.island-centre,
+.bar-boxed .island.island-links, .bar-boxed .island.island-right {{
+  border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .16)}; }}
+"""
+    if layout == 'tmux':
+        sep = f'border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .24)};'
+        return f"""
+.bar-tmux {{ background-color: {design.rgba(ink, alpha)}; {design.SCANLINE}
+  border: {px(1, scale)}px solid {design.rgba(muted, .42)}; border-{edge}: {px(2, scale)}px solid {accent};
+  border-radius: 0; padding: 0; box-shadow: none; }}
+.bar-tmux .island {{ {flat} padding: {px(3, scale)}px {px(8, scale)}px; }}
+.bar-tmux .island.island-tools, .bar-tmux .island.island-centre,
+.bar-tmux .island.island-links, .bar-tmux .island.island-right {{ {sep} }}
+.bar-tmux .island.island-left {{ background-color: {design.rgba(accent, .17)}; }}
+.bar-tmux .island .word {{ letter-spacing: 1.2px; }}
+"""
+    rule = f'border-{edge}: {px(1, scale)}px solid {design.rgba(muted, .32)};'
+    return f"""
+.bar-hud {{ background-color: transparent; border: 0; border-radius: 0; box-shadow: none;
+  padding: {px(1, scale)}px {px(4, scale)}px {px(3, scale)}px; {rule} }}
+.bar-hud .island {{ {flat} padding: {px(2, scale)}px {px(6, scale)}px; }}
+.bar-hud .island.island-links, .bar-hud .island.island-right {{
+  border-{cross}: {px(1, scale)}px solid {design.rgba(muted, .18)}; padding-{cross}: {px(8, scale)}px; }}
+.bar-hud .island .word {{ letter-spacing: 1px; }}
+"""
+
+
+def css(p, accent, scale=1.0, layout='islands', vertical=False):
     """Ferron x dotmatrix bar: compact dark glass islands with red LED states, skinned per style family."""
     px = design.px
     ink, text, muted, dim = design.SURFACE, design.TEXT, design.MUTED, design.DIM
@@ -196,6 +249,7 @@ tooltip label {{ color: {text}; font-family: {design.FONT_UI}; font-size: 11px; 
 .dock-menu button.dock-menu-item .dock-folder-word {{ color: {design.TEXT}; font-family: {design.FONT_UI}; font-size: {px(9, scale)}px; font-weight: 700; }}
 .dock-menu button.dock-menu-item .dock-folder-count {{ color: {design.MUTED}; font-family: {design.FONT_DOT}; font-size: {px(10, scale)}px; }}
 {design.motif_bar_css(scale)}
+{layout_css(accent, scale, layout, vertical)}
 """
 
 
@@ -203,6 +257,8 @@ def ascii_css(p, accent, scale=1.0):
     """On top of css(): the characters behind the words replace every surface."""
     px = lambda n: max(1, round(n * scale))  # noqa: E731
     return f"""
+.bar-boxed, .bar-tmux, .bar-hud {{ background: transparent; border-color: transparent; box-shadow: none; }}
+.bar-tmux .island-left {{ background-color: transparent; }}
 .island {{ background: transparent; border-color: transparent; box-shadow: none; }}
 .island label {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: {px(13)}px; }}
 .island .clock-date, .island .weather, .island .ring-word, .island .ring-pct {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; }}

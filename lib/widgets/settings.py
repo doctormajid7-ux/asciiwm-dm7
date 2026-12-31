@@ -3065,6 +3065,15 @@ class Settings:
         self.slider('bar-scale', 'Bar text size', 80, 220, 5,
                     lambda v: dl.set_pref('bar_scale', round(v)),
                     'Size of text and icons in the status bar')
+        self.section('Layout')
+        layout_tips = {
+            'boxed': 'One framed bar around every part',
+            'tmux': 'One strip with separate segments and a tmux accent',
+            'islands': 'Separate floating islands with shadows',
+            'hud': 'Thin transparent HUD with a single rule',
+        }
+        self.even([self.button('layout-' + key, text, lambda k=key: self.do(lambda: dl.set_pref('bar_layout', k)),
+                               tip=layout_tips[key]) for key, text in dl.BAR_LAYOUTS.items()], 4)
         self.section('Position')
         self.even([self.button('side-' + key, text, lambda k=key: self.do(lambda: dl.set_pref('bar_side', k)),
                                tip=f'Put the bar at the {key} of the screen') for key, text in dl.BAR_SIDES.items()], 4)
@@ -4318,6 +4327,9 @@ class Settings:
             mode = dl.bar_mode()
             for key in dl.BAR_MODES:
                 self._lit('mode-' + key, key == mode)
+            layout = dl.bar_layout()
+            for key in dl.BAR_LAYOUTS:
+                self._lit('layout-' + key, key == layout)
             active_prof = prefs.get('bar_profile')
             for name in dl.BAR_PRESET_PROFILES:
                 self._lit('prof-' + name, name == active_prof)

@@ -56,6 +56,7 @@
   awm theme     show the current theme and the list
   awm theme NAME | default   bar, widgets and window colours (default, lickintosh, lickintosh-dark, sakura, forest, amber, midnight)
   awm theme next | prev | list   cycle themes, or list them
+  awm bar       show the bar layout; boxed | tmux | islands | hud | next | prev
   awm bg image ~/Pictures/x.png [--fixed|--mirror]
   awm bg shader ~/my.glsl     |   awm bg off (no background) | awm bg on (show it again)
 """
@@ -1445,6 +1446,28 @@ def cmd_theme(argv):
     return 0
 
 
+def cmd_bar(argv):
+    dl = _dl()
+    args = argv[2:]
+    cur = dl.bar_layout()
+    if not args or args[0] in ('show', 'status'):
+        print('bar layout: ' + cur)
+        return 0
+    if args[0] in ('list', 'ls'):
+        for key in dl.BAR_LAYOUT_ORDER:
+            print(('* ' if key == cur else '  ') + '%-8s %s' % (key, dl.BAR_LAYOUTS[key]))
+        return 0
+    choice = args[0]
+    if choice in ('next', 'prev'):
+        choice = dl.cycle_bar_layout(1 if choice == 'next' else -1)
+    if choice not in dl.BAR_LAYOUTS:
+        print('usage: awm bar [boxed|tmux|islands|hud|next|prev]', file=sys.stderr)
+        return 2
+    dl.set_pref('bar_layout', choice)
+    print('bar layout: ' + choice)
+    return 0
+
+
 def cmd_bg(argv):
     try:
         return change_background(argv)
@@ -2124,6 +2147,7 @@ def main(argv):
              'sign': lambda: cmd_sign(sys.argv),
              'bg': lambda: cmd_bg(sys.argv),
              'theme': lambda: cmd_theme(sys.argv),
+             'bar': lambda: cmd_bar(sys.argv),
              'layout': lambda: cmd_layout(sys.argv),
              'arrange': lambda: cmd_arrange(sys.argv),
              'find': lambda: cmd_find(sys.argv),

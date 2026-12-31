@@ -218,6 +218,23 @@ follow the same contrast floors as every other theme.
 `title_bar_motif` accepts `none`, `caribbean`, and the motif names above. A theme
 without its motif falls back to the plain family titles; no asset is required.
 
+## Bar layouts
+
+The status bar has four switchable arrangements. Pick one in Settings > Bar > Layout,
+from the command palette, or with `awm bar NAME`. The default is `islands`, the
+original floating look.
+
+| Layout | Command | Look |
+| --- | --- | --- |
+| Boxed | `awm bar boxed` | One outer frame around every part, no shadows between parts |
+| Tmux | `awm bar tmux` | One strip with segment separators, a tinted first segment and an accent edge |
+| Floating islands | `awm bar islands` | Separate rounded islands with shadows |
+| Minimal HUD | `awm bar hud` | Transparent backgrounds with one thin rule and faint separators |
+
+`awm bar next` and `awm bar prev` cycle through the four layouts. The bar restarts
+its style without a restart; ASCII bar mode keeps the characters visible in every
+layout. Bar profiles also save the chosen layout.
+
 ## Quality checks
 
 `tests/test_tools.py` enforces:

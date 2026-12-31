@@ -2425,7 +2425,8 @@ def save_bar_profile(name: str) -> dict:
     if not name:
         return bar_profiles()
     snap = {'bar_hide': sorted(bar_hidden()), 'bar_mode': bar_mode(),
-            'bar_side': bar_side(), 'bar_scale': round(bar_scale() * 100), 'bar_ascii': bar_ascii()}
+            'bar_side': bar_side(), 'bar_scale': round(bar_scale() * 100), 'bar_layout': bar_layout(),
+            'bar_ascii': bar_ascii()}
     saved = prefs().get('bar_profiles')
     saved = dict(saved) if isinstance(saved, dict) else {}
     saved[name] = snap
@@ -2439,7 +2440,7 @@ def apply_bar_profile(name: str) -> bool:
     if not isinstance(prof, dict):
         return False
     p = prefs()
-    for key in ('bar_hide', 'bar_mode', 'bar_side', 'bar_scale', 'bar_ascii'):
+    for key in ('bar_hide', 'bar_mode', 'bar_side', 'bar_scale', 'bar_layout', 'bar_ascii'):
         if key in prof:
             p[key] = prof[key]
     p['bar_profile'] = name
@@ -2497,6 +2498,22 @@ def bar_mode() -> str:
     """How the bar interacts with maximized windows: reserve screen space, stay behind, or float over."""
     mode = prefs().get('bar_mode')
     return mode if mode in BAR_MODES else 'reserve'
+
+
+BAR_LAYOUTS = {'boxed': 'Boxed', 'tmux': 'Tmux', 'islands': 'Floating islands', 'hud': 'Minimal HUD'}
+BAR_LAYOUT_ORDER = ('boxed', 'tmux', 'islands', 'hud')
+
+
+def bar_layout() -> str:
+    """How the bar surfaces are arranged: single framed bar, tmux strip, floating islands or minimal HUD."""
+    layout = prefs().get('bar_layout')
+    return layout if layout in BAR_LAYOUTS else 'islands'
+
+
+def cycle_bar_layout(step: int = 1) -> str:
+    """The next or previous bar layout in the painted prototype order."""
+    i = BAR_LAYOUT_ORDER.index(bar_layout())
+    return BAR_LAYOUT_ORDER[(i + step) % len(BAR_LAYOUT_ORDER)]
 
 
 def ui_scale() -> float:
