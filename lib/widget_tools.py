@@ -546,7 +546,6 @@ WIDGET_TITLES = {
     'settings': 'Settings · canvas, widgets and scratchpads',
     'radar': 'Window radar · search and jump',
     'thermal': 'Thermals · GPU, VRAM, CPU, battery',
-    'dashboard': 'Dashboard · weather, calendar, notifications and media',
     'calendar': 'Calendar · days until a date', 'calc': 'Calculator · arithmetic and percentages',
     'stopwatch': 'Stopwatch · lap splits', 'world': 'World clocks · compare times',
     'clock': 'Clock and date · canvas card', 'sessions': 'Market sessions', 'sysmon': 'System monitor',
@@ -565,7 +564,8 @@ def is_open(name, st):
 
 
 def picker_rows(st):
-    titles = {'gallery': 'Widget gallery · browse and preview widgets', **OVERLAYS, **WIDGET_TITLES}
+    titles = {'gallery': 'Widget gallery · browse and preview widgets',
+              'dashboard': 'Dashboard · weather, calendar, notifications and media', **OVERLAYS, **WIDGET_TITLES}
     active = {n for n in titles if is_open(n, st)}
     names = sorted(titles, key=lambda n: n not in active)
     rows = []
@@ -763,12 +763,31 @@ def zoom(argv) -> int:
     return 0
 
 
-def palette(argv) -> int:
-    if not ensure_canvas():
-        print('canvas is not available', file=sys.stderr)
-        return 1
-    awmw = str(ROOT / 'awmw')
-    rows = [
+def palette_theme_rows(awm: str) -> list[tuple[str, str]]:
+    """Theme commands for the command palette: the current theme first, then the rest."""
+    themes = dl.themes()
+    names = [name for name, spec in themes.items() if isinstance(spec, dict)]
+    cur = dl.current_theme_name()
+    ordered = ([cur] if cur in names else []) + [name for name in names if name != cur]
+    rows = []
+    for name in ordered:
+        spec = themes[name]
+        title = spec.get('name') or name
+        bits = [f'{dl.theme_mode(spec)} theme', dl.theme_style(name)]
+        if name == cur:
+            bits.append('current')
+        rows.append((f'{awm} theme {shlex.quote(name)}', f"Theme   {title} · {' · '.join(bits)}"))
+    state = 'default' if cur else 'current'
+    rows.append((f'{awm} theme default', f'Theme   Follow wallpaper · {state} · dynamic colours from the background'))
+    rows.append((f'{awm} theme next', 'Theme   Next theme · cycle through the themes'))
+    rows.append((f'{awm} theme prev', 'Theme   Previous theme · cycle through the themes'))
+    return rows
+
+
+def palette_rows(awmw: str, awm: str) -> list[tuple[str, str]]:
+    """Every row of the command palette: themes first, then widgets, canvas actions and layouts."""
+    rows = palette_theme_rows(awm)
+    rows += [
         *((f'{awmw} open {name}', 'Widget   ' + WIDGET_TITLES[name])
           for name in WIDGET_TITLES if name in dl.INTERACTIVE and name not in ('notes', 'todo', 'focus')),
         (f'{awmw} open clock', 'Widget   Clock and date'),
@@ -777,6 +796,7 @@ def palette(argv) -> int:
         (f'{awmw} open focus', 'Widget   Focus timer'),
         (f'{awmw} open notes', 'Widget   Notes'),
         (f'{awmw} open todo', 'Widget   Todo'),
+        (f'{awmw} toggle dashboard', 'Widget   Dashboard · weather, calendar, notifications and media'),
         (f'{awmw} toggle jump', 'Canvas   Window Jump'),
         (f'{awmw} map toggle', 'Canvas   Minimap'),
         (f'{awmw} gallery', 'Widgets  Widget gallery'),
@@ -788,6 +808,14 @@ def palette(argv) -> int:
     for s in dl.list_scenes():
         name = Path(s['_path']).stem
         rows.append((f'{awmw} scene {shlex.quote(name)}', f'Layout   Load {name}'))
+    return rows
+
+
+def palette(argv) -> int:
+    if not ensure_canvas():
+        print('canvas is not available', file=sys.stderr)
+        return 1
+    rows = palette_rows(str(ROOT / 'awmw'), str(ROOT / 'awm'))
     pick = dl.runtime() / 'awm' / 'picker-palette.txt'
     pick.parent.mkdir(parents=True, exist_ok=True)
     pick.write_text('\n'.join(f'{cmd}\t{label}' for cmd, label in rows) + '\n')
@@ -985,7 +1013,7 @@ HELP = '''awmw — canvas widgets and quick tools
   todo [list|add TEXT|done N|undone N|rm N|clear]
   switch [QUERY]           window picker (or focus directly)
   zoom [LEVEL|in|out|fit|overview|map|reset]
-  palette                  command palette on the canvas
+  palette                  command palette on the canvas (themes, widgets, actions)
   scene NAME               load a layout saved by `awm layout save`
   windows [--json]         every window with its frame
   completions bash|zsh|fish

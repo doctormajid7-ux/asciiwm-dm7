@@ -31,7 +31,7 @@ for line in lines:
     kind, _, rest = text.partition('   ')
     name, _, about = rest.strip().partition(' · ')
     rows.append({'name': name or kind, 'about': about or (kind if name else '')})
-title, prompt = {'windows': ('WINDOWS', 'Go to a window'), 'palette': ('CANVAS', 'Run a command')}.get(mode, ('CANVAS', ''))
+title, prompt = {'windows': ('WINDOWS', 'Go to a window'), 'palette': ('COMMANDS', 'Run a command or switch theme')}.get(mode, ('CANVAS', ''))
 try:
     choice = dl.choose(title, rows, prompt, 64)
 except (OSError, sp.TimeoutExpired) as e:

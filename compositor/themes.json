@@ -1044,5 +1044,221 @@
       "ui": "Google Sans Flex",
       "mono": "JetBrains Mono"
     }
+  },
+  "terminal": {
+    "name": "Terminal Phosphore",
+    "about": "Graphical terminal: pale green phosphor on green-black, square frames and scanlines",
+    "tagline": "Graphical terminal shell",
+    "icon": "terminal",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#050806",
+      "raised": "#070c09",
+      "text": "#e8efe8",
+      "dim": "#8b9b8f",
+      "line": "#2e3b32"
+    },
+    "accent": "#8ce99a",
+    "accent2": "#9ccbd6",
+    "windows": {
+      "bg_color": "#070c09",
+      "fg_color": "#e8efe8",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#2e3b32",
+      "border_color_focused": "#8ce99a",
+      "shadow": false
+    }
+  },
+  "cyber": {
+    "name": "Cyber Noir",
+    "about": "Graphical terminal at night: sky blue and emerald accents on blue-black, square frames and scanlines",
+    "tagline": "Blue-black terminal",
+    "icon": "shield",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#0b0d11",
+      "raised": "#10131a",
+      "text": "#e6edf5",
+      "dim": "#8291a8",
+      "line": "#283242"
+    },
+    "accent": "#38bdf8",
+    "accent2": "#34d399",
+    "windows": {
+      "bg_color": "#10131a",
+      "fg_color": "#e6edf5",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#283242",
+      "border_color_focused": "#38bdf8",
+      "shadow": false
+    }
+  },
+  "cyberdeck": {
+    "name": "Cyberdeck",
+    "about": "Graphical terminal in dark grey: orange accent, mint highlights, square frames and scanlines",
+    "tagline": "Industrial orange deck",
+    "icon": "computer",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#16181a",
+      "raised": "#1e2024",
+      "text": "#f3f1ec",
+      "dim": "#9a9da3",
+      "line": "#3a3d42"
+    },
+    "accent": "#ff6a1a",
+    "accent2": "#4ade80",
+    "windows": {
+      "bg_color": "#1e2024",
+      "fg_color": "#f3f1ec",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#3a3d42",
+      "border_color_focused": "#ff6a1a",
+      "shadow": false
+    }
+  },
+  "avionique": {
+    "name": "Avionique HUD",
+    "about": "Graphical terminal on near-black teal: emerald HUD accent, cyan highlights, square frames and scanlines",
+    "tagline": "Cockpit HUD terminal",
+    "icon": "bolt",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#040807",
+      "raised": "#07100e",
+      "text": "#d1fae5",
+      "dim": "#73b8a1",
+      "line": "#1b3b31"
+    },
+    "accent": "#34d399",
+    "accent2": "#22d3ee",
+    "windows": {
+      "bg_color": "#07100e",
+      "fg_color": "#d1fae5",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#1b3b31",
+      "border_color_focused": "#34d399",
+      "shadow": false
+    }
+  },
+  "tactique": {
+    "name": "PDA Tactique",
+    "about": "Graphical terminal in olive black: amber-yellow accent, lime highlights, square frames and scanlines",
+    "tagline": "Field terminal",
+    "icon": "radio",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#121511",
+      "raised": "#191d17",
+      "text": "#ecece4",
+      "dim": "#9aa393",
+      "line": "#30352c"
+    },
+    "accent": "#eab308",
+    "accent2": "#84cc16",
+    "windows": {
+      "bg_color": "#191d17",
+      "fg_color": "#ecece4",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#30352c",
+      "border_color_focused": "#eab308",
+      "shadow": false
+    }
+  },
+  "mainframe": {
+    "name": "Mainframe 3270",
+    "about": "Graphical terminal in pure black and white: monochrome accent, square frames and scanlines",
+    "tagline": "Monochrome mainframe",
+    "icon": "desktop_windows",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#000000",
+      "raised": "#0a0a0a",
+      "text": "#f8f8f8",
+      "dim": "#a3a3a3",
+      "line": "#333333"
+    },
+    "accent": "#f8f8f8",
+    "accent2": "#93c5fd",
+    "windows": {
+      "bg_color": "#0a0a0a",
+      "fg_color": "#f8f8f8",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#333333",
+      "border_color_focused": "#f8f8f8",
+      "shadow": false
+    }
+  },
+  "blueprint": {
+    "name": "Blueprint",
+    "about": "Graphical terminal as a blue blueprint: pale blue lines, mint highlights, square frames and scanlines",
+    "tagline": "Drafting table terminal",
+    "icon": "straighten",
+    "mode": "dark",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#081c36",
+      "raised": "#0b2545",
+      "text": "#f0f9ff",
+      "dim": "#9cc9f5",
+      "line": "#234b7a"
+    },
+    "accent": "#7dd3fc",
+    "accent2": "#6ee7b7",
+    "windows": {
+      "bg_color": "#0b2545",
+      "fg_color": "#f0f9ff",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#234b7a",
+      "border_color_focused": "#7dd3fc",
+      "shadow": false
+    }
+  },
+  "eink": {
+    "name": "E-Ink Papier",
+    "about": "Light paper terminal: warm grey paper, dark ink, orange accent, square frames and soft scanlines",
+    "tagline": "Paper e-ink terminal",
+    "icon": "article",
+    "mode": "light",
+    "style": "phosphor",
+    "bar": {
+      "bg": "#ebe7df",
+      "raised": "#f5f2eb",
+      "text": "#181a1c",
+      "dim": "#5c5a54",
+      "line": "#b3ada1"
+    },
+    "accent": "#c2410c",
+    "accent2": "#0f766e",
+    "windows": {
+      "bg_color": "#f5f2eb",
+      "fg_color": "#181a1c",
+      "corner_radius": 0,
+      "title_bar_style": "plain",
+      "border_width": 1,
+      "border_color": "#b3ada1",
+      "border_color_focused": "#c2410c",
+      "shadow": false
+    }
   }
 }

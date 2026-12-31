@@ -391,6 +391,7 @@ WORDS = {
     'Looking for players…': 'جارٍ البحث عن مشغّلات…',
     'Waiting for music': 'بانتظار الموسيقى',
     'No player detected': 'لم يُعثر على مشغّل',
+    'No notifications': 'لا إشعارات',
     'Idle': 'خامل',
     'CONTROL UNAVAILABLE': 'التحكم غير متاح',
     'No track information': 'لا توجد معلومات عن المقطع',

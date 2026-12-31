@@ -773,6 +773,50 @@ class Themes(unittest.TestCase):
         self.assertEqual(dl.theme_style(''), 'dotmatrix')
         self.assertEqual(dl.theme_style('custom'), 'dotmatrix')
 
+    def test_terminal_shell_themes_are_complete(self):
+        wanted = {
+            'terminal': ('Terminal Phosphore', 'dark'), 'cyber': ('Cyber Noir', 'dark'),
+            'cyberdeck': ('Cyberdeck', 'dark'), 'avionique': ('Avionique HUD', 'dark'),
+            'tactique': ('PDA Tactique', 'dark'), 'mainframe': ('Mainframe 3270', 'dark'),
+            'blueprint': ('Blueprint', 'dark'), 'eink': ('E-Ink Papier', 'light'),
+        }
+        themes = dl.themes()
+        accents = set()
+        for key, (name, mode) in wanted.items():
+            self.assertIn(key, themes)
+            theme = themes[key]
+            self.assertEqual(theme['name'], name, key)
+            self.assertEqual(dl.theme_mode(theme), mode, key)
+            self.assertEqual(dl.theme_style(key), 'phosphor', key)
+            self.assertTrue(theme.get('about'), key)
+            self.assertRegex(theme.get('accent2', ''), r'^#[0-9a-f]{6}$', key)
+            self.assertEqual(theme['windows']['corner_radius'], 0, key)
+            self.assertEqual(theme['windows']['title_bar_style'], 'plain', key)
+            accents.add(theme['accent'])
+        self.assertEqual(len(accents), len(wanted))
+
+    def test_palette_lists_themes_first_and_marks_the_current_one(self):
+        with mock.patch.object(dl, 'tune', return_value=True):
+            self.assertTrue(dl.apply_theme('cyber'))
+        rows = widget_tools.palette_theme_rows('/awm')
+        cmds = [cmd for cmd, _label in rows]
+        self.assertEqual(cmds[0], '/awm theme cyber')
+        self.assertIn('/awm theme default', cmds)
+        self.assertIn('/awm theme next', cmds)
+        self.assertIn('/awm theme prev', cmds)
+        for name in dl.theme_names():
+            self.assertIn(f'/awm theme {name}', cmds)
+        current = [cmd for cmd, label in rows if label.endswith(' · current')]
+        self.assertEqual(current, ['/awm theme cyber'])
+        self.assertIn('Cyber Noir', dict(rows)['/awm theme cyber'])
+        self.assertIn('dark theme', dict(rows)['/awm theme cyber'])
+        full = widget_tools.palette_rows('/awmw', '/awm')
+        self.assertTrue(full[0][0].startswith('/awm theme '))
+        labels = dict(full)
+        self.assertIn('/awmw toggle dashboard', labels)
+        self.assertTrue(any(label.startswith('Widget   ') for _cmd, label in full))
+        self.assertTrue(any(label.startswith('Canvas   ') for _cmd, label in full))
+
     def test_shell_inspired_themes_are_complete(self):
         wanted = {
             'hud': ('dark', 'slate', 'hud', 'hud'),

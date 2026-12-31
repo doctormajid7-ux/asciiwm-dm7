@@ -217,6 +217,8 @@ def describe(action):
         return ('system', 'Log out, sleep, restart or shut down')
     if a.endswith('/awmw pick'):
         return ('window', 'Widget picker · open or close a card')
+    if a.endswith('/awmw palette'):
+        return ('apps', 'Command palette · themes, widgets and actions')
     if a.endswith('/awm widgets toggle bar'):
         return ('window', 'Show or hide the status bar')
     if a.endswith('/awm minimize restore'):

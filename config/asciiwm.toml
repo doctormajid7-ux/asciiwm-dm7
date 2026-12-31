@@ -109,6 +109,7 @@ disable_defaults = ["keys", "mouse", "gestures"]
 # pinned widgets: status card and dock
 "mod+i" = "exec __AWM_ROOT__/awm widgets toggle"
 "mod+shift+i" = "exec __AWM_ROOT__/awmw pick"
+"mod+k" = "exec __AWM_ROOT__/awmw palette"
 "mod+0" = "zoom-reset"
 "mod+w" = "zoom-to-fit"
 "mod+shift+w" = "zoom-to-fit-snapped"

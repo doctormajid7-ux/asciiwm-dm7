@@ -159,6 +159,25 @@ phosphor accent, glowing line icons, no shadows, 1 px frame.
 | Amber CRT | dark | `#150d03` | `#ffb000` |
 | Paper CRT | light | `#eef2e6` | `#1f8a4c` |
 
+### Terminal shell (8 themes)
+
+Graphical terminal family added from the TUI shell prototype: the shared
+`phosphor` drawing tokens (monospace type, square frames, scanlines, line icons)
+with one fixed palette each. They switch from Settings > Themes, from
+`awm theme NAME`, or from the command palette (`awmw palette`, `mod+k`), which lists
+the current theme first, then every other theme, "Follow wallpaper" and next/previous.
+
+| Theme | Mode | Bar bg | Accent |
+| --- | --- | --- | --- |
+| Terminal Phosphore | dark | `#050806` | `#8ce99a` pale green |
+| Cyber Noir | dark | `#0b0d11` | `#38bdf8` sky blue |
+| Cyberdeck | dark | `#16181a` | `#ff6a1a` orange |
+| Avionique HUD | dark | `#040807` | `#34d399` emerald |
+| PDA Tactique | dark | `#121511` | `#eab308` amber-yellow |
+| Mainframe 3270 | dark | `#000000` | `#f8f8f8` white |
+| Blueprint | dark | `#081c36` | `#7dd3fc` pale blue |
+| E-Ink Papier | light | `#ebe7df` | `#c2410c` burnt orange |
+
 ### brutal (2 themes)
 
 Thick 3 px borders, hard offset shadows, 0 px corners, heavy sans titles, saturated
